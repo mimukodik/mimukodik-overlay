@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 
+import pytest
+
 
 SKILL = Path(__file__).resolve().parents[1] / ".agents/skills/berek-delivery"
 
@@ -107,15 +109,15 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
     assert proof in text
     for field in ("Claim", "Command", "Without", "With", "Where", "Limits"):
         assert field + ":" in text
-    assert "Toolkit stories job (R2 read keys)" in text
-    assert "PostgreSQL service smokes" in text
     flat = " ".join(text.split())
-    assert "every job that needs Docker" in flat
-    assert "declares `services:` or `container:`" in flat
-    assert "the Plan e2e tests" in flat
+    assert "any other check left to CI for one of two reasons only" in flat
+    assert "says the check never runs in this environment" in flat
+    assert "still missing after the repository's setup and a re-check" in flat
+    assert "A workflow's shape (`services:`, `container:`) is not a reason on its own" in flat
+    for copied in ("Docker daemon", "Toolkit stories", "PostgreSQL service smokes", "ci-fingerprint", "check:changed"):
+        assert copied not in text, copied
     assert "open the PR without asking first" in flat
     assert "never recorded as local passes" in text
-    assert "`scripts/ci-fingerprint.ts fill`" in text
     assert "`Left to CI:` line" in flat
     assert "about 80% ASD-STE100" in " ".join(text.split())
     assert "Is the proof enough for the risk" in text
@@ -124,10 +126,48 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
     assert "acceptance comment maps each done-when item to its proof" in " ".join(text.split())
 
 
-def test_guarded_brief_runs_as_one_bash_script() -> None:
-    text = skill_text()
-    assert "Run every step of the brief as one bash script in that shell" in text
-    assert "a step in a separate tool call is unguarded" in text
+METHOD_FILES = ("SKILL.md", "references/efficient-execution.md", "references/review-and-verdict.md")
+SANDBOX_FACTS = (r"GiB", r"MiB", r"--mem", r"(?<!-)\bheavy\b", r"\bleases?\b", r"run-guard", r"STOPPED-BEFORE",
+                 r"\bPSI\b", r"one bash script", r"one at a time")
+
+
+@pytest.mark.parametrize("name", METHOD_FILES)
+def test_skill_holds_method_not_sandbox_mechanics(name: str) -> None:
+    text = (SKILL / name).read_text()
+    for fact in SANDBOX_FACTS:
+        assert not re.search(fact, text), (name, fact)
+
+
+def test_missing_tool_rule_has_three_cases_in_order_and_ends_a_run_only_when_the_change_is_blocked() -> None:
+    flat = " ".join(skill_text().split())
+    rule = flat.split("A missing tool for a check or build is an environment gap", 1)[1].split("- Surface a material", 1)[0]
+    steps = (
+        "never a reason to stop with a question (BER-1803)",
+        "Check each tool with its own check command before the step that needs it",
+        "the persona's artifact rule applies",
+        "A check the repository lists as never run in this environment is left to CI, and the PR opens",
+        "run the repository's documented setup for it, then check again",
+        "post one comment naming the tool, the command and its error",
+        "list that check as left to CI",
+        "its verification says `image gap: <tool>` for that check, never a pass",
+        "A missing tool that blocks the change itself, so there is nothing to verify or push",
+        "post that comment and end the run",
+        "This is the only missing-tool case that ends a run",
+    )
+    at = 0
+    for step in steps:
+        found = rule.find(step, at)
+        assert found >= 0, step
+        at = found + len(step)
+
+
+def test_persona_reacts_to_a_guard_stop_and_copies_no_lease_size() -> None:
+    root = Path(__file__).resolve().parents[1] / "services/sandbox"
+    for name in ("SYSTEM_PROMPT.md", "SYSTEM_PROMPT.forge.md"):
+        text = (root / name).read_text()
+        assert not re.search(r"waiting for \d", text), name
+        assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in text
+        assert text.count("STOPPED-BEFORE") == 1, name
 
 
 def test_agent_native_checks_run_cached_tasks_through_fill():

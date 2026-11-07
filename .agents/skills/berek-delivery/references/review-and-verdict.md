@@ -44,26 +44,27 @@ before review. A skipped check is never a pass.
 
 Run the work CI would select in your own environment before the PR, so the
 shared Turbo cache fills and CI replays it instead of running it again. Use
-the repository's own fill command where [checks](checks.md) names one; in
-agent-native that is `scripts/ci-fingerprint.ts fill`, which replays every
-registered task that hits and runs each miss once with remote write. Work
-that is not a cached task yet (in agent-native: lint, typecheck and guards
-through `pnpm check:changed`) still runs as checks.md says. A changed-file
-lint gate alone is not a cache fill. [BER-1546](https://linear.app/3px/issue/BER-1546)
+the repository's own fill command where its guide or [checks](checks.md)
+names one: it replays every registered task that hits and runs each miss
+once with remote write. Work that is not a cached task yet still runs as the
+guide or checks.md says. A changed-file lint gate alone is not a cache fill. [BER-1546](https://linear.app/3px/issue/BER-1546)
 owns the shared cache path. Record missing cache access.
 
-A task the environment cannot run goes in the evidence and in the
-Left-to-CI file, one job per line, together with the jobs the fill command
-prints on its `Left to CI:` line. Today's sandbox exceptions are the
-**Toolkit stories job (R2 read keys)** and **every job that needs Docker**,
-because a sandbox has no Docker daemon. A job needs Docker when its workflow
-declares `services:` or `container:`, or when [checks](checks.md) says so; in
-agent-native today that is the PostgreSQL service smokes, the Plan e2e tests
-and the Toolkit stories job. List these jobs and open the PR without asking
-first. They are never recorded as local passes. An empty file means no job is left.
-Do not list ordinary unfinished work here: finish it first. CI verifies the
-cache and runs these named environment exceptions; this skill change does
-not change any CI planner.
+The Left-to-CI file lists, one job per line, the jobs the fill command
+prints on its `Left to CI:` line and any other check left to CI for one of
+two reasons only:
+
+- the repository's guide (or, until it names its own, [checks](checks.md))
+  says the check never runs in this environment;
+- a tool the check needs is still missing after the repository's setup and a
+  re-check (SKILL.md, "Implementation preflight"); its evidence says
+  `image gap: <tool>`.
+
+A workflow's shape (`services:`, `container:`) is not a reason on its own:
+run the check when its tools are present. List these jobs and open the PR
+without asking first. They are never recorded as local passes. An empty file
+means no job is left. Do not list ordinary unfinished work here: finish it
+first. CI verifies the cache and runs the jobs left to it.
 
 Only now write the English brief and its full Hungarian mirror. Write about
 80% ASD-STE100: short sentences, one idea each, active voice, common words
@@ -74,7 +75,11 @@ Start with one to three short paragraphs: what changes, why it matters and
 the risk class. Include `**Proof:**` with the decisive observations in words.
 Include `**Known failure:**`, `**Your call:**` and `**After merge:**` only when
 there is a failure, an actual decision or accepted risk, or a later deploy
-step/live check. Keep material limits visible. Aim for about 120, 250 or
+step/live check. The Hungarian uses these labels, never the English ones
+(`pr-open` warns on an English label left in the mirror): **Proof** →
+**Bizonyíték**, **Known failure** → **Ismert hiba**, **Known limit** →
+**Ismert korlát**, **Your call** → **A te döntésed**, **After merge** →
+**Beolvasztás után**. Keep material limits visible. Aim for about 120, 250 or
 400 words by impact. These are editing targets, never a hard limit.
 
 The Hungarian mirrors the whole brief, including risks, proof, failures and
