@@ -27,6 +27,8 @@ class RemoteState:
         self.calls.append(cmd)
         if cmd[:2] == ['git', 'rev-parse']:
             value = HEAD
+        elif cmd[:2] == ['git', 'fetch']:
+            return subprocess.CompletedProcess(cmd, 0, stdout='')
         elif cmd[:2] == ['git', 'diff']:
             return subprocess.CompletedProcess(cmd, 0, stdout='README.md\0')
         elif cmd[:3] == ['git', 'remote', 'get-url']:
@@ -49,7 +51,8 @@ class RemoteState:
                 return subprocess.CompletedProcess(cmd, 1, stdout='')
             if '/pulls/' in path:
                 value = json.dumps({'head': {'repo': {'full_name': self.pr_repo},
-                    'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed else BASE}})
+                    'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed else BASE},
+                    'base': {'ref': 'main'}})
             else:
                 assert path == 'repos/' + TARGET + '/branches/greg%2Fber-1772-human-attention'
                 value = json.dumps({'commit': {'sha': self.remote[TARGET, BRANCH]}})
@@ -169,7 +172,7 @@ def test_matching_update_and_failed_push_control(tmp_path, monkeypatch, push_cod
     assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == push_code
     assert len(state.effects) == (1 if push_code else 2)
     reads = [c for c in state.calls if c[:2] == ['gh', 'api'] and '/pulls/' in c[-1]]
-    assert len(reads) == (1 if push_code else 2)
+    assert len(reads) == (2 if push_code else 3)
     if not push_code:
         assert state.effects[1][:4] == ['gh', 'pr', 'edit', '134']
         assert machine_block(state.bodies[0])['head'] == state.remote[TARGET, BRANCH] == HEAD

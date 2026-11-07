@@ -160,11 +160,14 @@ not perform these remote publication checks. The open step takes `--draft` as it
 choice; the current mimukodik flow omits it. BER-1778 can change that one
 choice later; do not add a dependency on `hold`.
 
-The body starts with a Linear link, then the closed Hungarian mirror, the
-English brief, and a closed evidence/context fold. That fold starts with
-JSON: issue, full head, target base branch, reviewer, model, effort, accepted
-commit, verdict, scope, findings, done-when anchors, Left-to-CI jobs, Missing
-gap codes and execution path. All evidence text follows, then optional
+The body starts with a Linear link, then the CI change line when the diff
+touches a CI workflow or gate script, the closed Hungarian mirror (which
+starts with that line's translation), the English brief, and a closed
+evidence/context fold. That fold starts with JSON: issue, full head, target
+base branch, reviewer, model, effort, accepted commit, verdict, scope,
+findings, done-when anchors, Left-to-CI jobs, Missing gap codes, CI gate
+files and execution path. pr-open compares the head with the base it fetches
+from origin, and for `--update` with the PR's actual base. All evidence text follows, then optional
 context. The last line credits the requester and Pixi or the lane name.
 
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed
