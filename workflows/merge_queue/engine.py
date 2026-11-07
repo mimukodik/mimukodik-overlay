@@ -8,6 +8,7 @@ from workflows.merge_queue.logic import (
     branch,
     candidate,
     eligible,
+    entrant,
     green_completed,
     image_wake,
     latest_runs,
@@ -124,7 +125,14 @@ class Queue:
         return await self.step(label, update)
 
     async def tick(self):
-        pulls = await self.pages("/pulls", state="open", base="main")
+        pulls = await self.step(
+            "/pulls",
+            lambda: [
+                entrant(pull)
+                for pull in self.gh.pages("/pulls", state="open", base="main")
+                if candidate(pull)
+            ],
+        )
         candidates = []
         for pull in pulls:
             if not candidate(pull):
@@ -209,7 +217,23 @@ class Queue:
             old["holder"] = None
             return old, {"released": task_id}
 
-        return await self.cas("release-stop", release)
+        released = await self.cas("release-stop", release)
+        await self.next_tick()
+        return released
+
+    async def next_tick(self):
+        try:
+            await self.ctx.start_workflow(
+                "merge_queue",
+                {},
+                idempotency_key=f"merge-queue:after:{self.ctx.task_id}",
+            )
+        except Exception as exc:
+            self.ctx.log(
+                "merge_queue_next_tick",
+                level="error",
+                error=f"{type(exc).__name__}: {exc}",
+            )
 
     async def wait(self, topic, label):
         correlation = f"{self.ctx.task_id}:{self.seq}:{label}"
@@ -575,6 +599,7 @@ class Queue:
         if not holder:
             if not stored:
                 raise Stop("lane lost")
+            await self.next_tick()
             return self.completed(record, stored, replay=True)
         if holder.get("task_id") != self.ctx.task_id:
             return terminal.response()
@@ -626,6 +651,7 @@ class Queue:
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
+                await self.next_tick()
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
 

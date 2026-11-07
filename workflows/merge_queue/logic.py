@@ -93,6 +93,18 @@ def candidate(pull):
     )
 
 
+def entrant(pull):
+    return {
+        "number": pull["number"],
+        "state": pull["state"],
+        "merged": pull.get("merged", False),
+        "draft": pull["draft"],
+        "base": {"ref": pull["base"]["ref"]},
+        "head": {"ref": pull["head"]["ref"], "sha": pull["head"]["sha"]},
+        "labels": [{"name": label["name"]} for label in pull["labels"]],
+    }
+
+
 def eligible(pull, runs):
     return candidate(pull) and verdict(runs) == "green"
 

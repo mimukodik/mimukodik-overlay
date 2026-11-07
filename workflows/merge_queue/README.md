@@ -1,10 +1,43 @@
 # Merge queue v1
 
 `merge_queue.py` registers one principal workflow, `workflow-merge-queue`.
-Its UTC `*/2 * * * *` schedule polls every two minutes. An input without a
-PR is a tick; the tick reserves the FIFO head before starting a land run.
-There is no webhook or opt-in label. Nothing in this implementation writes
-labels or pushes main. `merge-train.ts` remains the manual fallback.
+An input without a PR is a tick; the tick reserves the FIFO head before
+starting a land run. Three things start a tick:
+
+- the `merge-queue` webhook, on a GitHub event that can admit a PR (below);
+- a land run, or a `release_stop` run, as soon as it releases the lane, so
+  the next PR in the FIFO starts without waiting;
+- the UTC `*/2 * * * *` schedule, the backstop for missed deliveries, a dead
+  holder and an expired reservation.
+
+There is no opt-in label. Nothing in this implementation writes labels or
+pushes main. `merge-train.ts` remains the manual fallback.
+
+## Entry events
+
+A PR can only newly qualify when a workflow run on its head completes, when
+`hold` comes off, or when its base changes to main. Marking a PR ready
+starts `ci.yml`, whose completion is the first case. The webhook's edge
+filter, `ENTRY_EVENTS` in `merge_queue.py`, matches exactly those events
+for `mimukodik/agent-native`:
+
+- `workflow_run` `completed`, on a `pull_request` run, with conclusion
+  `success` or `neutral` (a failed run cannot admit anything);
+- `pull_request` `unlabeled` with the label `hold`;
+- `pull_request` `edited` with a base change.
+
+api-rs evaluates the filter in-process after the signature check and answers
+other deliveries with `200 filtered` without creating a run, so they start
+no sandbox. Train-head runs pass the filter too: their tick is cheap and
+finds the lane held. `X-GitHub-Delivery` is the idempotency key, so a
+redelivery does not start a second tick. Concurrent ticks are safe: the lane
+record changes only by compare-and-swap and a land start has its own
+idempotency key.
+
+Each tick checkpoints only the candidate PRs, projected to the fields the
+entry rule reads, not the whole `GET /pulls` answer (93 KB for 3 open PRs on
+2026-11-07). The entry rule still runs on the checkpoint, so a checkpoint in
+the old full format replays correctly.
 
 An open PR enters when it is ready (not draft), targets main, is not on a
 `merge-train/*` branch, has no `hold` label and its current head has a green
@@ -23,6 +56,18 @@ not repeatedly rebuild the same member head: that head is retained in the
 lane record until a different green head qualifies. Temporary hold, draft
 or squash-text withdrawal releases the lane without consuming the head;
 removing the hold, marking ready or fixing the text permits re-entry.
+
+## Webhook setup (admin-owned; not performed by this build)
+
+The webhook is `POST https://hq.berek.dev/api/webhooks/merge-queue`, routed
+to api-rs by an Exact path in berek's `berek-centaur-workflow-webhooks`
+Ingress. It verifies `X-Hub-Signature-256` with the api-rs environment
+variable `MERGE_QUEUE_WEBHOOK_SECRET`. That variable comes from the
+1Password item of the same name through `centaur-infra-env`. On the
+`mimukodik-merge-queue` App, set that URL, content type `application/json`
+and the same secret, and subscribe to Workflow runs and Pull requests.
+Until the variable exists, a delivery is refused with 500 and the schedule
+still admits PRs.
 
 ## Setup (admin-owned; not performed by this build)
 
