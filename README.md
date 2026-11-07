@@ -69,8 +69,8 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
   - `engineering-principles` — the engineering principles every mimukodik
     codebase is designed, written and reviewed by, with the reviewer's
-    procedure. Generated from a snapshot of the Hungarian principles
-    document; the persona, the forge prompt and `berek-delivery` point to it.
+    procedure. Generated from `source/principles.json`; the persona, the
+    forge prompt and `berek-delivery` point to it.
 - `local-skills/` — developer-only skills. `scripts/link-skills` links them on
   desktops next to the shared ones; sandboxes never receive them, because the
   tool-shim installer copies only `.agents/skills/`.
@@ -91,16 +91,13 @@ distribution test (`tests/test_app_plan_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
 
-To update `engineering-principles`, change the principles document first.
-Save its `get-visual-plan` read-back as JSON and run
-`.agents/skills/engineering-principles/scripts/sync-principles --import <file>`.
-Rewrite the English entries it reports as stale in
-`source/principles.en.json`, mark each rewritten entry current with
-`sync-principles --stamp <id>`, then run `sync-principles` to regenerate the
-references and the SKILL.md index. A new row or group needs a new English
-entry with its id or key before it is stamped; for a removed row, delete its
-English entry and its reference file. `tests/test_engineering_principles.py`
-fails on any drift. Do not hand-edit the generated files.
+To update `engineering-principles`, edit
+`.agents/skills/engineering-principles/source/principles.json` in a PR and
+run its `scripts/sync-principles` to regenerate the references and the
+SKILL.md index. For a removed principle, delete its entry; the script then
+reports its reference file, which you delete too.
+`tests/test_engineering_principles.py` fails on any drift. Do not hand-edit
+the generated files.
 
 The whole overlay is distributed to every sandbox receiving its public cache
 source. Keep only installation-wide material here. Private repositories still
