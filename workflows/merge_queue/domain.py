@@ -8,6 +8,8 @@ from workflows.merge_queue.github import GitHubError
 
 class Tag(Enum):
     LANDED = "landed"
+    BISECT = "bisect"
+    RETRY = "retry"
     RED = "red"
     REFUSED = "refused"
     WITHDRAWN = "withdrawn"
@@ -42,7 +44,13 @@ class Disposition:
     def status(self, train_url=None):
         value = {
             "context": "merge-queue",
-            "state": "success" if self.tag is Tag.LANDED else "failure",
+            "state": (
+                "pending"
+                if self.tag in {Tag.BISECT, Tag.RETRY}
+                else "success"
+                if self.tag is Tag.LANDED
+                else "failure"
+            ),
             "description": " ".join(self.text.split())[:140],
         }
         if train_url or self.target_url:
@@ -111,3 +119,8 @@ class Plan:
             "payload": self.payload,
             "pins": self.pins,
         }
+
+
+def summary(outcomes):
+    values = [Disposition.load(m) for m in outcomes]
+    return next((v for v in values if v.tag is not Tag.LANDED), values[-1])

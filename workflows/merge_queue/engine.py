@@ -16,6 +16,13 @@ from workflows.merge_queue.logic import (
     normalized,
     refresh,
     select,
+    members,
+    identity,
+    release,
+    land_key,
+    combined_tree,
+    TRAIN_CAP,
+    release_tick,
     skip_markers,
     train_event,
     uncovered_gates,
@@ -23,7 +30,6 @@ from workflows.merge_queue.logic import (
 )
 
 from workflows.merge_queue.domain import (
-    HEAD_RETIRED,
     Disposition,
     Tag,
     PublicationError,
@@ -39,6 +45,12 @@ BELL = "merge-queue-bell"
 
 def clock():
     return datetime.now(timezone.utc).timestamp()
+
+
+class MemberChanged(Stop):
+    def __init__(self, member, terminal):
+        super().__init__(terminal.text, terminal.tag, terminal.target_url)
+        self.member = member
 
 
 class Queue:
@@ -65,6 +77,9 @@ class Queue:
                     "error": str(exc),
                     "kind": "stop",
                     "terminal": exc.terminal.record(),
+                    **(
+                        {"member": exc.member} if isinstance(exc, MemberChanged) else {}
+                    ),
                 }
             except Exception as exc:
                 return {"error": f"{type(exc).__name__}: {exc}", "kind": "unexpected"}
@@ -74,6 +89,10 @@ class Queue:
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
             if answer["kind"] == "stop":
+                if "member" in answer:
+                    raise MemberChanged(
+                        answer["member"], Disposition.load(answer["terminal"])
+                    )
                 if answer["terminal"]["tag"] == Tag.UNCERTAIN.value:
                     raise PendingVerification(answer["error"])
                 raise Stop(
@@ -148,7 +167,7 @@ class Queue:
                 if str(pull["number"]) in record.get("deferred", {}):
                     current = await self.pull(pull["number"])
                     settings = await self.api("GET", "")
-                    digest = input_digest(current, settings)
+                    digest = input_digest(current, settings, runs)
                 candidates.append(
                     {
                         "pr": pull["number"],
@@ -186,16 +205,17 @@ class Queue:
                 reason=terminal.text,
             )
             journal = Journal(self.ctx, self.gh, stopped_task=dead["task_id"])
-            await self.step(
-                "dead-status",
-                lambda: journal.execute(
-                    plan_for(
-                        "POST",
-                        f"/statuses/{dead['head_sha']}",
-                        terminal.status((dead.get("train") or {}).get("html_url")),
-                    )
-                ),
-            )
+            for member in members(dead):
+                await self.step(
+                    "dead-status",
+                    lambda member=member: journal.execute(
+                        plan_for(
+                            "POST",
+                            f"/statuses/{member['head_sha']}",
+                            terminal.status((dead.get("train") or {}).get("html_url")),
+                        )
+                    ),
+                )
             return {"started": False, "stopped": dead["task_id"]}
         if holder:
             await self.step(
@@ -204,11 +224,10 @@ class Queue:
                     "merge_queue",
                     {
                         "repo": REPO,
-                        "pr": holder["pr"],
-                        "head_sha": holder["head_sha"],
+                        "members": members(holder),
                         "reservation": holder["since"],
                     },
-                    idempotency_key=f"merge-queue:{holder['pr']}:{holder['head_sha']}:{holder['since']}",
+                    idempotency_key=land_key(holder),
                 ),
             )
         return {"started": bool(holder)}
@@ -276,37 +295,37 @@ class Queue:
         self.ctx.log("merge_queue_wake", reason=reason)
         return reason
 
-    async def claim(self, pr, sha, reservation):
+    async def claim(self, chosen, reservation):
         while True:
             correlation = await self.wait(
                 {"kind": "slot", "tracker": "agent-native"}, "slot"
             )
 
             async def change(old):
-                fifo, holder = old["fifo"], old["holder"]
+                holder = old["holder"]
+                if holder and holder.get("task_id") == self.ctx.task_id:
+                    return old, {
+                        "kind": "owned" if holder["state"] == "running" else "gone"
+                    }
                 selected = select(old, clock())
-                if not selected or (selected[0]["pr"], selected[0]["head_sha"]) != (
-                    pr,
-                    sha,
+                if (
+                    not selected
+                    or members({"members": selected})[: len(chosen)] != chosen
                 ):
                     return old, {"kind": "gone"}
-                if holder and holder.get("task_id") == self.ctx.task_id:
-                    return old, {"kind": "owned"}
                 if holder and holder.get("task_id"):
                     status = await self.ctx.run_status(holder["task_id"])
                     if status["active"]:
                         return old, {"kind": "wait"}
                     return old, {"kind": "gone"}
-                elif holder and (holder["pr"], holder["head_sha"], holder["since"]) != (
-                    pr,
-                    sha,
+                elif holder and (members(holder), holder["since"]) != (
+                    chosen,
                     reservation,
                 ):
                     return old, {"kind": "gone"}
                 old["holder"] = {
                     **(holder or {}),
-                    "pr": pr,
-                    "head_sha": sha,
+                    "members": chosen,
                     "since": reservation,
                     "state": "running",
                     "task_id": self.ctx.task_id,
@@ -351,12 +370,14 @@ class Queue:
         if errors:
             raise CompletionError(errors)
 
-    async def remember_inputs(self, pull, settings=None):
+    async def remember_inputs(self, pull, settings=None, runs=None):
         settings = settings or self.gh.request("GET", ROOT)
+        runs = self.gh.runs(pull["head"]["sha"]) if runs is None else runs
         value = {
             "head_sha": pull["head"]["sha"],
-            "digest": input_digest(pull, settings),
+            "digest": input_digest(pull, settings, runs),
             "at": clock(),
+            "eligible": eligible(pull, runs),
         }
         await self.journal.change(
             lambda holder: holder.setdefault("inputs", {}).update(
@@ -366,13 +387,13 @@ class Queue:
 
     async def check(self, pr, sha):
         pull = await self.pull(pr)
-        await self.remember_inputs(pull)
         if pull.get("merged"):
             raise Stop(
                 f"merged outside queue; queue did not verify {pull.get('merge_commit_sha')}",
                 Tag.MERGED_OUTSIDE,
             )
         runs = await self.runs(sha)
+        await self.remember_inputs(pull, runs=runs)
         if pull["head"]["sha"] != sha:
             raise Stop("head moved, re-queue")
         if not eligible(pull, runs):
@@ -395,25 +416,61 @@ class Queue:
             raise Stop("skip marker in squash text", Tag.WITHDRAWN)
         return runs
 
-    async def build(self, pr, sha, attempt):
-        name = branch(pr, sha, attempt)
+    async def build(self, chosen, seed, attempt):
+        name = branch(seed["pr"], seed["head_sha"], attempt)
         base = (await self.api("GET", "/git/ref/heads/main"))["object"]["sha"]
+        held = await self.journal.read()
+        for member in chosen:
+            if not any(
+                i["kind"] == "squash" and i["pins"]["pr"] == member["pr"]
+                for i in held.get("intents", {}).values()
+            ) and self.gh.pull(member["pr"]).get("merged"):
+                raise MemberChanged(
+                    member,
+                    Disposition(
+                        Tag.MERGED_OUTSIDE,
+                        "merged outside queue; queue did not verify it",
+                    ),
+                )
         await self.api(
             "POST", "/git/refs", json={"ref": "refs/heads/" + name, "sha": base}
         )
-        merged = await self.api(
-            "POST",
-            "/merges",
-            pins={"base": base},
-            json={
-                "base": name,
-                "head": sha,
-                "commit_message": f"Merge train: #{pr} at {sha}, to land by squash",
-            },
+        merges = []
+        tip = base
+        for member in chosen:
+            try:
+                merged = await self.api(
+                    "POST",
+                    "/merges",
+                    pins={"base": tip},
+                    json={
+                        "base": name,
+                        "head": member["head_sha"],
+                        "commit_message": f"Merge train: #{member['pr']} at {member['head_sha']}, to land by squash",
+                    },
+                )
+            except GitHubError as exc:
+                if exc.status == 409:
+                    raise MemberChanged(
+                        member,
+                        Disposition(
+                            Tag.REFUSED if not merges else Tag.RETRY,
+                            "merge conflict with main"
+                            if not merges
+                            else "merge conflict with earlier train members",
+                        ),
+                    ) from exc
+                raise
+            if not merged:
+                raise Stop("train merge produced no commit")
+            tip = merged["sha"]
+            merges.append(merged)
+        combined = combined_tree(chosen, merges)
+        prefix = combined["members"]
+        lines = "\n".join(
+            f"- #{m['pr']} at {m['head_sha']}: prefix tree {m['tree']}" for m in prefix
         )
-        if not merged:
-            raise Stop("train merge produced no commit")
-        tip, tree = merged["sha"], merged["commit"]["tree"]["sha"]
+        title = ", ".join(f"#{m['pr']}" for m in prefix)
         train = await self.api(
             "POST",
             "/pulls",
@@ -421,14 +478,13 @@ class Queue:
                 "head": name,
                 "base": "main",
                 "draft": True,
-                "title": f"Merge train: #{pr}",
-                "body": f"Merge train of #{pr} on main {base}. Do not merge this PR.\n\n- #{pr} at {sha}: prefix tree {tree}\n\nWorkflow task: {self.ctx.task_id}",
+                "title": f"Merge train: {title}",
+                "body": f"Merge train of {title} on main {base}. Do not merge this PR.\n\n{lines}\n\nWorkflow task: {self.ctx.task_id}",
             },
         )
         return {
             "base": base,
-            "tip": tip,
-            "tree": tree,
+            **combined,
             "pr": train["number"],
             "branch": name,
             "html_url": train["html_url"],
@@ -463,7 +519,9 @@ class Queue:
                 if clock() < deadline and verdict(runs) == "red":
                     await self.journal.finish(
                         Disposition(
-                            Tag.RED,
+                            Tag.BISECT
+                            if len(train.get("members", [None])) > 1
+                            else Tag.RED,
                             "train red: "
                             + ", ".join(
                                 str(r["id"])
@@ -502,7 +560,7 @@ class Queue:
                         for r in current
                         if r["conclusion"] not in {"success", "neutral", "skipped"}
                     ),
-                    Tag.RED,
+                    Tag.BISECT if len(train.get("members", [None])) > 1 else Tag.RED,
                     next(
                         (
                             r.get("html_url")
@@ -531,7 +589,7 @@ class Queue:
     async def merge_attempt(self, pr, sha, train):
         async def attempt():
             await self.journal.read()
-            prior = await self.journal.squashes()
+            prior = await self.journal.squashes(pr)
             if prior:
                 return {"kind": "landed", "sha": prior["sha"]}
             current = self.gh.pull(pr)
@@ -540,7 +598,7 @@ class Queue:
                 own_intents = [
                     i
                     for i in (await self.journal.read()).get("intents", {}).values()
-                    if i["kind"] == "squash"
+                    if i["kind"] == "squash" and i["pins"]["pr"] == pr
                 ]
                 if own_intents:
                     intent = own_intents[-1]
@@ -562,6 +620,10 @@ class Queue:
             main = self.lookup("/git/ref/heads/main")["object"]["sha"]
             if main != train["base"]:
                 return {"kind": "rebuild"}
+            if train.get("precheck_members"):
+                wake = await self.precheck(train["precheck_members"], train)
+                if wake:
+                    return {"kind": "wait", "until": wake}
             if current["head"]["sha"] != sha:
                 raise Stop("head moved, re-queue")
             member_runs = self.gh.runs(sha)
@@ -586,13 +648,22 @@ class Queue:
             wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
             if wake:
                 return {"kind": "wait", "until": wake.isoformat()}
-            plan = await self.journal.squash_plan(pr, sha, train)
+            try:
+                plan = await self.journal.squash_plan(pr, sha, train)
+            except Stop as exc:
+                raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
             answer = await self.journal.execute(plan)
             if answer.get("merged"):
                 return {"kind": "landed", "sha": answer["sha"]}
             status = answer.get("status", 0)
             if status and status < 500:
-                raise Stop("merge refused: " + answer.get("message", "not merged"))
+                raise MemberChanged(
+                    {"pr": pr, "head_sha": sha},
+                    Disposition(
+                        Tag.REFUSED,
+                        "merge refused: " + answer.get("message", "not merged"),
+                    ),
+                )
             return {"kind": "retry", "error": answer.get("message", "uncertain")}
 
         return await self.step("merge-attempt", attempt)
@@ -620,73 +691,171 @@ class Queue:
                     "merge-backoff",
                     lambda: self.ctx.sleep(f"mq:merge:{writes}", 5 * writes),
                 )
-        raise Stop("merge refused: retries exhausted")
+        raise MemberChanged(
+            {"pr": pr, "head_sha": sha},
+            Disposition(Tag.REFUSED, "merge refused: retries exhausted"),
+        )
 
-    async def complete(self, pr, sha, terminal, train, errors=()):
+    async def precheck(self, chosen, train):
+        await self.journal.read()
+        for member in chosen:
+            pr, sha = identity(member)
+            current = self.gh.pull(pr)
+            await self.remember_inputs(current)
+            if current.get("merged"):
+                if await self.journal.squashes(pr):
+                    continue
+                raise MemberChanged(
+                    member,
+                    Disposition(
+                        Tag.MERGED_OUTSIDE,
+                        "merged outside queue; queue did not verify it",
+                    ),
+                )
+            if current["head"]["sha"] != sha:
+                raise MemberChanged(
+                    member, Disposition(Tag.REFUSED, "head moved, re-queue")
+                )
+            runs = self.gh.runs(sha)
+            if not eligible(current, runs):
+                await self.remember_inputs(current, runs=runs)
+                raise MemberChanged(
+                    member, Disposition(Tag.WITHDRAWN, "member not eligible")
+                )
+            if uncovered_gates(runs, self.gh.runs(train["tip"], True)):
+                raise MemberChanged(
+                    member, Disposition(Tag.REFUSED, "uncovered gate before land")
+                )
+            settings = self.gh.request("GET", ROOT)
+            if skip_markers(settings, current, self.gh.pages(f"/pulls/{pr}/commits")):
+                raise MemberChanged(
+                    member, Disposition(Tag.WITHDRAWN, "skip marker in squash text")
+                )
+        if self.gh.pull(train["pr"])["head"]["sha"] != train["tip"]:
+            raise Stop("train head moved")
+        state = verdict(self.gh.runs(train["tip"], True))
+        if state != "green":
+            raise Stop(
+                "train no longer green",
+                Tag.BISECT
+                if state == "red" and len(chosen) > 1
+                else Tag.RED
+                if state == "red"
+                else Tag.REFUSED,
+            )
+        wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
+        return wake.isoformat() if wake else None
+
+    async def land_train(self, chosen, train):
+        while True:
+            wake = await self.step("precheck", lambda: self.precheck(chosen, train))
+            if not wake:
+                break
+            await self.step(
+                "image-window",
+                lambda: self.ctx.sleep_until(
+                    f"mq:image:{train['tip']}:{self.seq}", datetime.fromisoformat(wake)
+                ),
+            )
+        parent = train["base"]
+        for member in train["members"]:
+            pinned = {
+                **train,
+                "base": parent,
+                "tree": member["tree"],
+                "precheck_members": chosen if parent == train["base"] else None,
+            }
+            try:
+                landed = await self.land(member["pr"], member["head_sha"], pinned)
+            except MemberChanged as exc:
+                if parent == train["base"]:
+                    raise
+                await self.journal.finish(exc.terminal, pr=exc.member["pr"])
+                raise Stop(
+                    "landing stopped; remaining members await next tick", Tag.RETRY
+                ) from exc
+            except Stop as exc:
+                if parent == train["base"]:
+                    if exc.terminal.tag not in {Tag.STOP, Tag.UNCERTAIN}:
+                        raise
+                await self.journal.finish(exc.terminal, pr=member["pr"])
+                raise Stop(
+                    "landing stopped; remaining members await next tick", Tag.RETRY
+                ) from exc
+            if not landed:
+                if parent == train["base"]:
+                    return False
+                raise Stop("main moved outside queue during landing", Tag.RETRY)
+            parent = landed
+        return True
+
+    async def complete(self, chosen, terminal, train, errors=()):
         record = await self.ctx.kv_get(KEY)
         stored = self.journal.terminal(record)
         holder = (record or {}).get("holder")
         if not holder:
             if not stored:
                 raise Stop("lane lost")
-            if stored.tag in HEAD_RETIRED:
+            if release_tick(record):
                 await self.next_tick()
             return self.completed(record, stored, replay=True)
         if holder.get("task_id") != self.ctx.task_id:
             return terminal.response()
-        if not stored or stored.tag is Tag.UNCERTAIN:
-            try:
-                if await self.journal.squashes():
-                    stored = self.journal.terminal(await self.ctx.kv_get(KEY))
-                elif stored and stored.tag is Tag.UNCERTAIN:
-                    terminal = Disposition(
-                        Tag.REFUSED, "uncertain squash resolved: not merged"
-                    )
-                    stored = None
-            except Stop as exc:
-                terminal = exc.terminal
-        terminal = await self.journal.finish(
-            stored or terminal, resolved=True, errors=errors
-        )
+        # Reconcile each pending own squash before releasing any train evidence.
+        try:
+            for member in chosen:
+                await self.journal.squashes(member["pr"])
+            if stored and stored.tag is Tag.UNCERTAIN:
+                terminal = Disposition(
+                    Tag.REFUSED, "uncertain squash resolved: not merged"
+                )
+        except Stop as exc:
+            terminal = exc.terminal
+            if terminal.tag is Tag.UNCERTAIN:
+                # Only the member with the unresolved squash is uncertain. The
+                # unattempted suffix must remain queued without a false deferral.
+                await self.journal.finish(
+                    Disposition(Tag.RETRY, "waiting for member verification")
+                )
+        terminal = await self.journal.finish(terminal, resolved=True, errors=errors)
+        record = await self.ctx.kv_get(KEY)
+        outcomes = self.journal.outcomes(record)
         if terminal.tag in {Tag.STOP, Tag.UNCERTAIN}:
             self.ctx.log("merge_queue_stop", level="error", reason=terminal.text)
-        errors = list((await self.ctx.kv_get(KEY)).get("errors", []))
-        try:
-            await self.api(
-                "POST",
-                f"/statuses/{sha}",
-                json=terminal.status((train or {}).get("html_url")),
-            )
-        except Exception as exc:
-            errors.append("status: " + str(exc))
-        if terminal.tag is Tag.UNCERTAIN:
-            if errors:
-                self.ctx.log("merge_queue_errors", level="error", errors=errors)
-            raise PendingVerification(terminal.text)
-        for attempt in range(3):
+        errors = list(record.get("errors", []))
+        for member in outcomes:
             try:
-                await self.clean_branch(branch(pr, sha, attempt))
+                await self.api(
+                    "POST",
+                    f"/statuses/{member['head_sha']}",
+                    json=Disposition.load(member).status((train or {}).get("html_url")),
+                )
+            except Exception as exc:
+                errors.append("status: " + str(exc))
+        if any(m["tag"] == "uncertain" for m in outcomes):
+            raise PendingVerification(terminal.text)
+        # A verified bad landing follows v1's terminal STOP completion; dead-holder
+        # STOP and unresolved verification continue to hold the entire lane.
+        names = {branch(chosen[0]["pr"], chosen[0]["head_sha"], n) for n in range(3)}
+        names.update(
+            i["payload"]["ref"].removeprefix("refs/heads/")
+            for i in (await self.journal.read()).get("intents", {}).values()
+            if i["kind"] == "ref"
+        )
+        for name in sorted(names):
+            try:
+                await self.clean_branch(name)
             except Exception as exc:
                 errors.append("cleanup: " + str(exc))
         for _ in range(100):
             old = await self.ctx.kv_get(KEY)
             self.journal.target(old)
-            new = normalized(old)
-            new["holder"] = None
-            new["fifo"] = [
-                e for e in new["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
-            ]
-            if terminal.tag in {Tag.REFUSED, Tag.WITHDRAWN}:
-                value = old["holder"].get("inputs", {}).get(str(pr))
-                if value:
-                    new.setdefault("deferred", {})[str(pr)] = value
-            if terminal.tag is Tag.RED:
-                new["finished"][str(pr)] = sha
+            new = release(old, outcomes, (train or {}).get("members", chosen))
             new["errors"] = list(dict.fromkeys(errors))
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
-                if terminal.tag in HEAD_RETIRED:
+                if release_tick(new):
                     await self.next_tick()
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
@@ -705,53 +874,85 @@ class Queue:
             return await self.release_stop(params["release_stop"])
         if train_event(params.get("webhook")):
             return {"reason": "merge train event"}
-        if not params.get("pr"):
+        if not params.get("pr") and "members" not in params:
             return await self.tick()
-        pr, sha = params["pr"], params["head_sha"]
+        chosen = members(params)
+        if (
+            not chosen
+            or len(chosen) > TRAIN_CAP
+            or len({m["pr"] for m in chosen}) != len(chosen)
+        ):
+            raise ValueError("one to four distinct train members required")
         record = await self.ctx.kv_get(KEY)
         terminal = self.journal.terminal(record)
         holder = (record or {}).get("holder")
-        if terminal and (not holder or holder.get("task_id") == self.ctx.task_id):
+        outcomes = self.journal.outcomes(record)
+        if (
+            holder
+            and holder.get("task_id") == self.ctx.task_id
+            and holder["state"] == "stopped"
+        ):
+            return self.dead_stop(holder).response()
+        complete = len(outcomes) == len(chosen)
+        if (
+            terminal
+            and (not holder or holder.get("task_id") == self.ctx.task_id)
+            and (not holder or complete)
+        ):
             if holder and holder["state"] == "stopped":
                 return self.dead_stop(holder).response()
-            return await self.complete(pr, sha, terminal, (holder or {}).get("train"))
-        claim = await self.claim(pr, sha, params.get("reservation"))
+            return await self.complete(chosen, terminal, (holder or {}).get("train"))
+        claim = await self.claim(chosen, params.get("reservation"))
         if claim["kind"] != "owned":
             return {"reason": "not FIFO head"}
         train = None
         errors = []
         try:
-            train = (await self.journal.read()).get("train")
-            held = await self.journal.read()
-            if not any(
-                i["kind"] == "squash" for i in held.get("intents", {}).values()
-            ) and self.gh.pull(pr).get("merged"):
-                raise Stop(
-                    "merged outside queue; queue did not verify it", Tag.MERGED_OUTSIDE
-                )
+            active = list(chosen)
             for attempt in range(3):
-                member_runs = await self.check(pr, sha)
-                await self.owned()
-                train = await self.build(pr, sha, attempt)
-
-                async def save_train(old):
-                    if (old["holder"] or {}).get("task_id") != self.ctx.task_id:
-                        raise Stop("lane lost")
-                    old["holder"]["train"] = train
-                    return old, None
-
-                await self.cas("save-train", save_train)
-                train_runs = await self.test(train)
-                missing = uncovered_gates(member_runs, train_runs)
-                if missing:
-                    raise Stop("uncovered gate: " + ", ".join(missing))
-                landed = await self.land(pr, sha, train)
-                if landed:
-                    terminal = Disposition(Tag.LANDED, f"landed {landed}")
+                # Checkpoints replay this loop in the original order. Only own squash
+                # intents, never cached reads, authorize recognising an own landing.
+                remaining = []
+                for member in active:
+                    try:
+                        await self.check(member["pr"], member["head_sha"])
+                        remaining.append(member)
+                    except Stop as exc:
+                        await self.journal.finish(exc.terminal, pr=member["pr"])
+                active = remaining
+                if not active:
                     break
-                await self.clean_branch(train["branch"])
+                await self.owned()
+                try:
+                    train = await self.build(active, chosen[0], attempt)
+                    await self.journal.change(lambda held: held.update(train=train))
+                    train_runs = await self.test(train)
+                    for member in active:
+                        missing = uncovered_gates(
+                            await self.runs(member["head_sha"]), train_runs
+                        )
+                        if missing:
+                            raise MemberChanged(
+                                member,
+                                Disposition(
+                                    Tag.REFUSED, "uncovered gate: " + ", ".join(missing)
+                                ),
+                            )
+                    landed = await self.land_train(active, train)
+                    if landed:
+                        break
+                except MemberChanged as exc:
+                    await self.journal.finish(exc.terminal, pr=exc.member["pr"])
+                    active = [m for m in active if identity(m) != identity(exc.member)]
+                    if not active:
+                        break
+                if train:
+                    await self.clean_branch(train["branch"])
             else:
                 raise Stop("main kept moving")
+            terminal = Disposition(
+                Tag.RETRY, "train unchanged; remaining members await next tick"
+            )
         except PublicationError:
             raise
         except Stop as exc:
@@ -761,7 +962,7 @@ class Queue:
         except Exception as exc:
             errors.append("execution: " + str(exc))
             terminal = Disposition(Tag.REFUSED, str(exc))
-        return await self.complete(pr, sha, terminal, train, errors)
+        return await self.complete(chosen, terminal, train, errors)
 
 
 async def handler(params, ctx):

@@ -240,7 +240,13 @@ def test_same_task_uncertain_squash_retains_then_verifies(monkeypatch, wrong):
 def test_each_disposition_derives_reporting(tag):
     terminal = Disposition(tag, "one\nline")
     assert terminal.status()["description"] == "one line"
-    assert terminal.status()["state"] == ("success" if tag is Tag.LANDED else "failure")
+    assert terminal.status()["state"] == (
+        "pending"
+        if tag in {Tag.RETRY, Tag.BISECT}
+        else "success"
+        if tag is Tag.LANDED
+        else "failure"
+    )
     assert terminal.response()["success"] is (tag is Tag.LANDED)
     assert set(terminal.record()) == {"tag", "text", "target_url"}
 
@@ -268,9 +274,15 @@ def test_workflow_terminal_has_one_authoritative_tag(monkeypatch, case, tag):
     assert b.land(ctx, t)["tag"] == tag
     record = ctx.store["value"]
     assert record["terminal"]["tag"] == tag
-    assert set(record) == {"holder", "fifo", "finished", "terminal", "errors"} | (
-        {"deferred"} if case in {"refused", "held"} else set()
-    )
+    assert set(record) == {
+        "holder",
+        "fifo",
+        "finished",
+        "terminal",
+        "errors",
+        "bisect",
+        "deferred",
+    }
     assert "success" not in record["terminal"] and "outcome" not in record["terminal"]
 
 

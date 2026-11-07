@@ -1,13 +1,16 @@
-# Merge queue v1
+# Merge queue v2: natural batching
 
 `merge_queue.py` registers one principal workflow, `workflow-merge-queue`.
-An input without a PR is a tick; the tick reserves the FIFO head before
-starting a land run. Three things start a tick:
+An input without members (or a legacy PR) is a tick. When the lane is free,
+the tick reserves the eligible FIFO entries, up to `TRAIN_CAP = 4`, before
+starting a land run. A lone eligible PR starts immediately; there is no
+minimum count or batching timer. PRs admitted during a train wait for the
+next train. Each train pays for one combined CI run. Three things start a tick:
 
 - the `merge-queue` webhook, on a GitHub event that can admit a PR (below);
-- a land run, as soon as it releases the lane after its head landed, went
-  red or was merged outside the queue, so the next PR in the FIFO starts
-  without waiting; a `release_stop` run, after a person releases a STOP;
+- a land run, after release when any member retired its head (landed, red
+  alone, merged outside), or the bisect state changed; a `release_stop` run,
+  after a person releases a dead-holder STOP;
 - the UTC `*/30 * * * *` schedule, the backstop for missed deliveries, a dead
   holder and an expired reservation. A PR that a missed delivery should
   have admitted waits at most 30 minutes, and a dead holder's STOP status
@@ -41,16 +44,12 @@ api-rs evaluates the filter in-process after the signature check and answers
 other deliveries with `200 filtered` without creating a run, so they start
 no sandbox.
 
-Only a land run whose head can no longer be chosen unchanged starts the
-next tick: a landed or merged PR is no longer open, and a red head's SHA is
-held in `finished` until the PR's head changes. A withdrawn or refused head
-stays eligible, so its release starts nothing, or the tick would choose it
-again at once and loop. With fresh reads and no change to the candidates, a
-release chain therefore ends at the first release that does not retire its
-head. A tick that replays an older `/pulls` checkpoint can choose a PR that
-has landed since; its land run finds it merged outside the queue,
-releases and requests a fresh tick, which cannot choose the closed PR again
-but may advance another eligible PR.
+A release requests an idempotent tick only when any member retired its
+head, or a red multi-member train changed the bisect state. Withdrawn and
+refused trains with neither change request nothing, so unchanged inputs do
+not form a release loop. Replays request the same tick key. A stale tick
+checkpoint can still reserve an already merged PR; the land run marks it
+merged outside, releases, and requests a fresh tick.
 
 Events on `merge-train/*` branches pass the filter, because the filter has
 no negation, but the handler drops them before any read: the land run waits
@@ -79,11 +78,78 @@ workflow-run responses. Equal times are ordered by PR number.
 The review gate is a convention: a PR marked ready by mistake lands once
 it is green. `hold` and draft are the guards. Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
-full green, at which point it re-enters at the back. A red train does
-not repeatedly rebuild the same member head: that head is retained in the
-lane record until a different green head qualifies. Temporary hold, draft
-or squash-text withdrawal releases the lane without consuming the head;
-removing the hold, marking ready or fixing the text permits re-entry.
+full green, at which point it re-enters at the back. Existing eligible FIFO
+entries keep their order; new entrants follow in green-completion order.
+
+## Build, test, bisect and land
+
+The land input is `{repo, members: [{pr, head_sha}, ...], reservation}`. The
+holder carries that same ordered members list. A SHA-256 idempotency key
+covers every member, their order and the reservation (76 ASCII bytes).
+`normalized()` reads a v1 holder with `pr`/`head_sha` as one member; a v1
+land input also runs as a train of one. Legacy merge and squash intent keys
+reconcile through the same journal rather than dispatching a second effect.
+
+A build starts from current main and merges each pinned head onto one
+`merge-train/*` branch, in FIFO order. Each merge records its prefix tree:
+member k's tree includes members 1 through k. The final prefix is the train
+tree. One draft train PR lists the member numbers in its title and each
+pinned head, prefix tree and full workflow task ID in its body. A conflict
+on the first member refuses it against main. A conflict on a later member
+drops it from this train and leaves it queued; the others rebuild without
+it. Conflicts, member changes and main movement share the three-build limit.
+
+The existing `github_ci` subscription, cancelled-run rerun and absolute
+60-minute deadline test the train tip once, not each member separately.
+A red train with more than one member lands nothing and posts pending
+statuses, with no failure status or `finished` entry for those heads.
+Release keeps them at the front in their original order and records
+`bisect: {members: [{pr, head_sha}, ...], size: ceil(n/2)}`. While that
+structure exists, selection takes only those members, at most `size`.
+Green halves land and leave the rest; red halves halve again. With cap four,
+there are at most two halving rounds, 4 to 2 to 1, after which the remaining
+batch runs one PR per train. A red singleton gets failure and enters
+`finished[pr] = head_sha`. A changed head or a member no longer eligible
+leaves bisect; it clears when empty. New arrivals wait until then.
+
+Before the first squash, fresh reads check **every** member: not merged,
+pinned head unchanged, still eligible, no squash skip markers and all gates
+covered by train runs. They also check the train PR's pinned head, its green
+verdict and the image window. A member failure rebuilds without it before
+anything lands. A replay or image wake rechecks all members, even if the
+earlier durable precheck has a cached result.
+
+Members then squash in FIFO order. Main must equal the train base for the
+first, and the previous verified squash commit for every later member. Each
+member's intent pins `{pr, base: expected_parent, head: pinned_sha,
+tree: prefix_tree}`; the existing verification path reads the landed commit
+and checks its exact parent and tree. The six-intent limit applies separately
+to each PR, across replay and rebuilds. After the last verification, main's
+tree equals the train tree. If main moves outside the queue after a squash,
+landing stops and the rest stay queued for a fresh train from current main.
+
+A later refusal (4xx or exhausted per-member attempts) stops the batch;
+the refused member is deferred and the remaining suffix stays queued.
+A verified wrong-parent/tree STOP also ends landing, cleans resources and
+releases as in v1. Earlier landings stay landed; a known applied squash is
+never repeated. Dead-holder STOP holds the entire lane until human release.
+Any partial landing requests the next tick; the remaining eligible members
+build from current main.
+
+Known limit: main can rest on an intermediate tree that was not tested as a
+whole until the next train.
+
+## Deferral (BER-1738)
+
+Withdrawn and refused members stay queued but selection skips an unchanged
+attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
+title, body when squash settings use PR_BODY, labels, base, draft/state, squash settings and member CI evidence. Commit messages are pinned by the head. Tick reads the full
+PR and current settings only for deferred candidates; entry checkpoints
+remain the small projection above. Changes to the head or digest allow
+admission again. Every deferral also expires after six hours: external
+causes, such as repository configuration returning 405, must get a bounded
+retry even without a PR edit. This interval limits repeated CI cost while
+allowing recovery. Deferral alone never chains a release tick.
 
 ## Webhook setup (admin-owned; not performed by this build)
 
@@ -136,20 +202,29 @@ replaced by the proxy; no real token is loaded here.
 ## Durable execution
 
 One record, `slots:agent-native`, contains `fifo`, `holder`, `finished`,
-`terminal` and separate `errors`. All mutations use compare-and-swap with
-`notify_slot="agent-native"`. A terminal value has one tag and its text/URL,
-associated with the task ID: landed, red, refused, withdrawn, merged-outside,
-uncertain or stop. Success and status text are derived from that value;
-there is no second result/disposition or completion receipt. Known terminal
+`deferred`, `bisect`, `terminal` and separate `errors`. All mutations use compare-and-swap with
+`notify_slot="agent-native"`. A terminal value contains the task ID and ordered per-member dispositions:
+landed, red, refused, withdrawn, merged-outside, bisect, retry, uncertain or
+stop. Its top-level tag/text/URL is a derived run summary; member statuses
+come from their own dispositions and pinned heads, linking the train PR.
+There is no second completion receipt. Bisect and retry statuses are pending;
+only landed is success. Known member facts cannot be overwritten by another
+member's result. Known terminal
 facts cannot be downgraded by storage/reporting errors. A terminal CAS error
 is reconciled by a read before retry; diagnostics remain separate.
 
-`holder=null` releases the lane without deleting FIFO/finished/terminal data.
+One release CAS sets `holder=null`, removes landed and merged-outside
+members, suppresses red singleton heads in `finished`, records deferrals,
+updates bisect and keeps the rest at the front in their order. It preserves
+terminal data and concurrent FIFO additions. The terminal records one
+release wake reason (`partial`, `head-retired`, `bisect-changed` or null), so
+released replay requests the same next tick even when a bisect member left
+without retiring its head.
 A new claim resets the prior task's terminal/errors. Only RED consumes a head
 in `finished`. An unclaimed starting reservation expires after ten minutes.
 A live holder is waited on through the slot bell and its 60 second timeout.
 
-**V1 has no automatic dead-holder recovery.** A tick marks a dead holder's
+**There is no automatic dead-holder recovery.** A tick marks a dead holder's
 lane stopped, logs its full task ID at error level and posts a failure status:
 `STOP: queue run <task_id> died, needs a human`. It preserves the holder,
 known terminal (including RED), train PR, refs and intents, and starts no new
@@ -157,7 +232,8 @@ run. Later ticks keep STOP and reconcile only the STOP status. No build
 reconstruction, takeover or cleanup occurs. The stopped-lane journal permits
 only a status mutation. Human intervention is required as described below.
 
-Train refs are `merge-train/q-<pr>-<12-char head>-<attempt>` for attempts
+Train refs use the reservation's first member:
+`merge-train/q-<pr>-<12-char head>-<attempt>` for attempts
 0–2. Each has a draft PR to main for pull-request CI. The queue subscribes
 to `github_ci` before reading train runs. `merge-queue-bell` belongs to the
 subscriber's namespace; shared topic matching allows the forge receiver to
@@ -184,8 +260,8 @@ permits a bounded resend for ordinary resources (three dispatch reservations
 per intent). A rerun with an unchanged attempt remains unknown and is never
 resent. A closed matching train PR still proves that its create occurred.
 
-Squashes use separate numbered intents, at most six per land run across
-replay and rebuilds. Each intent retains base, head and tested tree. Image
+Squashes use separate PR-scoped numbered intents, at most six per member
+across replay and rebuilds. Each intent retains base, head and tested tree. Image
 waits and main-change decisions allocate none. An intent can consume budget
 even if the process dies before transport, so the bound is conservative.
 Reconciliation reads try at most three times per invocation, with durable
@@ -196,10 +272,11 @@ intent for same-task replay or human inspection; no further squash, cleanup
 or release discards it.
 
 Red and landed facts are published before cleanup through the single terminal
-writer. Same-task replay of an already terminal run goes directly to completion;
-it never reconstructs abandoned build intents. Ordinary completion isolates
+writer. Same-task replay of a run with every member terminal goes directly to
+completion; a partially landed train continues through its journal. It
+never repeats an already verified squash. Ordinary completion isolates
 status and individual close/delete errors, attempts remaining cleanup, then
-releases by CAS. Release atomically preserves RED suppression and the terminal;
+releases by CAS. Release atomically preserves RED suppression, deferrals, bisect and terminal;
 errors fail loudly without replacing the terminal. Replay after release reads
 that same terminal, not an extra completion receipt.
 
@@ -224,7 +301,7 @@ grant change or new secret for this path.
    train draft PR and refs in GitHub. The train body contains the full task ID.
    Do not assume that a stopped run either landed or did not land. Verify any
    possible squash's parent/tree against the saved train evidence.
-2. Hold the member or keep it in draft while deciding what may re-enter. In
+2. Hold the members or keep them in draft while deciding what may re-enter. In
    particular, hold a red or unverified head before releasing: manual release
    preserves `finished` exactly and does not infer a dead run's result. Manually
    close the train PR(s) and remove the deterministic train refs after inspection.
@@ -241,7 +318,7 @@ grant change or new secret for this path.
 
 The handler refuses a different current holder, a non-STOPped holder or a still
 active task. Correct input releases only that holder by CAS, preserves FIFO,
-`finished`, terminal and errors, and performs no GitHub write. It then
+`finished`, `deferred`, `bisect`, terminal and errors, and performs no GitHub write. It then
 requests one idempotent tick for the next eligible FIFO member; if that start
 fails, the schedule picks it up. If the holder
 changed while the request ran, the CAS rereads before deciding; it cannot clear

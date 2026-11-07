@@ -12,9 +12,10 @@ from workflows.merge_queue.domain import (
     PendingVerification,
     Plan,
     Stop,
+    summary,
 )
 from workflows.merge_queue.github import GitHubError, ROOT
-from workflows.merge_queue.logic import landed_matches
+from workflows.merge_queue.logic import landed_matches, members, squash_pins
 
 KEY = "slots:agent-native"
 READ_ATTEMPTS = 3
@@ -59,7 +60,20 @@ class Journal:
                 return value
         raise Stop("intent contention")
 
-    async def finish(self, terminal, resolved=False, errors=()):
+    def outcomes(self, record):
+        value = (record or {}).get("terminal") or {}
+        if value.get("task_id") != self.ctx.task_id:
+            return []
+        if "members" in value:
+            return value["members"]
+        holder = (record or {}).get("holder")
+        return (
+            [{**m, **Disposition.load(value).record()} for m in members(holder)]
+            if holder
+            else []
+        )
+
+    async def finish(self, terminal, resolved=False, errors=(), pr=None):
         errors = list(errors)
         for _ in range(3):
             try:
@@ -67,13 +81,29 @@ class Journal:
             except Exception as exc:
                 errors.append("terminal storage: " + str(exc))
                 continue
-            existing = self.terminal(old)
             self.target(old)
-            chosen = terminal
-            if existing and (existing.tag is not Tag.UNCERTAIN or not resolved):
-                chosen = existing
+            held = members(old["holder"])
+            prior = {m["pr"]: m for m in self.outcomes(old)}
+            for member in held:
+                number = member["pr"]
+                if pr is not None and number != pr:
+                    continue
+                existing = prior.get(number)
+                if not existing or (existing["tag"] == "uncertain" and resolved):
+                    prior[number] = {**member, **terminal.record()}
+            outcomes = [prior[m["pr"]] for m in held if m["pr"] in prior]
+            chosen = (
+                summary(outcomes)
+                if len(outcomes) == len(held)
+                else Disposition(Tag.RETRY, "train landing in progress")
+            )
             record = deepcopy(old)
-            record["terminal"] = {"task_id": self.ctx.task_id, **chosen.record()}
+            record["terminal"] = {
+                **(old.get("terminal") or {}),
+                "task_id": self.ctx.task_id,
+                **chosen.record(),
+                "members": outcomes,
+            }
             record["errors"] = list(dict.fromkeys([*record.get("errors", []), *errors]))
             if record == old:
                 return chosen
@@ -205,10 +235,15 @@ class Journal:
         good = landed_matches(commit, pins["base"], pins["tree"])
         reason = f"landed {sha}" if good else f"STOP: main {sha} untested"
         await self.finish(
-            Disposition(Tag.LANDED if good else Tag.STOP, reason), resolved=True
+            Disposition(Tag.LANDED if good else Tag.STOP, reason),
+            resolved=True,
+            pr=pins["pr"],
         )
         await self.save(
-            key, state="done", response={"merged": True, "sha": sha}, verified=good
+            key,
+            state="done",
+            response={"merged": True, "sha": sha},
+            verified=good,
         )
         if not good:
             raise Stop(reason, Tag.STOP)
@@ -241,6 +276,19 @@ class Journal:
             intents[plan.key] = intent
             return True, deepcopy(intent)
 
+        holder = await self.read()
+        for saved in holder.get("intents", {}).values():
+            if (
+                plan.effect is Effect.TRAIN_MERGE
+                and saved["kind"] == plan.effect.value
+                and saved["path"] == plan.path
+                and saved["payload"] == plan.payload
+                and saved["pins"] == plan.pins
+            ):
+                plan = Plan(
+                    plan.effect, saved["key"], plan.path, plan.payload, plan.pins
+                )
+                break
         created, intent = await self.change(reserve)
         if intent["state"] == "done":
             return intent.get("response")
@@ -295,12 +343,12 @@ class Journal:
         await self.save(plan.key, state="done", response=response)
         return response
 
-    async def squashes(self):
+    async def squashes(self, pr):
         holder = await self.read()
         intents = [
             i
             for i in holder.get("intents", {}).values()
-            if i["kind"] == Effect.SQUASH.value
+            if i["kind"] == Effect.SQUASH.value and i["pins"]["pr"] == pr
         ]
         for intent in intents:
             if intent["state"] == "unresolved":
@@ -318,7 +366,10 @@ class Journal:
     async def squash_plan(self, pr, sha, train):
         def reserve(holder):
             intents = holder.setdefault("intents", {})
-            count = sum(i["kind"] == Effect.SQUASH.value for i in intents.values())
+            count = sum(
+                i["kind"] == Effect.SQUASH.value and i["pins"]["pr"] == pr
+                for i in intents.values()
+            )
             if count >= 6:
                 raise Stop("merge refused: retries exhausted")
             return count
@@ -326,10 +377,10 @@ class Journal:
         count = await self.change(reserve)
         return Plan(
             Effect.SQUASH,
-            f"squash:{count + 1}",
+            f"squash:{pr}:{count + 1}",
             f"/pulls/{pr}/merge",
             {"sha": sha, "merge_method": "squash"},
-            {"pr": pr, "base": train["base"], "head": sha, "tree": train["tree"]},
+            squash_pins(pr, sha, train),
         )
 
 
@@ -337,7 +388,10 @@ def plan_for(method, path, payload, pins=None):
     if method == "POST" and path == "/git/refs":
         kind, identity = Effect.REF, payload["ref"]
     elif method == "POST" and path == "/merges":
-        kind, identity = Effect.TRAIN_MERGE, payload["base"]
+        kind, identity = (
+            Effect.TRAIN_MERGE,
+            payload["base"] + ":" + payload["head"] + ":" + pins["base"],
+        )
     elif method == "POST" and path == "/pulls":
         kind, identity = Effect.TRAIN_PR, payload["head"]
     elif method == "POST" and path.endswith("/rerun"):

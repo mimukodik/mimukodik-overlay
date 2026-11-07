@@ -17,11 +17,11 @@ def test_unchanged_deferred_head_admits_next_pr(monkeypatch, cause):
     t.pulls[2] = b.pull(2)
     tick = b.Context(ctx.store, "next-tick")
     assert asyncio.run(Queue(tick, t.gh).tick())["started"]
-    assert ctx.store["value"]["holder"]["pr"] == 2
+    assert ctx.store["value"]["holder"]["members"][0]["pr"] == 2
 
 
 @pytest.mark.parametrize(
-    "change", ["head", "title", "body", "labels", "base", "settings", "interval"]
+    "change", ["head", "title", "body", "labels", "base", "settings", "ci", "interval"]
 )
 def test_deferred_inputs_and_expiry_allow_retry(monkeypatch, change):
     ctx, t = b.setup(monkeypatch)
@@ -36,6 +36,8 @@ def test_deferred_inputs_and_expiry_allow_retry(monkeypatch, change):
         t.pulls[1]["labels"] = [{"name": "new-label"}]
     elif change == "base":
         t.pulls[1]["base"]["sha"] = "f" * 40
+    elif change == "ci":
+        t.member_runs[0]["run_attempt"] += 1
     elif change == "settings":
         t.settings["squash_merge_commit_message"] = "BLANK"
     else:
