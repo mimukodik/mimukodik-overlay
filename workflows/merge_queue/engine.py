@@ -44,6 +44,8 @@ from workflows.merge_queue.effects import Journal, plan_for
 
 KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
+CI_POLL_SECONDS = 180
+HOLDER_FALLBACK_SECONDS = 900
 
 
 def clock():
@@ -289,18 +291,11 @@ class Queue:
         )
         return correlation
 
-    async def wake(self, correlation, timeout=60, deadline=None):
+    async def wake(self, correlation, timeout):
         async def wait_once():
-            remaining = (
-                min(timeout, max(0, deadline - clock()))
-                if deadline is not None
-                else timeout
-            )
-            if remaining <= 0:
-                return "timeout"
             try:
                 await self.ctx.wait_for_event(
-                    correlation + ":event", BELL, correlation, timeout=remaining
+                    correlation + ":event", BELL, correlation, timeout=timeout
                 )
                 return "bell"
             except RuntimeError as exc:
@@ -333,7 +328,7 @@ class Queue:
                 if holder and holder.get("task_id"):
                     status = await self.ctx.run_status(holder["task_id"])
                     if status["active"]:
-                        return old, {"kind": "wait"}
+                        return old, {"kind": "wait", "task_id": holder["task_id"]}
                     return old, {"kind": "gone"}
                 elif holder and (members(holder), holder["since"]) != (
                     chosen,
@@ -353,7 +348,23 @@ class Queue:
 
             result = await self.cas("claim", change)
             if result["kind"] == "wait":
-                await self.wake(correlation)
+                holder = result["task_id"]
+                await self.step(
+                    "subscribe",
+                    lambda: self.ctx.subscribe_bell(
+                        BELL,
+                        correlation,
+                        [
+                            {"kind": "slot", "tracker": "agent-native"},
+                            {"kind": "task_end", "task_id": holder},
+                        ],
+                    ),
+                )
+                status = await self.step(
+                    "holder-status", lambda: self.ctx.run_status(holder)
+                )
+                if status["active"]:
+                    await self.wake(correlation, HOLDER_FALLBACK_SECONDS)
                 continue
             return result
 
@@ -534,10 +545,6 @@ class Queue:
         rerun = False
         rerun_attempts = {}
         while True:
-            correlation = await self.wait(
-                {"kind": "github_ci", "repository": REPO, "head_sha": train["tip"]},
-                "ci",
-            )
 
             async def observe():
                 if clock() >= deadline:
@@ -607,10 +614,12 @@ class Queue:
                     if run["conclusion"] == "cancelled":
                         rerun_attempts[run["id"]] = run.get("run_attempt", 1)
                         await self.rerun_once(run)
-            await self.wake(
-                correlation,
-                timeout=min(60, deadline - observed["now"]),
-                deadline=deadline,
+            name = f"mq:ci:{train['tip']}:{self.seq}"
+            await self.step(
+                "ci-poll",
+                lambda: self.ctx.sleep(
+                    name, min(CI_POLL_SECONDS, deadline - observed["now"])
+                ),
             )
 
     async def merge_attempt(self, pr, sha, train):

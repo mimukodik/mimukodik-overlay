@@ -191,7 +191,7 @@ def test_serial_suspend_replay_wake(bell):
             rpc = SerialRPC(state)
             server = asyncio.create_task(rpc.serve())
             operation = asyncio.create_task(
-                Queue(SerialContext(rpc), None).wake("correlation")
+                Queue(SerialContext(rpc), None).wake("correlation", 60)
             )
             suspension = asyncio.create_task(rpc.suspended.wait())
             done, _ = await asyncio.wait(
@@ -242,11 +242,12 @@ def test_ci_wait_caps_remaining_time(monkeypatch):
         nonlocal calls
         calls += 1
         if calls == 1:
-            c.now += 3523
+            c.now += 3300
 
     ctx.on_wake = delay
     assert base.land(ctx, t)["reason"] == "CI did not finish"
-    assert [e[1] for e in ctx.effects if e[0] == "event_wait"] == [60, 17]
+    assert [e[1] for e in ctx.effects if e[0] == "sleep"] == [180, 120]
+    assert not any(e[0] == "event_wait" for e in ctx.effects)
 
 
 @pytest.mark.parametrize(

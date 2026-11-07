@@ -76,16 +76,11 @@ def test_three_members_one_ci_train_pinned_squashes_and_final_tree(monkeypatch):
         assert f"#{m['pr']} at {m['head_sha']}: prefix tree {m['tree']}" in body
         parent = intent["response"]["sha"]
     assert t.commits[t.refs["main"]]["tree"]["sha"] == train["tree"]
-    assert (
-        len(
-            [
-                e
-                for e in ctx.effects
-                if e[0] == "subscribe" and e[1][0]["kind"] == "github_ci"
-            ]
-        )
-        == 1
-    )
+    assert not [
+        e
+        for e in ctx.effects
+        if e[0] == "subscribe" and any(t["kind"] == "github_ci" for t in e[1])
+    ]
     assert ctx.store["value"]["fifo"] == []
 
 
