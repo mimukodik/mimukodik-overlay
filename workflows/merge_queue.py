@@ -20,13 +20,18 @@ ENTRY_EVENTS = {
                     "all": [
                         _is("header", "x-github-event", "workflow_run"),
                         _is("body", "action", "completed"),
-                        _is("body", "workflow_run.event", "pull_request"),
                         {
                             "source": "body",
                             "key": "workflow_run.conclusion",
                             "op": "in",
-                            "values": ["success", "neutral"],
+                            "values": ["success", "neutral", "skipped"],
                         },
+                    ]
+                },
+                {
+                    "all": [
+                        _is("header", "x-github-event", "pull_request"),
+                        _is("body", "action", "ready_for_review"),
                     ]
                 },
                 {

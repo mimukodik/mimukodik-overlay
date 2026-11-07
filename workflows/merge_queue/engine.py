@@ -20,6 +20,7 @@ from workflows.merge_queue.logic import (
 )
 
 from workflows.merge_queue.domain import (
+    HEAD_RETIRED,
     Disposition,
     Tag,
     PublicationError,
@@ -599,7 +600,8 @@ class Queue:
         if not holder:
             if not stored:
                 raise Stop("lane lost")
-            await self.next_tick()
+            if stored.tag in HEAD_RETIRED:
+                await self.next_tick()
             return self.completed(record, stored, replay=True)
         if holder.get("task_id") != self.ctx.task_id:
             return terminal.response()
@@ -651,7 +653,8 @@ class Queue:
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
-                await self.next_tick()
+                if terminal.tag in HEAD_RETIRED:
+                    await self.next_tick()
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
 

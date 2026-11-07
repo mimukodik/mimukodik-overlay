@@ -5,8 +5,9 @@ An input without a PR is a tick; the tick reserves the FIFO head before
 starting a land run. Three things start a tick:
 
 - the `merge-queue` webhook, on a GitHub event that can admit a PR (below);
-- a land run, or a `release_stop` run, as soon as it releases the lane, so
-  the next PR in the FIFO starts without waiting;
+- a land run, as soon as it releases the lane after its head landed, went
+  red or was merged outside the queue, so the next PR in the FIFO starts
+  without waiting; a `release_stop` run, after a person releases a STOP;
 - the UTC `*/2 * * * *` schedule, the backstop for missed deliveries, a dead
   holder and an expired reservation.
 
@@ -15,20 +16,35 @@ pushes main. `merge-train.ts` remains the manual fallback.
 
 ## Entry events
 
-A PR can only newly qualify when a workflow run on its head completes, when
-`hold` comes off, or when its base changes to main. Marking a PR ready
-starts `ci.yml`, whose completion is the first case. The webhook's edge
-filter, `ENTRY_EVENTS` in `merge_queue.py`, matches exactly those events
-for `mimukodik/agent-native`:
+A PR newly qualifies when a workflow run on its head completes, when it is
+marked ready, when `hold` comes off, or when its base changes to main. The
+webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, matches those
+events for `mimukodik/agent-native`:
 
-- `workflow_run` `completed`, on a `pull_request` run, with conclusion
-  `success` or `neutral` (a failed run cannot admit anything);
+- `workflow_run` `completed` with conclusion `success`, `neutral` or
+  `skipped`, whatever event started the run: the member verdict reads every
+  run on the head and passes all three (a failed run cannot admit anything);
+- `pull_request` `ready_for_review` (it also starts `ci.yml`, but a head
+  already green from a full run needs no new run);
 - `pull_request` `unlabeled` with the label `hold`;
 - `pull_request` `edited` with a base change.
 
+Opening, reopening or pushing to a head that is already green, with no new
+run, is left to the schedule. The filter is a coarse wake: it also admits
+completions on train heads, on PRs that are still pending elsewhere, and on
+main. The tick reads the current state and does nothing when nothing
+qualifies.
+
 api-rs evaluates the filter in-process after the signature check and answers
 other deliveries with `200 filtered` without creating a run, so they start
-no sandbox. Train-head runs pass the filter too: their tick is cheap and
+no sandbox.
+
+Only a land run whose head can no longer be chosen unchanged starts the
+next tick: a landed or merged PR is no longer open, and a red head is held
+in `finished`. A withdrawn or refused head stays eligible, so its release
+starts nothing, or the tick would choose it again at once and loop. A
+release chain therefore visits each head at most once and ends at the first
+release that does not retire its head. Train-head runs pass the filter too: their tick is cheap and
 finds the lane held. `X-GitHub-Delivery` is the idempotency key, so a
 redelivery does not start a second tick. Concurrent ticks are safe: the lane
 record changes only by compare-and-swap and a land start has its own
@@ -59,15 +75,24 @@ removing the hold, marking ready or fixing the text permits re-entry.
 
 ## Webhook setup (admin-owned; not performed by this build)
 
-The webhook is `POST https://hq.berek.dev/api/webhooks/merge-queue`, routed
-to api-rs by an Exact path in berek's `berek-centaur-workflow-webhooks`
-Ingress. It verifies `X-Hub-Signature-256` with the api-rs environment
-variable `MERGE_QUEUE_WEBHOOK_SECRET`. That variable comes from the
-1Password item of the same name through `centaur-infra-env`. On the
-`mimukodik-merge-queue` App, set that URL, content type `application/json`
-and the same secret, and subscribe to Workflow runs and Pull requests.
-Until the variable exists, a delivery is refused with 500 and the schedule
-still admits PRs.
+The webhook is `POST https://hq.berek.dev/api/webhooks/merge-queue`. api-rs
+verifies `X-Hub-Signature-256` with its environment variable
+`MERGE_QUEUE_WEBHOOK_SECRET`. These steps are required, in this order:
+
+1. Run berek's `scripts/mint-merge-queue-webhook-secret`. It creates the
+   1Password item `MERGE_QUEUE_WEBHOOK_SECRET` and puts the value on the
+   clipboard. On the `mimukodik-merge-queue` App, set the webhook URL above,
+   paste the secret, and subscribe to Pull request and Workflow run.
+2. Merge the berek change that adds an Exact path for that URL to api-rs in
+   the `berek-centaur-workflow-webhooks` Ingress and maps the item into
+   `centaur-infra-env`. Then force-sync that ExternalSecret and restart
+   api-rs, which reads the variable only at start.
+3. Check a real delivery: the App's recent deliveries show `202` for an
+   admitted event, and a tick run with webhook input exists.
+
+Before step 2 is live, a delivery gets `404` (no route), then `500` (signed
+but no variable) or `401` (unsigned). Nothing is admitted through the
+webhook, and the schedule still admits PRs.
 
 ## Setup (admin-owned; not performed by this build)
 

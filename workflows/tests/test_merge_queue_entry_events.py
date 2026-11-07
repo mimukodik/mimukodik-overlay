@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from workflows.merge_queue.engine import Queue
+from workflows.merge_queue.logic import eligible
 from workflows.tests import test_merge_queue as b
 from workflows.tests import test_merge_queue_fix3 as stopped
 
@@ -15,21 +16,26 @@ workflow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(workflow)
 
 
+MISSING = object()
+
+
 def matches(node, headers, body):
     if "any" in node:
         return any(matches(child, headers, body) for child in node["any"])
     if "all" in node:
         return all(matches(child, headers, body) for child in node["all"])
     if node["source"] == "header":
-        actual = headers.get(node["key"].lower())
+        lowered = {name.lower(): value for name, value in headers.items()}
+        actual = lowered.get(node["key"].lower(), MISSING)
     else:
         actual = body
         for part in node["key"].split("."):
-            actual = actual.get(part) if isinstance(actual, dict) else None
-            if actual is None:
+            if not isinstance(actual, dict) or part not in actual:
+                actual = MISSING
                 break
+            actual = actual[part]
     if node["op"] == "exists":
-        return actual is not None
+        return actual is not MISSING
     if not isinstance(actual, str):
         return False
     if node["op"] == "equals":
@@ -72,21 +78,27 @@ def unlabeled(name="hold", action="unlabeled"):
 ADMITTING = [
     ("workflow_run", finished()),
     ("workflow_run", finished("neutral")),
+    ("workflow_run", finished("skipped")),
+    ("workflow_run", finished(event="push")),
+    ("workflow_run", finished(event="workflow_dispatch")),
     ("pull_request", unlabeled()),
+    ("pull_request", {"action": "ready_for_review", "repository": REPO}),
+    ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": None}}),
     ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": {"ref": {"from": "stack"}}}}),
 ]
 
 IGNORED = [
     ("workflow_run", finished("failure")),
-    ("workflow_run", finished("skipped")),
     ("workflow_run", finished("cancelled")),
-    ("workflow_run", finished(event="push")),
+    ("workflow_run", finished("timed_out")),
+    ("workflow_run", finished(None)),
     ("workflow_run", finished(repo={"full_name": "mimukodik/porta"})),
     ("workflow_run", {**finished(), "action": "in_progress"}),
     ("check_run", {**finished(), "check_run": {"conclusion": "success"}}),
     ("pull_request", unlabeled("needs-review")),
     ("pull_request", unlabeled(action="labeled")),
     ("pull_request", {"action": "edited", "repository": REPO, "changes": {"title": {"from": "x"}}}),
+    ("pull_request", {"action": "edited", "repository": REPO}),
     ("pull_request", {"action": "synchronize", "repository": REPO}),
     ("ping", {"zen": "Keep it logically awesome.", "repository": REPO}),
 ]
@@ -94,7 +106,7 @@ IGNORED = [
 
 @pytest.mark.parametrize(("event", "body"), ADMITTING)
 def test_entry_events_start_a_tick(event, body):
-    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": event}, body)
+    assert matches(workflow.ENTRY_EVENTS, {"X-GitHub-Event": event}, body)
 
 
 @pytest.mark.parametrize(("event", "body"), IGNORED)
@@ -204,3 +216,47 @@ def test_tick_replays_a_full_pulls_checkpoint(monkeypatch):
     assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
     assert [e["pr"] for e in ctx.store["value"]["fifo"]] == [1]
     assert not [c for c in t.calls if c[1] == "/pulls"]
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "event"),
+    [("skipped", "pull_request"), ("success", "push"), ("success", "workflow_dispatch")],
+)
+def test_last_completion_that_admits_a_pr_is_delivered(conclusion, event):
+    other = {"id": 2, "workflow_id": 2, "name": "Other", "display_title": "Other", "event": event}
+    pending = b.run(**other, status="in_progress", conclusion=None)
+    done = b.run(**other, conclusion=conclusion)
+    assert not eligible(b.pull(), [b.run(), pending])
+    assert eligible(b.pull(), [b.run(), done])
+    body = finished(conclusion, event)
+    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
+
+
+def test_withdrawn_release_does_not_restart_its_head(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    t.pulls[1]["title"] = "[skip ci] Implement feature"
+    t.pulls[2] = b.pull(2)
+    result = b.land(ctx, t)
+    assert result["tag"] == "withdrawn"
+    assert ctx.store["value"]["holder"] is None
+    assert ctx.ticks == []
+
+
+@pytest.mark.parametrize(
+    ("tag", "ticks"),
+    [
+        ("landed", ["merge-queue:after:land-1"]),
+        ("red", ["merge-queue:after:land-1"]),
+        ("merged-outside", ["merge-queue:after:land-1"]),
+        ("refused", []),
+        ("withdrawn", []),
+        ("stop", []),
+    ],
+)
+def test_released_replay_chains_only_a_retired_head(monkeypatch, tag, ticks):
+    ctx, t = b.setup(monkeypatch)
+    record = ctx.store["value"]
+    record["holder"] = None
+    record["terminal"] = {"task_id": "land-1", "tag": tag, "text": tag, "target_url": None}
+    asyncio.run(Queue(ctx, t.gh).complete(1, b.HEAD, None, None))
+    assert ctx.ticks == ticks
