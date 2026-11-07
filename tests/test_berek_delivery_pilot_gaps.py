@@ -243,6 +243,11 @@ def assert_no_guard_limit_declarations(text: str) -> None:
         text,
         re.IGNORECASE,
     ), text
+    limit_variable = r"SCRATCH_CAP_GIB"
+    assert not re.search(
+        rf"(?:\b{limit_variable}=\d+(?![\w.])|\$\{{{limit_variable}:[-=]\d+\}})",
+        text,
+    ), text
 
 
 @pytest.mark.parametrize("text", (
@@ -263,3 +268,22 @@ def test_stop_rules_reject_copied_guard_limit_declarations(text: str) -> None:
 ))
 def test_stop_rules_allow_issue_ids_and_metric_names(text: str) -> None:
     assert_no_guard_limit_declarations(text)
+
+
+@pytest.mark.parametrize("line", (
+    "SCRATCH_CAP_GIB=15",
+    "SCRATCH_CAP_GIB=${SCRATCH_CAP_GIB:-15}",
+    "SCRATCH_CAP_GIB=${SCRATCH_CAP_GIB:=15}",
+))
+def test_main_threshold_pin_rejects_copied_shell_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str,
+) -> None:
+    text = (SANDBOX / "run-stop-rules.md").read_text()
+    source_guard = '. "$BD/run-guard"'
+    assert text.count(source_guard) == 1
+    (tmp_path / "run-stop-rules.md").write_text(
+        text.replace(source_guard, f"{line}\n{source_guard}")
+    )
+    monkeypatch.setitem(globals(), "SANDBOX", tmp_path)
+    with pytest.raises(AssertionError):
+        test_stop_rules_leave_all_numeric_limits_in_run_guard()
