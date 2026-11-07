@@ -60,8 +60,12 @@ record missing cache access. Once fill mode lands, cite its real command.
 
 A task the environment cannot run goes in the evidence and in the
 Left-to-CI file, one job per line. Today's sandbox exceptions are the
-**Toolkit stories job (R2 read keys)** and the **PostgreSQL service smokes**.
-They are never recorded as local passes. An empty file means no job is left.
+**Toolkit stories job (R2 read keys)** and **every job that needs Docker**,
+because a sandbox has no Docker daemon. A job needs Docker when its workflow
+declares `services:` or `container:`, or when [checks](checks.md) says so; in
+agent-native today that is the PostgreSQL service smokes, the Plan e2e tests
+and the Toolkit stories job. List these jobs and open the PR without asking
+first. They are never recorded as local passes. An empty file means no job is left.
 Do not list ordinary unfinished work here: finish it first. CI verifies the
 cache and runs these named environment exceptions; this skill change does
 not change any CI planner.
