@@ -1,11 +1,8 @@
 # Reviewing a change against the principles
 
 The reviewer checks a change against the principles and returns a verdict.
-The reviewer writes no fixes: it does not change the code under review,
-commit or push. Fixing the findings is someone else's work, and the fix gets
-a fresh review. A probe the review needs, such as temporary logging or a
-negative control, runs in a scratch copy or is removed afterwards, and is
-never committed.
+A probe the review needs, such as temporary logging or a negative control,
+runs in a scratch copy or is removed afterwards, and is never committed.
 
 1. **Read what the change must do:** the issue or plan it implements, the
    whole diff, the functions and tests it touches, and the evidence offered
@@ -29,3 +26,6 @@ never committed.
 This review is part of the independent review that a change needs before it
 is merged. It does not replace the rest of that review, and it does not
 authorize a merge by itself.
+
+When a workflow coordinates the run, its own procedure decides who reviews
+and who fixes; the principles still set what the change must meet.

@@ -50,6 +50,13 @@ REPLACEMENTS: tuple[tuple[str, str], ...] = (
         ),
         "Subagents do not start heavy commands.",
     ),
+    (
+        (
+            "|Before writing, planning or reviewing code in a mimukodik repository, "
+            "load the `engineering-principles` skill and follow it.\n"
+        ),
+        "",
+    ),
 )
 
 

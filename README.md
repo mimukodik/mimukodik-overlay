@@ -69,8 +69,8 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
   - `engineering-principles` — the engineering principles every mimukodik
     codebase is designed, written and reviewed by, with the reviewer's
-    procedure. Generated from `source/principles.json`; the persona, the
-    forge prompt and `berek-delivery` point to it.
+    procedure. Generated from `source/principles.json`; the persona and
+    `berek-delivery` point to it.
 - `local-skills/` — developer-only skills. `scripts/link-skills` links them on
   desktops next to the shared ones; sandboxes never receive them, because the
   tool-shim installer copies only `.agents/skills/`.
