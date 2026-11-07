@@ -49,7 +49,7 @@ class Repository(NamedTuple):
 
     @property
     def cli(self) -> str:
-        return self.full_name if self.host == "github.com" else f"{self.host}/{self.full_name}"
+        return f"{self.host}/{self.full_name}"
 
 
 def repository_identity(value: str) -> Repository:
@@ -59,6 +59,10 @@ def repository_identity(value: str) -> Repository:
         if url.scheme not in ("https", "ssh") or not url.hostname or url.query or url.fragment:
             raise ValueError("unsupported repository URL")
         host, path = url.hostname, url.path.lstrip("/")
+        if (url.scheme, host, url.port) == ("ssh", "ssh.github.com", 443):
+            host = "github.com"
+        elif url.port not in (None, {"https": 443, "ssh": 22}[url.scheme]):
+            raise ValueError("unsupported repository transport port")
     elif match := re.fullmatch(r"(?:[^/@:]+@)?([^/:]+):(.+)", value):
         host, path = match.groups()
     else:

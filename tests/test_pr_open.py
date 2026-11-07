@@ -380,7 +380,7 @@ def test_update_checks_accepted_head_then_pushes_and_updates(tmp_path, monkeypat
             ['git', 'push', '-u', 'origin', BRANCH],
             next(c for c in calls if c[:3] == ['gh', 'pr', 'edit']),
         ]
-        assert writes(calls)[1][3:6] == ['134', '--repo', 'mimukodik/mimukodik-overlay']
+        assert writes(calls)[1][3:6] == ['134', '--repo', 'github.com/mimukodik/mimukodik-overlay']
         assert '**CI:**' not in published_body(calls)
     else:
         assert writes(calls) == []

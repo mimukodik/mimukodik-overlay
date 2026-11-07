@@ -86,7 +86,7 @@ def test_repo_alias_accepting_control_uses_canonical_target(tmp_path, monkeypatc
     assert pr_open.main(alias_args(tmp_path, repo)) == 0
     assert state.effects[0] == ['git', 'push', '-u', 'origin', BRANCH]
     create = state.effects[1]
-    assert create[create.index('--repo') + 1] == TARGET
+    assert create[create.index('--repo') + 1] == 'github.com/' + TARGET
     assert machine_block(state.bodies[0])['accepted_commit'] == state.remote[TARGET, BRANCH] == HEAD
 
 
@@ -204,3 +204,37 @@ def test_multiple_push_destinations_refuse_before_push(tmp_path, monkeypatch):
     state = RemoteState(monkeypatch, origin='git@github.com:mimukodik/mimukodik-overlay.git\nhttps://github.com/mimukodik/porta.git')
     assert pr_open.main(delivery_args(tmp_path)) == 2
     assert state.effects == []
+
+
+@pytest.mark.parametrize('update', [False, True])
+def test_gh_host_cannot_redirect_checked_publication(tmp_path, monkeypatch, update):
+    monkeypatch.setenv('GH_HOST', 'github.enterprise.example')
+    state = RemoteState(monkeypatch)
+    args = alias_args(tmp_path, 'github.com/mimukodik/mimukodik-overlay')
+    args += ['--update', '134'] if update else []
+    assert pr_open.main(args) == 0
+    checked_hosts = {c[c.index('--hostname') + 1] for c in state.calls if c[:2] == ['gh', 'api']}
+    publication = next(c for c in state.effects if c[:2] == ['gh', 'pr'])
+    target = publication[publication.index('--repo') + 1]
+    assert checked_hosts == {'github.com'}
+    assert target == 'github.com/mimukodik/mimukodik-overlay', 'checked host is dropped from publication command'
+
+
+@pytest.mark.parametrize('origin,accepted', [
+    ('ssh://git@ssh.github.com:443/mimukodik/mimukodik-overlay.git', True),
+    ('ssh://git@ssh.github.com:443/mimukodik/porta.git', False),
+    ('ssh://git@ssh.github.com:8443/mimukodik/mimukodik-overlay.git', False),
+    ('ssh://git@ssh.github.com:22/mimukodik/mimukodik-overlay.git', False),
+    ('https://ssh.github.com:443/mimukodik/mimukodik-overlay.git', False),
+    ('ssh://git@github.com:8443/mimukodik/mimukodik-overlay.git', False),
+    ('https://github.com:8443/mimukodik/mimukodik-overlay.git', False),
+])
+def test_only_documented_ssh_transport_maps_to_github(tmp_path, monkeypatch, origin, accepted):
+    state = RemoteState(monkeypatch, origin=origin)
+    assert pr_open.main(delivery_args(tmp_path)) == (0 if accepted else 2)
+    if accepted:
+        assert state.remote[TARGET, BRANCH] == machine_block(state.bodies[0])['accepted_commit'] == HEAD
+        publication = state.effects[-1]
+        assert publication[publication.index('--repo') + 1] == 'github.com/' + TARGET
+    else:
+        assert state.effects == []

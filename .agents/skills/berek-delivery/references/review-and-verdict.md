@@ -135,8 +135,13 @@ Call `pr-open` with the files from steps 2–4. First inspect `--dry-run`;
 it performs the same verdict check and prints the push, command and complete
 body without a push, API lookup or PR write. With no dry-run flag, the
 helper uses one canonical repository identity for `[HOST/]OWNER/NAME`,
-including case variants. It checks the expected actor for that host and the
-effective origin push URL (https, ssh or scp form). The push destination must
+including case variants. It retains that explicit host in every create/edit
+argument, so GH_HOST cannot redirect publication away from the host checked
+by the actor and target APIs. It checks the expected actor for that host and
+the effective origin push URL (https, ssh or scp form). Only
+`ssh://git@ssh.github.com:443/OWNER/REPO.git` maps the alternate SSH endpoint
+to github.com. Other aliases are not collapsed; unknown transport ports
+are refused, while standard HTTPS/443 and SSH/22 keep their normal identity. The push destination must
 be that same repository; forks and multiple push URLs are not supported.
 For an update it also reads the named PR and requires that head repository
 and ref before pushing. It rechecks the selected local branch head and runs
