@@ -1054,14 +1054,37 @@ def test_draft_dry_run_without_a_verdict_file_argument_is_pending(tmp_path, monk
 
 
 @pytest.mark.parametrize('label', ['Proof', 'Known failure', 'Known limit', 'Your call', 'After merge'])
-def test_english_label_left_in_hungarian_warns_without_blocking(tmp_path, monkeypatch, label):
+@pytest.mark.parametrize('form', ['**{}:** a tesztek átmennek.', '**{}**: a tesztek átmennek.',
+                                  '{}: a tesztek átmennek.', '- **{}:** a tesztek átmennek.'])
+def test_english_label_left_in_hungarian_warns_without_blocking(tmp_path, monkeypatch, label, form):
     args = delivery_args(tmp_path)
-    write_arg(args, '--hungarian-file', f'Rövid magyarázat.\n\n**{label}:** a tesztek átmennek.')
+    write_arg(args, '--hungarian-file', 'Rövid magyarázat.\n\n' + form.format(label))
     calls = mock_publication(monkeypatch)
     assert pr_open.main(args) == 0
     assert machine_block(published_body(calls))['missing'] == ['hungarian_labels']
 
 
-def test_hungarian_labels_pass():
-    hungarian = '\n'.join(f'**{hu}:** x' for hu in pr_open.LABELS.values())
-    assert not any(f'**{en}:**' in hungarian for en in pr_open.LABELS)
+HUNGARIAN_BODY = """Rövid magyarázat. A pr-open figyelmeztet, ha angol címke marad, például **Proof:**.
+
+**Bizonyíték:** a tesztek átmennek.
+
+**Ismert hiba:** nincs.
+
+**Ismert korlát:** élesben nem mértük.
+
+**A te döntésed:** nincs.
+
+**Beolvasztás után:** élő ellenőrzés.
+
+```text
+**Proof:** egy idézett példa a kódblokkban.
+```
+"""
+
+
+def test_hungarian_labels_and_quoted_english_examples_pass(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--hungarian-file', HUNGARIAN_BODY)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == []

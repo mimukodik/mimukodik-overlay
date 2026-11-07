@@ -255,6 +255,19 @@ GAPS = {
 }
 LABELS = {"Proof": "Bizonyíték", "Known failure": "Ismert hiba", "Known limit": "Ismert korlát",
           "Your call": "A te döntésed", "After merge": "Beolvasztás után"}
+_ENGLISH_LABEL = "(?:" + "|".join(map(re.escape, LABELS)) + ")"
+ENGLISH_LABEL_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*" + _ENGLISH_LABEL + r":\*\*|\*\*"
+                                + _ENGLISH_LABEL + r"\*\*:|" + _ENGLISH_LABEL + r":)")
+
+
+def has_english_label(text: str) -> bool:
+    fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and ENGLISH_LABEL_LINE.match(line):
+            return True
+    return False
 EVIDENCE_FIELDS = ("Claim", "Command", "Without", "With", "Where", "Limits")
 
 
@@ -444,7 +457,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
         gaps.append("hungarian")
     if not re.search(r"^[ \t]*(?:\*\*Proof:\*\*|Proof:)[ \t]*\S", brief, re.MULTILINE):
         gaps.append("proof")
-    if re.search(r"\*\*(?:" + "|".join(LABELS) + r"):\*\*", hungarian):
+    if has_english_label(hungarian):
         gaps.append("hungarian_labels")
     evidence_info = inspect_evidence(evidence)
     if evidence_info.thin:

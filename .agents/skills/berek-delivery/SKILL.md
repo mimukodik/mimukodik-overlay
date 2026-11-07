@@ -91,9 +91,11 @@ After reading the task and repository guide, before substantial edits:
   follow the red-baseline rule in step 5. Do not require a full suite before
   every edit. Confirm the needed tools and fixtures exist, and separate
   missing local prerequisites from rollout access.
-- A missing tool is an environment gap, not a scope question, and never a
-  reason to stop with a question (BER-1803). Check each tool with its own
-  check command before the step that needs it.
+- A missing tool for a check or build is an environment gap, not a scope
+  question, and never a reason to stop with a question (BER-1803). Check
+  each tool with its own check command before the step that needs it. (An
+  unavailable Plan or docs connector is not this case: the persona's
+  artifact rule applies.)
   - A check the repository lists as never run in this environment is left
     to CI, and the PR opens.
   - Any other tool missing for one check: run the repository's documented

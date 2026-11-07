@@ -75,25 +75,24 @@ Select the model explicitly wherever the harness exposes it.
   of the change independently of the contract's own evidence; for a change to
   comments or docs only, to prove with temporary logging, removed afterwards,
   that each function a comment names runs on the path it describes (when the
-  proof needs a heavy command, the reviewer names it and the coordinator runs
+  proof needs a shared check, the reviewer names it and the coordinator runs
   it, as the next point says). Avoid
   full-history forks; the coordinator's own reading of its diff is not the
   independent review. Each fix round needs a new verdict on its new head.
   The reviewer writes no fixes: it does not change the
   code under review, commit or push. Fixing the findings is someone else's
   work, and the fix gets a fresh review.
-- A worker, reviewer or lookup agent does not start a heavy command (test,
-  typecheck, lint, build, a dev server or a browser fixture). The coordinator
-  starts each one, one at a time, and the agents read its output from the
-  log file; a reviewer's probe that needs one asks the coordinator to run it.
-  Parallel agents would otherwise run the same command twice.
+- The coordinator runs the shared checks (tests, typecheck, lint, builds, a
+  dev server or a browser fixture), and the other agents read their output
+  from its log file. Parallel agents would otherwise run the same command
+  twice.
 - Verify a worker's "pre-existing failure" claim under SKILL.md step 5's
   red-baseline rule before accepting it; a dirty worktree (missing `node_modules`,
   stale cache) produces the same symptom as a real regression (BER-150). Ask
   the independent reviewer for a probe — the changed path on the pushed head,
   run against the inputs the change claims to handle or reject — and to
-  quote the tail of its output. If the probe is a heavy command, the reviewer
-  names it, the coordinator runs it, and the reviewer reads its log. At BER-150
+  quote the tail of its output. If the probe is a shared check, the coordinator
+  runs it and the reviewer reads its log. At BER-150
   reading alone passed two defects that the first probe caught.
 
 ## Finish and verify
