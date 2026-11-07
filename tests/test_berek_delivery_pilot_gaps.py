@@ -87,9 +87,11 @@ def test_publication_uses_verdict_and_one_open_readiness_choice() -> None:
     assert "review-and-verdict.md" in text
     assert "accepted commit other than the selected head" in text
     assert "Do not push in a separate step" in text
-    assert "this flow currently omits it" in text
+    assert "A draft opens before the review with **Review: pending**" in text
     assert "--update <N>" in text
-    assert "There is no refresh step, CI line or separate `gh pr ready` step" in text
+    assert "A ready PR has no refresh step or separate `gh pr ready` step" in text
+    assert "runs `gh pr ready <N>` only after this update carries the accepting verdict" in text
+    assert "A refusal means stop and ask in the thread; never publish another way" in text
     reference = " ".join((SKILL / "references/efficient-execution.md").read_text().split())
     assert "SKILL.md step 5's red-baseline rule" in reference
     assert "new verdict on its new head" in reference

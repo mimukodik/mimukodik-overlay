@@ -211,10 +211,19 @@ class VerdictFailure(NamedTuple):
 
 
 def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
+    if not path:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT,
+                              "no review verdict given; pass --verdict-file once a review has accepted the head")
     try:
-        data = json.loads(read_text(path))
+        text = read_text(path)
+    except FileNotFoundError:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"no review verdict found at {path}")
     except (OSError, ValueError) as error:
-        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"{path}: {error}")
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"cannot read the review verdict at {path}: {error}")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"the review verdict at {path} is not valid JSON")
     if not isinstance(data, dict) or data.get("verdict") != "ACCEPT":
         return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, "a JSON verdict with verdict=ACCEPT is required")
     accepted = data.get("accepted_commit")
@@ -303,11 +312,12 @@ def changed_files(repo: Repository, base: str | None, head: str) -> list[str] | 
     return None if result.returncode else [path for path in result.stdout.split("\0") if path]
 
 
-def pr_base(repo: Repository, number: str) -> str | None:
+def pr_base(repo: Repository, number: str) -> tuple[str | None, bool]:
     data = read_target(repo, f"pulls/{quote(number, safe='')}")
     base = data.get("base") if isinstance(data, dict) else None
     ref = base.get("ref") if isinstance(base, dict) else None
-    return ref if isinstance(ref, str) and ref else None
+    return (ref if isinstance(ref, str) and ref else None,
+            isinstance(data, dict) and data.get("draft") is True)
 
 
 def code_span(text: str) -> str:
@@ -356,7 +366,7 @@ def details(summary: str, parts: list[str]) -> str:
 
 
 def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hungarian: str,
-                          evidence: str, context: str, review: Verdict, jobs: list[str],
+                          evidence: str, context: str, review: Verdict | None, jobs: list[str],
                           gaps: list[str], requester: str, agent: str, fixes: bool = False,
                           partial: bool = False, preview: str = "", visual_recap: str = "",
                           fallback_reason: str | None = None, evidence_info: Evidence | None = None,
@@ -366,15 +376,21 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
     gate_en, gate_hu = ci_gate_lines(gate_files)
     left_en, left_hu = left_to_ci_lines(jobs)
     missing_en, missing_hu = missing_lines(gaps)
-    review_en = f"**Review:** {review.reviewer or '(unnamed reviewer)'} accepted `{head[:12]}`; scope: {review.scope or '(unstated)'}."
-    review_hu = f"**Ellenőrzés:** {review.reviewer or '(névtelen ellenőr)'} elfogadta a `{head[:12]}` commitot; hatókör: {review.scope or '(nincs megadva)'}."
+    if review is None:
+        review_en = f"**Review:** pending; no independent review has accepted `{head[:12]}` yet."
+        review_hu = f"**Ellenőrzés:** folyamatban; független ellenőr még nem fogadta el a `{head[:12]}` commitot."
+    else:
+        review_en = f"**Review:** {review.reviewer or '(unnamed reviewer)'} accepted `{head[:12]}`; scope and findings are in the machine block."
+        review_hu = f"**Ellenőrzés:** {review.reviewer or '(névtelen ellenőr)'} elfogadta a `{head[:12]}` commitot; a hatókör és a megállapítások a gépi blokkban vannak."
     partial_en = "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."
     partial_hu = "Részeredmény: ez a PR nem zárja le a feladatot; lezárás előtt ellenőrizni kell a hátralévő feltételeket."
     english = [partial_en if partial else "", brief, left_en, missing_en, review_en]
     mirror = [gate_hu, partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
-    machine = dict(issue=issue, head=head, base=base, reviewer=review.reviewer,
-                   model=review.model, effort=review.effort, accepted_commit=review.accepted_commit,
-                   verdict=review.verdict, scope=review.scope, findings=review.findings,
+    machine = dict(issue=issue, head=head, base=base, reviewer=review and review.reviewer,
+                   model=review and review.model, effort=review and review.effort,
+                   accepted_commit=review and review.accepted_commit,
+                   verdict=review.verdict if review else "PENDING", scope=review and review.scope,
+                   findings=review and review.findings,
                    done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps,
                    ci_gate_files=gate_files, execution_path=agent)
     block = json.dumps(machine, ensure_ascii=False, indent=2).replace("<", "\\u003c")
@@ -399,7 +415,12 @@ def selected_head(branch: str) -> str:
 def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
-        return review
+        if not args.pending_allowed:
+            return review
+        print(f"pr-open: warning: Review pending on the draft ({review.kind.value}: {review.detail}); "
+              "mark it ready only after an accepting verdict and pr-open --update", file=sys.stderr)
+        review = None
+    args.review_pending = review is None
     gaps = []
 
     def content(path: str | None, gap: str) -> str:
@@ -424,7 +445,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
         gaps.append("evidence")
     if not branch_carries_issue(args.head, args.issue):
         gaps.append("branch")
-    if not all([review.reviewer, review.model, review.effort, review.scope]) or review.findings is None:
+    if review and (not all([review.reviewer, review.model, review.effort, review.scope]) or review.findings is None):
         gaps.append("review_metadata")
     context = content(args.context_file, "context")
     jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
@@ -479,7 +500,8 @@ def read_target(repo: Repository, path: str) -> object | VerdictFailure:
         return target_refusal(f"cannot read publication target {path}; nothing further published")
 
 
-def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None = None) -> VerdictFailure | None:
+def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None = None,
+                    pending: bool = False) -> VerdictFailure | None:
     data = read_target(repo, f"pulls/{quote(number, safe='')}")
     if isinstance(data, VerdictFailure):
         return data
@@ -490,6 +512,11 @@ def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None 
         return target_refusal("PR head repository/ref does not match the selected target; forks are not supported")
     if sha is not None and head.get("sha") != sha:
         return target_refusal("PR head is not the accepted full commit after push; no body edited")
+    if pending and data.get("draft") is not True:
+        detail = ("the PR is no longer a draft on GitHub, so a pending review can't update it; "
+                  + ("the branch was pushed, but no body edited" if sha is not None else "nothing published")
+                  + "; get an accepting verdict, then run pr-open --update")
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, detail)
     return None
 
 
@@ -505,14 +532,15 @@ def check_push_target(repo: Repository) -> VerdictFailure | None:
     return None
 
 
-def check_published_target(repo: Repository, branch: str, sha: str, update: str | None) -> VerdictFailure | None:
+def check_published_target(repo: Repository, branch: str, sha: str, update: str | None,
+                           pending: bool = False) -> VerdictFailure | None:
     data = read_target(repo, f"branches/{quote(branch, safe='')}")
     if isinstance(data, VerdictFailure):
         return data
     commit = data.get("commit") if isinstance(data, dict) else None
     if not isinstance(commit, dict) or commit.get("sha") != sha:
         return target_refusal("published branch in --repo is not the accepted full commit; no PR created or edited")
-    return check_pr_target(repo, branch, update, sha) if update else None
+    return check_pr_target(repo, branch, update, sha, pending) if update else None
 
 
 def report_refusal(failure: VerdictFailure) -> int:
@@ -579,8 +607,10 @@ def main(argv: list[str]) -> int:
     base = args.base or default_base(repo.full_name)
     args.diff_base = base
     args.repository = repo
+    args.pending_allowed = bool(args.draft) and not args.update
+    args.review_pending = False
     if reviewed_repo and args.update:
-        args.diff_base = pr_base(repo, args.update)
+        args.diff_base, args.pending_allowed = pr_base(repo, args.update)
         base = args.diff_base or base
     args.head = head
     if reviewed_repo:
@@ -641,7 +671,7 @@ def main(argv: list[str]) -> int:
     if reviewed_repo:
         failure = check_push_target(repo)
         if failure is None and args.update:
-            failure = check_pr_target(repo, head, args.update)
+            failure = check_pr_target(repo, head, args.update, pending=args.review_pending)
         if failure is not None:
             return report_refusal(failure)
         try:
@@ -655,7 +685,7 @@ def main(argv: list[str]) -> int:
         if pushed.returncode:
             print("pr-open: PushFailed: nothing published; resolve the push failure before retrying", file=sys.stderr)
             return pushed.returncode
-        failure = check_published_target(repo, head, sha, args.update)
+        failure = check_published_target(repo, head, sha, args.update, args.review_pending)
         if failure is not None:
             return report_refusal(failure)
     published = subprocess.run(cmd, check=False).returncode

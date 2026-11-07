@@ -118,8 +118,8 @@ write that format. This example documents it:
 ```
 
 Use `REJECT` for changes requested and list findings as strings with
-principle id, file:line and evidence. Only exact `ACCEPT` authorizes this
-publication step. String accepted commits are trimmed and lowercased, then
+principle id, file:line and evidence. Only exact `ACCEPT` authorizes a ready
+publication; a draft without it publishes as Review: pending (section 6). String accepted commits are trimmed and lowercased, then
 checked as full 40-character hexadecimal commits and stored in that canonical
 form. Short ids, other commits and non-string values are refused.
 A verdict is a named review record, not an attestation
@@ -158,13 +158,18 @@ rechecks the PR's repository, ref and head SHA before editing. Failed or
 unreadable target checks refuse the next publication step as
 `AcceptedCommitNotHead`, never as a Missing gap. A post-push refusal means
 the branch was pushed but no PR was created or body edited. Dry-run does
-not perform these remote publication checks. The open step takes `--draft` as its single readiness
-choice; the current mimukodik flow omits it. BER-1778 can change that one
-choice later; do not add a dependency on `hold`.
+not perform these remote publication checks. A draft may open before the
+review: with `--draft`, or `--update` on a PR that GitHub reports as a
+draft, a missing, rejecting or stale verdict becomes **Review: pending**
+(JSON `verdict` `PENDING`, review fields null) and the PR still publishes.
+The CI change line, label and Pixi request run whatever the verdict. Once
+an accepting verdict names the head, `pr-open --update <N>` replaces the
+pending line; only then mark the PR ready. Do not add a dependency on `hold`.
 
 The body starts with a Linear link, then the CI change line when the diff
 touches a CI workflow or gate script, the closed Hungarian mirror (which
-starts with that line's translation), the English brief, and a closed
+starts with that line's translation), the English brief, a one-sentence
+Review line naming the reviewer and head (or pending), and a closed
 evidence/context fold. That fold starts with JSON: issue, full head, target
 base branch, reviewer, model, effort, accepted commit, verdict, scope,
 findings, done-when anchors, Left-to-CI jobs, Missing gap codes, CI gate
@@ -177,8 +182,9 @@ context. The last line credits the requester and Pixi or the lane name.
 
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed
 or non-accepting JSON) and `AcceptedCommitNotHead` (the full accepted commit
-is not the selected local head). Nothing is pushed or created in either
-case. Repository/PR target identity checks, Portal stage rules and partial-outcome
+is not the selected local head). For a ready PR nothing is pushed or created
+in either case; a draft publishes as Review: pending instead. A refusal
+means stop and ask in the thread; never publish another way. Repository/PR target identity checks, Portal stage rules and partial-outcome
 closure safety still apply. A missing body part warns, appears in **Missing** and
 **Hiányzik** and in the JSON, and allows publication
 (`rigor-scales-with-reversibility`). This includes the Hungarian mirror,
@@ -195,7 +201,10 @@ commit the fix on top, update the evidence and briefs, and get a new verdict
 on the new head. Then call `pr-open --update <PR>` with the same file inputs.
 It checks acceptance and target identity, pushes once, verifies the published
 branch and PR head, then edits the body. No refresh step or CI
-status line is added. There is no separate ready transition in this flow.
+status line is added. A ready PR has no separate ready transition. A draft
+opened before its review goes: open as pending, get an accepting verdict on
+the exact head, `pr-open --update <PR>` with it, then `gh pr ready <PR>`. A
+pending update refuses once GitHub reports the PR ready.
 Do not rerun a flaky check until green. Proven baseline failures keep both
 receipts and their limits. Respect the issue's fix-round budget.
 
