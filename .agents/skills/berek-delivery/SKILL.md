@@ -130,7 +130,9 @@ After reading the task and repository guide, before substantial edits:
    `[Sandbox resources]`); run one at a time in the foreground until it exits,
    and leave heavy commands to the main session, not subagents.
    When the brief names the stop-rule guard, source `"$BD/run-guard"` (`BD`
-   as set under Opening the PR) with the brief's `G` and `SCRATCH`, call
+   as set under Opening the PR) with the brief's `G` and `SCRATCH`. Run every
+   step of the brief as one bash script in that shell: `chk` and `GUARD`
+   exist only there, so a step in a separate tool call is unguarded. Call
    `chk <step>` before each heavy step, and end with
    `kill "$GUARD"; psi_summary`. A `STOPPED-BEFORE` line ends the run; report
    it as the brief's stop rules say.

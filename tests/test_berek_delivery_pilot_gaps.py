@@ -107,6 +107,11 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
         assert field + ":" in text
     assert "Toolkit stories job (R2 read keys)" in text
     assert "PostgreSQL service smokes" in text
+    flat = " ".join(text.split())
+    assert "every job that needs Docker" in flat
+    assert "declares `services:` or `container:`" in flat
+    assert "the Plan e2e tests" in flat
+    assert "open the PR without asking first" in flat
     assert "never recorded as local passes" in text
     assert "Current gap:" in text and "has no slice 5 fill mode" in text
     assert "about 80% ASD-STE100" in " ".join(text.split())
@@ -114,3 +119,9 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
     assert "Does either brief claim more than the receipts show" in text
     assert "Does a Missing gap matter for this risk" in text
     assert "acceptance comment maps each done-when item to its proof" in " ".join(text.split())
+
+
+def test_guarded_brief_runs_as_one_bash_script() -> None:
+    text = skill_text()
+    assert "Run every step of the brief as one bash script in that shell" in text
+    assert "a step in a separate tool call is unguarded" in text
