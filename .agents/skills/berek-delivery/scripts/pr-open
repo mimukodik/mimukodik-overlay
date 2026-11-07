@@ -245,6 +245,9 @@ GAPS = {
     "proof": ("Proof line", "Bizonyíték sor"),
     "hungarian_labels": ("Hungarian labels (an English label left in the mirror)", "magyar címkék (angol címke maradt a fordításban)"),
     "evidence": ("empty or thin evidence entry", "üres vagy hiányos bizonyíték"),
+    "media_metadata": ("media commit, scenario or source asset id", "a felvétel commitja, forgatókönyve vagy forrásazonosítója"),
+    "media_commit": ("media from another commit (or invalid full SHA) without an unchanged UI reason", "más commiton készült felvétel (vagy hibás teljes SHA) a változatlan felület indoka nélkül"),
+    "media_access": ("PR-readable after recording or screenshot copy", "a PR olvasói számára elérhető utána-felvétel vagy képernyőkép másolata"),
     "branch": ("issue identifier in branch name", "feladatazonosító az ág nevében"),
     "review_metadata": ("reviewer, model, effort, scope or findings", "ellenőr, modell, erőfeszítés, hatókör vagy megállapítások"),
     "left_to_ci": ("unreadable Left-to-CI file", "nem olvasható CI-feladatlista"),
@@ -287,6 +290,48 @@ def inspect_evidence(evidence: str) -> Evidence:
         entry = evidence[heading.end():end]
         thin |= not all(re.search(rf"^{field}:[ \t]*\S", entry, re.MULTILINE) for field in EVIDENCE_FIELDS)
     return Evidence(anchors, thin)
+
+
+MEDIA_HOSTS = {"uploads.linear.app", "raw.githubusercontent.com", "user-images.githubusercontent.com",
+               "github.com", "private-user-images.githubusercontent.com", "loom.com", "www.loom.com",
+               "youtu.be", "youtube.com", "www.youtube.com"}
+PRIVATE_MEDIA_HOSTS = {"uploads.linear.app", "raw.githubusercontent.com"}
+MEDIA_EXTENSION = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|avif|bmp|tiff?|mp4|webm|mov|m4v)(?:$)", re.IGNORECASE)
+
+
+def media_urls(text: str) -> list[str]:
+    urls = re.findall(r"https?://[^\s<>\"')]+", text)
+    return [url for url in urls if MEDIA_EXTENSION.search(urlsplit(url).path) or
+            (urlsplit(url).hostname in MEDIA_HOSTS and
+             (urlsplit(url).hostname != "github.com" or "/user-attachments/" in urlsplit(url).path))]
+
+
+def media_gaps(evidence: str, head: str, visual: str) -> list[str]:
+    gaps = []
+    entries = re.split(r"^## Done when \d+\s*$", evidence, flags=re.MULTILINE)
+    for entry in entries:
+        if not media_urls(entry):
+            continue
+        fields = {name: match[1].strip() if (match := re.search(
+            rf"^{name}:[ \t]*([^\n]*)$", entry, re.MULTILINE)) else ""
+                  for name in ("Commit", "Scenario", "Source asset", "Unchanged UI")}
+        if not all(fields[name] for name in ("Commit", "Scenario", "Source asset")):
+            gaps.append("media_metadata")
+        commit = fields["Commit"]
+        if commit and (not re.fullmatch(r"[0-9a-fA-F]{40}", commit) or
+                       (commit.lower() != head.lower() and not fields["Unchanged UI"])):
+            gaps.append("media_commit")
+    after_urls = []
+    before_section = False
+    for line in visual.splitlines():
+        if re.match(r"^#{1,6} ", line):
+            before_section = bool(re.search(r"\bbefore\b", line, re.IGNORECASE))
+        if not before_section:
+            after_line = re.sub(r"!?\[(?:Before|Source)\b[^\]]*\]\([^)]*\)", "", line, flags=re.IGNORECASE)
+            after_urls.extend(media_urls(after_line))
+    if after_urls and all(urlsplit(url).hostname in PRIVATE_MEDIA_HOSTS for url in after_urls):
+        gaps.append("media_access")
+    return gaps
 
 
 def left_to_ci_lines(jobs: list[str]) -> tuple[str, str]:
@@ -470,6 +515,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
+    gaps.extend(media_gaps(evidence, head, visual))
     files = changed_files(args.repository, args.diff_base, head)
     if files is None:
         gaps.append("changed_files")

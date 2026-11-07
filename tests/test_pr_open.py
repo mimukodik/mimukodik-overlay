@@ -1088,3 +1088,107 @@ def test_hungarian_labels_and_quoted_english_examples_pass(tmp_path, monkeypatch
     calls = mock_publication(monkeypatch)
     assert pr_open.main(args) == 0
     assert machine_block(published_body(calls))['missing'] == []
+
+
+def media_evidence(commit=HEAD):
+    return (EVIDENCE + f'Commit: {commit}\nScenario: open settings and save a name.\n'
+            'Source asset: linear-upload-123\n'
+            '![After](https://preview.example/v1/settings.png)\n')
+
+
+def check_media_body(tmp_path, monkeypatch, capsys, evidence, visual=''):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--evidence-file', evidence)
+    if visual:
+        path = tmp_path / 'visual'
+        path.write_text(visual)
+        args += ['--visual-recap-file', str(path)]
+    mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--dry-run']) == 0
+    captured = capsys.readouterr()
+    body = captured.out.split('---\n', 1)[1]
+    return body, machine_block(body)['missing'], captured.err
+
+
+def assert_media_gap(result, gap):
+    body, missing, warning = result
+    assert missing == [gap]
+    en, hu = pr_open.GAPS[gap]
+    assert f'**Missing:** {en}' in body
+    assert f'**Hiányzik:** {hu}' in body
+    assert f'({gap})' in warning
+
+
+@pytest.mark.parametrize('field', ['Commit', 'Scenario', 'Source asset'])
+def test_media_missing_metadata_warns_in_both_languages(tmp_path, monkeypatch, capsys, field):
+    evidence = '\n'.join(line for line in media_evidence().splitlines() if not line.startswith(field + ':'))
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, evidence), 'media_metadata')
+
+
+@pytest.mark.parametrize('commit', [BASE, HEAD[:12], 'not-a-commit'])
+def test_media_from_another_commit_warns(tmp_path, monkeypatch, capsys, commit):
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(commit)), 'media_commit')
+
+
+@pytest.mark.parametrize('url', [
+    'https://uploads.linear.app/team/id?signature=expires',
+    'https://raw.githubusercontent.com/mimukodik/private/main/after.png',
+])
+def test_private_only_after_media_warns(tmp_path, monkeypatch, capsys, url):
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(),
+                                     f'![After]({url})'), 'media_access')
+
+
+@pytest.mark.parametrize('url', [
+    'https://preview.example/v1/after.MP4?download=1',
+    'https://github.com/user-attachments/assets/123',
+    'https://uploads.linear.app/team/id',
+    'https://www.loom.com/share/123',
+])
+def test_media_hosts_and_extensions_require_metadata(tmp_path, monkeypatch, capsys, url):
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + f'[Capture]({url})'),
+                     'media_metadata')
+
+
+def test_media_at_head_with_all_fields_passes(tmp_path, monkeypatch, capsys):
+    assert check_media_body(tmp_path, monkeypatch, capsys, media_evidence(),
+                            '![After](https://preview.example/v1/settings.png)')[1] == []
+
+
+@pytest.mark.parametrize('reason, expected', [('', ['media_commit']), ('only backend logging changed', [])])
+def test_earlier_media_needs_unchanged_ui_reason(tmp_path, monkeypatch, capsys, reason, expected):
+    evidence = media_evidence(BASE) + f'Unchanged UI: {reason}\n'
+    assert check_media_body(tmp_path, monkeypatch, capsys, evidence)[1] == expected
+
+
+def test_short_commit_cannot_use_unchanged_ui_exception(tmp_path, monkeypatch, capsys):
+    evidence = media_evidence(BASE[:12]) + 'Unchanged UI: only logging changed\n'
+    assert check_media_body(tmp_path, monkeypatch, capsys, evidence)[1] == ['media_commit']
+
+
+def test_metadata_does_not_leak_between_evidence_entries(tmp_path, monkeypatch, capsys):
+    evidence = media_evidence() + EVIDENCE.replace('Done when 1', 'Done when 2') + '[Capture](https://a.example/b.png)'
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, evidence), 'media_metadata')
+
+
+def test_readable_before_does_not_hide_private_after(tmp_path, monkeypatch, capsys):
+    visual = '### Before\n![Settings](https://preview.example/v1/before.png)\n### After\n![Settings](https://uploads.linear.app/team/id)'
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual), 'media_access')
+
+
+def test_readable_after_copy_keeps_source_link(tmp_path, monkeypatch, capsys):
+    visual = ('[Source](https://uploads.linear.app/team/id)\n'
+              '![After](https://github.com/user-attachments/assets/123)')
+    body, missing, _ = check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual)
+    assert missing == []
+    assert 'https://uploads.linear.app/team/id' in body
+
+
+def test_before_link_on_same_line_does_not_hide_private_after(tmp_path, monkeypatch, capsys):
+    visual = '![Before](https://preview.example/v1/before.png) · ![After](https://uploads.linear.app/team/id)'
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual), 'media_access')
+
+
+def test_source_link_does_not_count_as_readable_after(tmp_path, monkeypatch, capsys):
+    visual = '[Source](https://preview.example/v1/source.png) · ![After](https://uploads.linear.app/team/id)'
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual), 'media_access')
