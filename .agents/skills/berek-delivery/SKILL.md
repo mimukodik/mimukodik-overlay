@@ -129,6 +129,11 @@ After reading the task and repository guide, before substantial edits:
    wait for a memory lease before it starts (the persona's
    `[Sandbox resources]`); run one at a time in the foreground until it exits,
    and leave heavy commands to the main session, not subagents.
+   When the brief names the stop-rule guard, source `"$BD/run-guard"` (`BD`
+   as set under Opening the PR) with the brief's `G` and `SCRATCH`, call
+   `chk <step>` before each heavy step, and end with
+   `kill "$GUARD"; psi_summary`. A `STOPPED-BEFORE` line ends the run; report
+   it as the brief's stop rules say.
    Before the first push, run the gate the repository's guide names: its
    lint, format and guard checks as CI selects them. A narrow config over
    the new files is not the gate. For a red baseline:
