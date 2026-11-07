@@ -170,7 +170,9 @@ base branch, reviewer, model, effort, accepted commit, verdict, scope,
 findings, done-when anchors, Left-to-CI jobs, Missing gap codes, CI gate
 files and execution path. pr-open compares the head with the base commit
 the target repository's API names (for `--update`, the PR's own base); an
-unestablished base is the Missing gap `changed_files`. All evidence text follows, then optional
+unestablished base is the Missing gap `changed_files`. Replace refs are
+ignored; other state planted in the author's own checkout is trusted, not
+checked. All evidence text follows, then optional
 context. The last line credits the requester and Pixi or the lane name.
 
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed

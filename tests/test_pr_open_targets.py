@@ -27,11 +27,11 @@ class RemoteState:
         self.calls.append(cmd)
         if cmd[:2] == ['git', 'rev-parse']:
             value = HEAD
-        elif cmd[:2] == ['git', 'cat-file']:
+        elif cmd[:3] == ['git', '--no-replace-objects', 'cat-file']:
             return subprocess.CompletedProcess(cmd, 0)
         elif cmd[:2] == ['git', 'fetch']:
             raise AssertionError('the base commit is already local; nothing to fetch')
-        elif cmd[:2] == ['git', 'diff']:
+        elif cmd[:3] == ['git', '--no-replace-objects', 'diff']:
             return subprocess.CompletedProcess(cmd, 0, stdout='README.md\0')
         elif cmd[:3] == ['git', 'remote', 'get-url']:
             assert cmd == ['git', 'remote', 'get-url', '--push', '--all', 'origin']

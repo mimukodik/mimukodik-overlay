@@ -261,9 +261,9 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
         if cmd[:2] == ['git', 'fetch']:
             fetched.append(fetch_code == 0)
             return subprocess.CompletedProcess(cmd, fetch_code, stdout='', stderr='')
-        if cmd[:2] == ['git', 'cat-file']:
+        if cmd[:3] == ['git', '--no-replace-objects', 'cat-file']:
             return subprocess.CompletedProcess(cmd, 0 if have_base or any(fetched) else 1)
-        if cmd[:2] == ['git', 'diff']:
+        if cmd[:3] == ['git', '--no-replace-objects', 'diff']:
             if changed is None:
                 return subprocess.CompletedProcess(cmd, 128, stdout='', stderr='fatal: bad revision')
             return subprocess.CompletedProcess(cmd, 0, stdout=''.join(path + '\0' for path in changed))
@@ -788,7 +788,7 @@ def test_diff_uses_the_api_base_and_skips_the_fetch_when_present(tmp_path, monke
     api = [c for c in calls if c[:2] == ['gh', 'api']]
     assert api == [['gh', 'api', '--hostname', 'github.com', 'repos/mimukodik/mimukodik-overlay/branches/main']]
     assert not any(c[:2] == ['git', 'fetch'] for c in calls)
-    assert next(c for c in calls if c[:2] == ['git', 'diff'])[-2] == f'{BASE}...{HEAD}'
+    assert next(c for c in calls if c[:3] == ['git', '--no-replace-objects', 'diff'])[-2] == f'{BASE}...{HEAD}'
 
 
 def test_missing_base_commit_is_fetched_by_sha_without_writing_refs(tmp_path, monkeypatch):
@@ -807,7 +807,7 @@ def test_unestablished_base_is_a_missing_gap(tmp_path, monkeypatch, capsys, case
     assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
     body = capsys.readouterr().out.split('---\n', 1)[1]
     assert machine_block(body)['missing'] == ['changed_files']
-    assert not any(c[:2] == ['git', 'diff'] for c in calls)
+    assert not any(c[:3] == ['git', '--no-replace-objects', 'diff'] for c in calls)
 
 
 def test_update_compares_against_the_prs_actual_base(tmp_path, monkeypatch, capsys):
@@ -825,7 +825,7 @@ def test_update_with_unreadable_pr_base_is_a_missing_gap(tmp_path, monkeypatch, 
     assert pr_open.main(delivery_args(tmp_path) + ['--update', '134', '--dry-run']) == 0
     body = capsys.readouterr().out.split('---\n', 1)[1]
     assert machine_block(body)['missing'] == ['changed_files']
-    assert not any(c[:2] in (['git', 'fetch'], ['git', 'diff']) for c in calls)
+    assert not any((c[:2] == ['git', 'fetch'] or c[:3] == ['git', '--no-replace-objects', 'diff']) for c in calls)
 
 
 def test_real_diff_names_a_workflow_renamed_away(tmp_path, monkeypatch, capsys):
@@ -894,3 +894,23 @@ def test_dry_run_fetch_writes_no_ref_even_with_a_configured_refmap(tmp_path, mon
     assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
     assert git(local, 'for-each-ref', '--format=%(refname) %(objectname)') == refs_before
     assert not (local / '.git' / 'FETCH_HEAD').exists()
+
+
+@pytest.mark.parametrize('replaced', [False, True])
+def test_replace_refs_cannot_substitute_the_api_base(tmp_path, monkeypatch, capsys, replaced):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    workflow, first = workflow_history(git, local)
+    workflow.write_text('version: 2\n')
+    git(local, 'commit', '-q', '-am', 'B')
+    git(local, 'push', '-q', 'origin', 'HEAD:main')
+    base = git(local, 'rev-parse', 'HEAD')
+    git(local, 'checkout', '-q', '-b', BRANCH)
+    workflow.write_text('version: 1\n')
+    (local / 'README.md').write_text('notes\n')
+    git(local, 'add', '.')
+    git(local, 'commit', '-q', '-m', 'C')
+    if replaced:
+        git(local, 'replace', base, first)
+    block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert block['missing'] == []
+    assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
