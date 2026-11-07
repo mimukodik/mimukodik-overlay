@@ -8,8 +8,10 @@ starting a land run. Three things start a tick:
 - a land run, as soon as it releases the lane after its head landed, went
   red or was merged outside the queue, so the next PR in the FIFO starts
   without waiting; a `release_stop` run, after a person releases a STOP;
-- the UTC `*/2 * * * *` schedule, the backstop for missed deliveries, a dead
-  holder and an expired reservation.
+- the UTC `*/30 * * * *` schedule, the backstop for missed deliveries, a dead
+  holder and an expired reservation. A PR that a missed delivery should
+  have admitted waits at most 30 minutes, and a dead holder's STOP status
+  or an unclaimed reservation's reap waits for the same tick.
 
 There is no opt-in label. Nothing in this implementation writes labels or
 pushes main. `merge-train.ts` remains the manual fallback.
@@ -46,8 +48,9 @@ stays eligible, so its release starts nothing, or the tick would choose it
 again at once and loop. With fresh reads and no change to the candidates, a
 release chain therefore ends at the first release that does not retire its
 head. A tick that replays an older `/pulls` checkpoint can choose a PR that
-has landed since; its land run finds it merged outside the queue and
-releases, which ends that chain too.
+has landed since; its land run finds it merged outside the queue,
+releases and requests a fresh tick, which cannot choose the closed PR again
+but may advance another eligible PR.
 
 Events on `merge-train/*` branches pass the filter, because the filter has
 no negation, but the handler drops them before any read: the land run waits
