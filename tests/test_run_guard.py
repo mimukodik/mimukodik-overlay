@@ -9,12 +9,15 @@ once, so the cases that need a quiet guard stop its loop before they look.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "berek-delivery" / "scripts" / "run-guard"
+HEADER_LINES = 13
+BOB_GUARD_SHA256 = "89d48376a7e85580865f52f40c6f91d4979540150e00fa00177632038bcdc114"
 
 
 def guard_env(tmp_path: Path, *, du_kib: int = 1024) -> dict[str, str]:
@@ -23,7 +26,7 @@ def guard_env(tmp_path: Path, *, du_kib: int = 1024) -> dict[str, str]:
     for path in (home / "state", bin_dir):
         path.mkdir(parents=True, exist_ok=True)
     fakes = {
-        "pkill": f'echo "$*" >> {tmp_path / "pkill.log"}\n',
+        "pkill": 'echo "$*" >> "$FAKE_PKILL_LOG"\n',
         "df": (
             '[ -n "${FAKE_EXTERNAL_STOP:-}" ] && echo "$FAKE_EXTERNAL_STOP" > "$HOME/state/guard.stop"\n'
             "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nfake 1 1 209715200 1%% /\\n'\n"
@@ -40,6 +43,7 @@ def guard_env(tmp_path: Path, *, du_kib: int = 1024) -> dict[str, str]:
         "HOME": str(home),
         "G": str(tmp_path / "guard"),
         "SCRATCH": str(tmp_path / "scratch"),
+        "FAKE_PKILL_LOG": str(tmp_path / "pkill.log"),
     }
 
 
@@ -56,6 +60,12 @@ def shell(tmp_path: Path, body: str, *, du_kib: int = 1024, extra_env: dict[str,
 
 def quiet(body: str) -> str:
     return f'kill "$GUARD"; wait "$GUARD" 2>/dev/null; rm -f "$G/stop"\n{body}'
+
+
+def test_the_body_is_bobs_guard_unchanged():
+    body = b"".join(SCRIPT.read_bytes().splitlines(keepends=True)[HEADER_LINES:])
+
+    assert hashlib.sha256(body).hexdigest() == BOB_GUARD_SHA256
 
 
 def test_running_it_as_a_command_is_refused(tmp_path):
@@ -82,7 +92,7 @@ def test_sourcing_clears_stale_stops(tmp_path):
 
 def test_a_fired_stop_rule_stops_the_next_step(tmp_path):
     body = """
-for _ in $(seq 1 100); do [ -s "$G/stop" ] && break; sleep 0.1; done
+for _ in $(seq 1 100); do [ -s "$FAKE_PKILL_LOG" ] && break; sleep 0.1; done
 chk build
 echo NOT-REACHED
 """
