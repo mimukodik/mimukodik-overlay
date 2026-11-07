@@ -16,6 +16,9 @@ class Tag(Enum):
     STOP = "stop"
 
 
+HEAD_RETIRED = frozenset({Tag.LANDED, Tag.RED, Tag.MERGED_OUTSIDE})
+
+
 @dataclass(frozen=True)
 class Disposition:
     tag: Tag

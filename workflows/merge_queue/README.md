@@ -1,10 +1,68 @@
 # Merge queue v1
 
 `merge_queue.py` registers one principal workflow, `workflow-merge-queue`.
-Its UTC `*/2 * * * *` schedule polls every two minutes. An input without a
-PR is a tick; the tick reserves the FIFO head before starting a land run.
-There is no webhook or opt-in label. Nothing in this implementation writes
-labels or pushes main. `merge-train.ts` remains the manual fallback.
+An input without a PR is a tick; the tick reserves the FIFO head before
+starting a land run. Three things start a tick:
+
+- the `merge-queue` webhook, on a GitHub event that can admit a PR (below);
+- a land run, as soon as it releases the lane after its head landed, went
+  red or was merged outside the queue, so the next PR in the FIFO starts
+  without waiting; a `release_stop` run, after a person releases a STOP;
+- the UTC `*/2 * * * *` schedule, the backstop for missed deliveries, a dead
+  holder and an expired reservation.
+
+There is no opt-in label. Nothing in this implementation writes labels or
+pushes main. `merge-train.ts` remains the manual fallback.
+
+## Entry events
+
+A PR newly qualifies when a workflow run on its head completes, when it is
+marked ready, when `hold` comes off, or when its base changes to main. The
+webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, matches those
+events for `mimukodik/agent-native`:
+
+- `workflow_run` `completed` with conclusion `success`, `neutral` or
+  `skipped`, whatever event started the run: the member verdict reads every
+  run on the head and passes all three (a failed run cannot admit anything);
+- `pull_request` `ready_for_review` (it also starts `ci.yml`, but a head
+  already green from a full run needs no new run);
+- `pull_request` `unlabeled` with the label `hold`;
+- `pull_request` `edited` with a base change.
+
+Opening, reopening or pushing to a head that is already green, with no new
+run, is left to the schedule. The filter is a coarse wake: it also admits
+completions on train heads, on PRs that are still pending elsewhere, and on
+main. The tick reads the current state and does nothing when nothing
+qualifies.
+
+api-rs evaluates the filter in-process after the signature check and answers
+other deliveries with `200 filtered` without creating a run, so they start
+no sandbox.
+
+Only a land run whose head can no longer be chosen unchanged starts the
+next tick: a landed or merged PR is no longer open, and a red head's SHA is
+held in `finished` until the PR's head changes. A withdrawn or refused head
+stays eligible, so its release starts nothing, or the tick would choose it
+again at once and loop. With fresh reads and no change to the candidates, a
+release chain therefore ends at the first release that does not retire its
+head. A tick that replays an older `/pulls` checkpoint can choose a PR that
+has landed since; its land run finds it merged outside the queue and
+releases, which ends that chain too.
+
+Events on `merge-train/*` branches pass the filter, because the filter has
+no negation, but the handler drops them before any read: the land run waits
+for its own train's CI, so a train event never admits anything. Letting it
+in would close a loop, as a late train completion after a refused squash
+would choose the unchanged refused head again and build the next train.
+`X-GitHub-Delivery` is the idempotency key, so a redelivery does not start
+a second tick. Concurrent ticks are safe: the lane
+record changes only by compare-and-swap and a land start has its own
+idempotency key.
+
+Each tick checkpoints only the candidate PRs, projected to the fields the
+entry rule reads, not the whole `GET /pulls` answer (93 KB for 3 open PRs on
+2026-11-07). The entry rule still runs on the checkpoint, so a checkpoint in
+the old full format replays correctly.
 
 An open PR enters when it is ready (not draft), targets main, is not on a
 `merge-train/*` branch, has no `hold` label and its current head has a green
@@ -23,6 +81,27 @@ not repeatedly rebuild the same member head: that head is retained in the
 lane record until a different green head qualifies. Temporary hold, draft
 or squash-text withdrawal releases the lane without consuming the head;
 removing the hold, marking ready or fixing the text permits re-entry.
+
+## Webhook setup (admin-owned; not performed by this build)
+
+The webhook is `POST https://hq.berek.dev/api/webhooks/merge-queue`. api-rs
+verifies `X-Hub-Signature-256` with its environment variable
+`MERGE_QUEUE_WEBHOOK_SECRET`. These steps are required, in this order:
+
+1. Run berek's `scripts/mint-merge-queue-webhook-secret`. It creates the
+   1Password item `MERGE_QUEUE_WEBHOOK_SECRET` and puts the value on the
+   clipboard. On the `mimukodik-merge-queue` App, set the webhook URL above,
+   paste the secret, and subscribe to Pull request and Workflow run.
+2. Merge the berek change that adds an Exact path for that URL to api-rs in
+   the `berek-centaur-workflow-webhooks` Ingress and maps the item into
+   `centaur-infra-env`. Then force-sync that ExternalSecret and restart
+   api-rs, which reads the variable only at start.
+3. Check a real delivery: the App's recent deliveries show `202` for an
+   admitted event, and a tick run with webhook input exists.
+
+Before step 2 is live, a delivery gets `404` (no route), then `500` (signed
+but no variable) or `401` (unsigned). Nothing is admitted through the
+webhook, and the schedule still admits PRs.
 
 ## Setup (admin-owned; not performed by this build)
 
@@ -159,8 +238,9 @@ grant change or new secret for this path.
 
 The handler refuses a different current holder, a non-STOPped holder or a still
 active task. Correct input releases only that holder by CAS, preserves FIFO,
-`finished`, terminal and errors, and performs no GitHub write or child start.
-A later scheduled tick may start the next eligible FIFO member. If the holder
+`finished`, terminal and errors, and performs no GitHub write. It then
+requests one idempotent tick for the next eligible FIFO member; if that start
+fails, the schedule picks it up. If the holder
 changed while the request ran, the CAS rereads before deciding; it cannot clear
 a successor. Wrong/retried input is a refused workflow run, not blanket unlock.
 
