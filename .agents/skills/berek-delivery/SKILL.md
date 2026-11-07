@@ -206,7 +206,10 @@ model, effort, full accepted_commit, verdict (`ACCEPT` or `REJECT`), scope
 and findings (a list of strings). The review reference gives a writable
 example for Pixi and local review panes. An absent or non-accepting verdict
 and an accepted commit other than the selected head are the two review
-refusals. Missing body parts warn and appear in both languages and the
+refusals for a ready PR. A draft opens before the review with
+**Review: pending**; the update below with the accepting verdict replaces
+that line, and only then is the draft marked ready. A refusal means stop and ask in the thread;
+never publish another way. Missing body parts warn and appear in both languages and the
 machine block. A long visible part only warns; about 120/250/400 words are
 targets. The reviewer judges whether a gap matters for the risk.
 
@@ -227,9 +230,8 @@ review from `pixi-mimukodik` with the run's own credential, so reviewers
 start from those files without the merge being blocked.
 
 Add optional `--context-file` for technical context. Inspect the same command
-with `--dry-run` before publishing. Use the open step's `--draft` argument
-only when a task calls for a draft; this flow currently omits it. Keep that
-one readiness choice for BER-1778; no `hold` label is required.
+with `--dry-run` before publishing. Add `--draft` when the task opens the
+PR before its review; no `hold` label is required.
 
 The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
 verdict and actor, and binds origin's effective push URL to that repository.
@@ -294,8 +296,10 @@ briefs, get a new accepting verdict on the new head, then:
 ```
 
 The update checks the verdict and target identity, pushes, verifies the
-published branch and PR head, then updates the body. There is no
-refresh step, CI line or separate `gh pr ready` step in this flow. Move the
+published branch and PR head, then updates the body. A ready PR has no
+refresh step or separate `gh pr ready` step. A draft opened before its
+review runs `gh pr ready <N>` only after this update carries the accepting
+verdict. Move the
 issue to In Review after publication, or when a no-PR result is posted;
 never set Done without human acceptance. These instructions do not grant
 permission to publish when the task is local-only.

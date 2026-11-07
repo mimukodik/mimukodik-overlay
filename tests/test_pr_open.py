@@ -251,7 +251,7 @@ def change_verdict(args, **changes):
 
 
 def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), review_code=0, label_code=0,
-                     fetch_code=0, pr_base='main', base_sha=BASE, have_base=True):
+                     fetch_code=0, pr_base='main', base_sha=BASE, have_base=True, pr_draft=False):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
     fetched = []
@@ -281,7 +281,8 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
         if cmd[:2] == ['gh', 'api']:
             import json
             data = ({'head': {'repo': {'full_name': 'mimukodik/mimukodik-overlay'},
-                              'ref': BRANCH, 'sha': HEAD}, 'base': {'ref': pr_base} if pr_base else None}
+                              'ref': BRANCH, 'sha': HEAD}, 'base': {'ref': pr_base} if pr_base else None,
+                     'draft': pr_draft}
                     if '/pulls/' in cmd[-1] else {'commit': {'sha': HEAD}})
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
@@ -914,3 +915,94 @@ def test_replace_refs_cannot_substitute_the_api_base(tmp_path, monkeypatch, caps
     block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
     assert block['missing'] == []
     assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
+
+
+def unaccept(args, case):
+    if case == 'missing':
+        Path(args[args.index('--verdict-file') + 1]).unlink()
+    elif case == 'reject':
+        change_verdict(args, verdict='REJECT', scope='REJECTED: secret reviewer notes.')
+    else:
+        change_verdict(args, accepted_commit=BASE)
+
+
+PENDING_EN = f'**Review:** pending; no independent review has accepted `{HEAD[:12]}` yet.'
+PENDING_HU = f'**Ellenőrzés:** folyamatban; független ellenőr még nem fogadta el a `{HEAD[:12]}` commitot.'
+
+
+@pytest.mark.parametrize('case', ['missing', 'reject', 'stale'])
+def test_draft_without_accepting_verdict_publishes_with_review_pending(tmp_path, monkeypatch, capsys, case):
+    args = delivery_args(tmp_path)
+    unaccept(args, case)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--draft']) == 0
+    create = next(c for c in calls if c[:3] == ['gh', 'pr', 'create'])
+    assert '--draft' in create
+    body = published_body(calls)
+    assert PENDING_EN in body and PENDING_HU in body
+    assert 'secret reviewer notes' not in body
+    block = machine_block(body)
+    assert block['verdict'] == 'PENDING'
+    assert block['accepted_commit'] is None and block['reviewer'] is None and block['scope'] is None
+    assert block['missing'] == []
+    assert 'Review pending on the draft' in capsys.readouterr().err
+
+
+def test_pending_draft_with_a_ci_gate_file_still_gets_line_label_and_request(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    unaccept(args, 'missing')
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(args + ['--draft']) == 0
+    body = published_body(calls)
+    assert body.index('**Your call:**') < body.index(PENDING_EN)
+    edits = [c for c in calls if c[:3] == ['gh', 'pr', 'edit']]
+    assert [e[-2:] for e in edits] == [['--add-label', 'post-merge-review'], ['--add-reviewer', 'pixi-mimukodik']]
+
+
+@pytest.mark.parametrize('case', ['missing', 'reject', 'stale'])
+def test_ready_pr_without_accepting_verdict_still_refuses(tmp_path, monkeypatch, case):
+    args = delivery_args(tmp_path)
+    unaccept(args, case)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert writes(calls) == []
+
+
+@pytest.mark.parametrize('draft', [False, True])
+def test_update_without_verdict_follows_the_prs_own_draft_state(tmp_path, monkeypatch, capsys, draft):
+    args = delivery_args(tmp_path)
+    unaccept(args, 'missing')
+    calls = mock_publication(monkeypatch, pr_draft=draft)
+    assert pr_open.main(args + ['--update', '134', '--draft']) == (0 if draft else 2)
+    if draft:
+        assert PENDING_EN in published_body(calls)
+        assert next(c for c in calls if c[:3] == ['gh', 'pr', 'edit'])[3] == '134'
+    else:
+        assert writes(calls) == []
+        assert 'NoAcceptingVerdict' in capsys.readouterr().err
+
+
+def test_pending_dry_run_prints_the_pending_body_without_effects(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    unaccept(args, 'missing')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--draft', '--dry-run']) == 0
+    assert PENDING_EN in capsys.readouterr().out
+    assert writes(calls) == []
+
+
+@pytest.mark.parametrize('draft', [False, True])
+def test_accepted_review_line_is_one_short_sentence(tmp_path, monkeypatch, draft):
+    args = delivery_args(tmp_path)
+    change_verdict(args, scope='Whole diff, every caller, the fixtures and the receipts. ' * 12)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + (['--draft'] if draft else [])) == 0
+    body = published_body(calls)
+    visible = body.split('<details><summary>Evidence and context', 1)[0]
+    english = next(line for line in visible.splitlines() if line.startswith('**Review:**'))
+    hungarian = next(line for line in visible.splitlines() if line.startswith('**Ellenőrzés:**'))
+    for line in (english, hungarian):
+        assert len(line) <= 200 and '..' not in line and 'every caller' not in line
+    assert english == (f'**Review:** Reviewer pane accepted `{HEAD[:12]}`; '
+                       'scope and findings are in the machine block.')
+    assert machine_block(body)['scope'].startswith('Whole diff, every caller')
