@@ -268,7 +268,9 @@ def test_workflow_terminal_has_one_authoritative_tag(monkeypatch, case, tag):
     assert b.land(ctx, t)["tag"] == tag
     record = ctx.store["value"]
     assert record["terminal"]["tag"] == tag
-    assert set(record) == {"holder", "fifo", "finished", "terminal", "errors"}
+    assert set(record) == {"holder", "fifo", "finished", "terminal", "errors"} | (
+        {"deferred"} if case in {"refused", "held"} else set()
+    )
     assert "success" not in record["terminal"] and "outcome" not in record["terminal"]
 
 

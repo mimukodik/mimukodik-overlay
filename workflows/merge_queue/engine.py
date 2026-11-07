@@ -11,9 +11,11 @@ from workflows.merge_queue.logic import (
     entrant,
     green_completed,
     image_wake,
+    input_digest,
     latest_runs,
     normalized,
     refresh,
+    select,
     skip_markers,
     train_event,
     uncovered_gates,
@@ -135,17 +137,24 @@ class Queue:
                 if candidate(pull)
             ],
         )
+        record = normalized(await self.ctx.kv_get(KEY))
         candidates = []
         for pull in pulls:
             if not candidate(pull):
                 continue
             runs = await self.runs(pull["head"]["sha"])
             if eligible(pull, runs):
+                digest = None
+                if str(pull["number"]) in record.get("deferred", {}):
+                    current = await self.pull(pull["number"])
+                    settings = await self.api("GET", "")
+                    digest = input_digest(current, settings)
                 candidates.append(
                     {
                         "pr": pull["number"],
                         "head_sha": pull["head"]["sha"],
                         "green_at": green_completed(runs),
+                        "digest": digest,
                     }
                 )
         now = await self.now()
@@ -275,7 +284,11 @@ class Queue:
 
             async def change(old):
                 fifo, holder = old["fifo"], old["holder"]
-                if not fifo or (fifo[0]["pr"], fifo[0]["head_sha"]) != (pr, sha):
+                selected = select(old, clock())
+                if not selected or (selected[0]["pr"], selected[0]["head_sha"]) != (
+                    pr,
+                    sha,
+                ):
                     return old, {"kind": "gone"}
                 if holder and holder.get("task_id") == self.ctx.task_id:
                     return old, {"kind": "owned"}
@@ -338,8 +351,22 @@ class Queue:
         if errors:
             raise CompletionError(errors)
 
+    async def remember_inputs(self, pull, settings=None):
+        settings = settings or self.gh.request("GET", ROOT)
+        value = {
+            "head_sha": pull["head"]["sha"],
+            "digest": input_digest(pull, settings),
+            "at": clock(),
+        }
+        await self.journal.change(
+            lambda holder: holder.setdefault("inputs", {}).update(
+                {str(pull["number"]): value}
+            )
+        )
+
     async def check(self, pr, sha):
         pull = await self.pull(pr)
+        await self.remember_inputs(pull)
         if pull.get("merged"):
             raise Stop(
                 f"merged outside queue; queue did not verify {pull.get('merge_commit_sha')}",
@@ -508,6 +535,7 @@ class Queue:
             if prior:
                 return {"kind": "landed", "sha": prior["sha"]}
             current = self.gh.pull(pr)
+            await self.remember_inputs(current)
             if current.get("merged"):
                 own_intents = [
                     i
@@ -648,6 +676,10 @@ class Queue:
             new["fifo"] = [
                 e for e in new["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
             ]
+            if terminal.tag in {Tag.REFUSED, Tag.WITHDRAWN}:
+                value = old["holder"].get("inputs", {}).get(str(pr))
+                if value:
+                    new.setdefault("deferred", {})[str(pr)] = value
             if terminal.tag is Tag.RED:
                 new["finished"][str(pr)] = sha
             new["errors"] = list(dict.fromkeys(errors))

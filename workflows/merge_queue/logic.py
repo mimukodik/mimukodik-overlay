@@ -3,6 +3,8 @@
 from copy import deepcopy
 from datetime import datetime, timedelta
 import re
+import hashlib
+import json
 
 PASSING = {"success", "neutral", "skipped"}
 LIGHT = " · light plan"
@@ -163,6 +165,42 @@ def image_wake(now):
     return None
 
 
+DEFER_SECONDS = 6 * 3600
+
+
+def input_digest(pull, settings):
+    inputs = {
+        "title": pull["title"],
+        "body": pull.get("body")
+        if settings["squash_merge_commit_message"] == "PR_BODY"
+        else None,
+        "labels": sorted(label["name"] for label in pull["labels"]),
+        "base": pull["base"],
+        "draft": pull["draft"],
+        "state": pull["state"],
+        "settings": {
+            key: value
+            for key, value in settings.items()
+            if key.startswith("squash_merge_")
+        },
+    }
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def deferred(entry, record, now):
+    prior = record.get("deferred", {}).get(str(entry["pr"]))
+    return bool(
+        prior
+        and prior["head_sha"] == entry["head_sha"]
+        and prior["digest"] == entry.get("digest")
+        and now - prior["at"] < DEFER_SECONDS
+    )
+
+
+def select(record, now):
+    return [e for e in record["fifo"] if not deferred(e, record, now)][:1]
+
+
 def normalized(record):
     return (
         deepcopy(record)
@@ -171,6 +209,7 @@ def normalized(record):
             "fifo": [],
             "holder": None,
             "finished": {},
+            "deferred": {},
             "terminal": None,
             "errors": [],
         }
@@ -184,7 +223,7 @@ def refresh(record, candidates, now):
     for entry in sorted(candidates, key=lambda e: (e["green_at"], e["pr"])):
         if record["finished"].get(str(entry["pr"])) == entry["head_sha"]:
             continue
-        fifo.append(old.get((entry["pr"], entry["head_sha"]), entry))
+        fifo.append({**old.get((entry["pr"], entry["head_sha"]), entry), **entry})
     record["fifo"] = fifo
     holder = record["holder"]
     if (
@@ -194,8 +233,9 @@ def refresh(record, candidates, now):
         and now - holder["since"] > 600
     ):
         record["holder"] = None
-    if record["holder"] is None and fifo:
-        record["holder"] = {**fifo[0], "state": "starting", "since": now}
+    selected = select(record, now)
+    if record["holder"] is None and selected:
+        record["holder"] = {**selected[0], "state": "starting", "since": now}
     return record
 
 
