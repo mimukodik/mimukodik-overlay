@@ -154,7 +154,7 @@ class Context:
         return {"subscribed": True}
 
     async def wait_for_event(self, name, event, correlation, *, timeout):
-        assert 0 < timeout <= 60
+        assert 0 < timeout <= 900
         self.effects.append(("event_wait", timeout))
         if self.bell:
             self.now += 30
@@ -622,32 +622,32 @@ def test_uncertain_landed(monkeypatch):
     assert len(t.writes("/pulls/1/merge")) == 1
 
 
-def test_cancelled_then_green_and_bell(monkeypatch):
+def ci_subscriptions(ctx):
+    return [
+        e
+        for e in ctx.effects
+        if e[0] == "subscribe" and any(t["kind"] == "github_ci" for t in e[1])
+    ]
+
+
+def test_cancelled_then_green_polls_without_a_ci_bell(monkeypatch):
     ctx, t = setup(monkeypatch)
     ctx.bell = True
     t.train_runs[0]["conclusion"] = "cancelled"
     ctx.on_wake = lambda _: t.train_runs[0].update(conclusion="success")
     assert land(ctx, t)["success"]
-    assert any(f.get("reason") == "bell" for _, f in ctx.logs)
+    assert not ci_subscriptions(ctx)
+    assert ("sleep", 180) in ctx.effects
 
 
-def test_sleep_fallback_subscribe_before_runs(monkeypatch):
+def test_ci_waits_on_a_three_minute_timer_without_a_bell(monkeypatch):
     ctx, t = setup(monkeypatch)
     t.train_runs[0]["status"] = "in_progress"
     ctx.on_wake = lambda _: t.train_runs[0].update(status="completed")
-
-    def check(method, path, data, params):
-        if path == "/actions/runs" and params["head_sha"] == TIP:
-            assert any(
-                e[0] == "subscribe" and e[1][0]["kind"] == "github_ci"
-                for e in ctx.effects
-            )
-
-    t.hook = check
     assert land(ctx, t)["success"]
-    assert ("event_wait", 60) in ctx.effects
-    assert not any(e[0] == "sleep" for e in ctx.effects)
-    assert any(f.get("reason") == "timeout" for _, f in ctx.logs)
+    assert not ci_subscriptions(ctx)
+    assert not any(e[0] == "event_wait" for e in ctx.effects)
+    assert [e[1] for e in ctx.effects if e[0] == "sleep"] == [180]
 
 
 @pytest.mark.parametrize(
@@ -744,7 +744,32 @@ def test_live_holder_wait(monkeypatch):
 
     ctx.on_wake = free
     assert land(ctx, t) == {"reason": "not FIFO head"}
-    assert any(e[0] == "event_wait" for e in ctx.effects)
+    assert (
+        "subscribe",
+        [
+            {"kind": "slot", "tracker": "agent-native"},
+            {"kind": "task_end", "task_id": "live"},
+        ],
+    ) in ctx.effects
+    assert [e[1] for e in ctx.effects if e[0] == "event_wait"] == [900]
+
+
+def test_holder_that_ended_before_the_subscription_is_not_waited_on(monkeypatch):
+    ctx, t = setup(monkeypatch)
+    ctx.store["value"]["holder"].update(task_id="live", state="running")
+    answers = iter([True, False, False])
+
+    async def run_status(task):
+        assert task == "live"
+        return {"active": next(answers)}
+
+    ctx.run_status = run_status
+    assert land(ctx, t) == {"reason": "not FIFO head"}
+    assert any(
+        e[0] == "subscribe" and {"kind": "task_end", "task_id": "live"} in e[1]
+        for e in ctx.effects
+    )
+    assert not any(e[0] == "event_wait" for e in ctx.effects)
 
 
 def test_not_fifo_head(monkeypatch):

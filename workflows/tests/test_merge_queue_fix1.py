@@ -191,7 +191,7 @@ def test_serial_suspend_replay_wake(bell):
             rpc = SerialRPC(state)
             server = asyncio.create_task(rpc.serve())
             operation = asyncio.create_task(
-                Queue(SerialContext(rpc), None).wake("correlation")
+                Queue(SerialContext(rpc), None).wake("correlation", 60)
             )
             suspension = asyncio.create_task(rpc.suspended.wait())
             done, _ = await asyncio.wait(
@@ -242,11 +242,39 @@ def test_ci_wait_caps_remaining_time(monkeypatch):
         nonlocal calls
         calls += 1
         if calls == 1:
-            c.now += 3523
+            c.now += 3300
 
     ctx.on_wake = delay
     assert base.land(ctx, t)["reason"] == "CI did not finish"
-    assert [e[1] for e in ctx.effects if e[0] == "event_wait"] == [60, 17]
+    assert [e[1] for e in ctx.effects if e[0] == "sleep"] == [180, 120]
+    assert not any(e[0] == "event_wait" for e in ctx.effects)
+
+
+@pytest.mark.parametrize("dispatch,sleeps", [(5, [180, 5]), (15, [180])])
+def test_ci_poll_caps_at_the_deadline_after_a_slow_rerun(
+    monkeypatch, dispatch, sleeps
+):
+    ctx, t = base.setup(monkeypatch)
+    t.train_runs[0]["status"] = "in_progress"
+    calls = 0
+
+    def delay(c):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            c.now += 3410
+            t.train_runs[0].update(status="completed", conclusion="cancelled")
+
+    def slow_rerun(method, path, data, params):
+        if path.endswith("/rerun"):
+            ctx.now += dispatch
+            return httpx.Response(201, json={})
+        return None
+
+    ctx.on_wake = delay
+    t.hook = slow_rerun
+    assert base.land(ctx, t)["reason"] == "rerun uncertain: attempt did not advance"
+    assert [e[1] for e in ctx.effects if e[0] == "sleep"] == sleeps
 
 
 @pytest.mark.parametrize(

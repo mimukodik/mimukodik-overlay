@@ -99,7 +99,7 @@ on the first member refuses it against main. A conflict on a later member
 drops it from this train and leaves it queued; the others rebuild without
 it. Conflicts, member changes and main movement share the three-build limit.
 
-The existing `github_ci` subscription, cancelled-run rerun and absolute
+The CI poll, cancelled-run rerun and absolute
 60-minute deadline test the train tip once, not each member separately.
 A red train with more than one member lands nothing and posts pending
 statuses, with no failure status or `finished` entry for those heads.
@@ -231,7 +231,10 @@ released replay requests the same next tick even when a bisect member left
 without retiring its head.
 A new claim resets the prior task's terminal/errors. Only RED consumes a head
 in `finished`. An unclaimed starting reservation expires after ten minutes.
-A live holder is waited on through the slot bell and its 60 second timeout.
+A live holder is waited on through the slot bell and the holder's `task_end`
+bell, with a 15 minute fallback timeout. After subscribing, the queue reads the
+holder's status once more, so a holder that ended before the subscription does
+not leave it waiting.
 
 **There is no automatic dead-holder recovery.** A tick marks a dead holder's
 lane stopped, logs its full task ID at error level and posts a failure status:
@@ -243,15 +246,18 @@ only a status mutation. Human intervention is required as described below.
 
 Train refs use the reservation's first member:
 `merge-train/q-<pr>-<12-char head>-<attempt>` for attempts
-0–2. Each has a draft PR to main for pull-request CI. The queue subscribes
-to `github_ci` before reading train runs. `merge-queue-bell` belongs to the
-subscriber's namespace; shared topic matching allows the forge receiver to
-ring it. Each wait uses one durable event wait with a timeout of at most
-60 seconds,
-logging and checkpointing `reason=bell` or `reason=timeout`. This timeout is
-the fallback wake; there is no second sleep or concurrent RPC. CI checks
-its absolute 60 minute deadline before accepting a verdict after a wake,
-and caps each wait by the remaining time. Cancelled runs
+0–2. Each has a draft PR to main for pull-request CI. While the train's CI
+runs, the queue reads the train runs and then sleeps for 3 minutes, capped by
+the time left before its absolute 60 minute deadline when the sleep starts; it
+does not sleep once the deadline has passed. It does not subscribe to
+`github_ci`. Every wake resumes the workflow in a new workflow-run sandbox, which
+counts against the sandbox cap, and the forge receiver rings `github_ci` on
+every check and job event. The verdict changes only when a workflow run
+completes, so a timer costs about one sandbox per 3 minutes instead of one per
+CI event. The slot wait uses `merge-queue-bell`, which belongs to the
+subscriber's namespace, with one durable event wait that logs and checkpoints
+`reason=bell` or `reason=timeout`. CI checks its deadline before accepting a
+verdict after each wake. Cancelled runs
 get one rerun; the run attempt must advance before another cancellation
 counts. A notified CAS records rerun intent before dispatch. A restart or
 unknown response reconciles and waits for positive attempt advancement;
@@ -347,6 +353,6 @@ checkpoint replay, interrupted writes, CAS conflicts and overlapping ticks.
 They do not prove database transactions, live bell delivery, proxy grants,
 App-triggered CI, the operator API path in a live installation, deployment or
 a real landing. The first authorized steel
-thread must establish those, including a bell wake and the App's ability
+thread must establish those, including a slot bell wake and the App's ability
 to open draft train PRs and write commit statuses. No grant or App setup,
 deployment, real GitHub mutation or steel thread belongs to this build.
