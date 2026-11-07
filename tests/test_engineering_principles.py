@@ -9,6 +9,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "engineering-principles"
 SCRIPT = SKILL / "scripts" / "sync-principles"
+SKILL_MD_MAX_LINES = 100
 
 
 def load():
@@ -39,6 +40,14 @@ def copy_skill(tmp_path: Path) -> Path:
 
 def test_generated_files_are_current():
     assert sync.main(["--check"]) == 0
+
+
+def test_skill_md_stays_within_its_line_budget():
+    lines = len((SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines())
+    assert lines <= SKILL_MD_MAX_LINES, (
+        f"SKILL.md has {lines} lines, over {SKILL_MD_MAX_LINES}: shorten an entry, merge two principles, "
+        "or raise SKILL_MD_MAX_LINES on purpose"
+    )
 
 
 def test_the_source_is_the_only_file_in_source():
