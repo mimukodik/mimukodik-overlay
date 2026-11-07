@@ -1006,3 +1006,48 @@ def test_accepted_review_line_is_one_short_sentence(tmp_path, monkeypatch, draft
     assert english == (f'**Review:** Reviewer pane accepted `{HEAD[:12]}`; '
                        'scope and findings are in the machine block.')
     assert machine_block(body)['scope'].startswith('Whole diff, every caller')
+
+
+def drop_verdict_arg(args):
+    index = args.index('--verdict-file')
+    return args[:index] + args[index + 2:]
+
+
+@pytest.mark.parametrize('case, message', [
+    ('no_arg', 'no review verdict given; pass --verdict-file once a review has accepted the head'),
+    ('missing', 'no review verdict found at '),
+    ('empty', 'the review verdict at '),
+    ('unreadable', 'cannot read the review verdict at '),
+])
+def test_ready_pr_names_the_verdict_problem_plainly(tmp_path, monkeypatch, capsys, case, message):
+    args = delivery_args(tmp_path)
+    path = Path(args[args.index('--verdict-file') + 1])
+    if case == 'no_arg':
+        args = drop_verdict_arg(args)
+    elif case == 'missing':
+        path.unlink()
+    elif case == 'empty':
+        path.write_text('')
+    else:
+        path.unlink()
+        path.mkdir()
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert writes(calls) == []
+    err = capsys.readouterr().err
+    assert f'NoAcceptingVerdict: {message}' in err
+    assert 'Expecting value' not in err and 'None:' not in err
+    if case in ('missing', 'empty', 'unreadable'):
+        assert str(path) in err
+    if case == 'empty':
+        assert err.rstrip().endswith('is not valid JSON')
+
+
+def test_draft_dry_run_without_a_verdict_file_argument_is_pending(tmp_path, monkeypatch, capsys):
+    args = drop_verdict_arg(delivery_args(tmp_path))
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--draft', '--dry-run']) == 0
+    captured = capsys.readouterr()
+    assert PENDING_EN in captured.out
+    assert 'no review verdict given' in captured.err
+    assert writes(calls) == []

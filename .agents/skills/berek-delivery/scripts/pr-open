@@ -211,10 +211,19 @@ class VerdictFailure(NamedTuple):
 
 
 def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
+    if not path:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT,
+                              "no review verdict given; pass --verdict-file once a review has accepted the head")
     try:
-        data = json.loads(read_text(path))
+        text = read_text(path)
+    except FileNotFoundError:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"no review verdict found at {path}")
     except (OSError, ValueError) as error:
-        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"{path}: {error}")
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"cannot read the review verdict at {path}: {error}")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"the review verdict at {path} is not valid JSON")
     if not isinstance(data, dict) or data.get("verdict") != "ACCEPT":
         return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, "a JSON verdict with verdict=ACCEPT is required")
     accepted = data.get("accepted_commit")
