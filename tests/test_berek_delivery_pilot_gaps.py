@@ -142,4 +142,18 @@ def test_agent_native_checks_run_cached_tasks_through_fill():
     assert "Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree `pnpm lint` yourself" in flat
     assert "`pnpm check:changed`" in section
     assert "Copy the `Left to CI:` jobs into the PR's Left-to-CI file" in flat
-    assert "PLAN_COMMENT_TEST_DATABASE_URL" in section
+    assert "A Plan task id alone is not that proof" in flat
+    assert "a `TaskFailed` without that line is a real failure" in flat
+    assert "exception only when the task's own log shows the missing prerequisite" in flat
+    assert "`PLAN_COMMENT_TEST_DATABASE_URL must name…`" in flat
+    assert "Fill stops at the first failure: the tasks after it are not attempted." in flat
+    assert "run the same command with `check` in place of `fill`" in flat
+    assert "every `run` task is unfilled" in flat
+    assert "only on success, `Fingerprint cache check`" in flat
+
+
+def test_opening_summary_does_not_promise_every_ci_task_locally():
+    text = (SKILL / "SKILL.md").read_text()
+    flat = " ".join(text.split())
+    assert "all selected CI tasks locally" not in flat
+    assert "the repository gate with its cached fill and explicit Left-to-CI work" in flat

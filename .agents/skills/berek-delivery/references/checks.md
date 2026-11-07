@@ -62,22 +62,35 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
      nothing. A miss runs that task's own Turbo command once with remote
      write, so CI replays it.
    - It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (the
-     shared-cache proxy) and a real install; it sets every other variable
-     itself. Never run it from a laptop against the shared cache.
-   - Output: `Fingerprint cache check`, one `<task id>: replayed` or
-     `<task id>: run` line per task, then `Left to CI: <jobs>`. Exit 0 means
-     every task hit or was filled. Exit 1 names the failure
-     (`CacheMissAfterFill`, `CacheUnavailable`, `MalformedDryRun`,
-     `MissingCIPlanEnvironment`, or the failing task); a failure after a
-     partial write still fails. A task filled in this run also prints
-     `replayed` for now.
+     shared-cache proxy), a real install, and the branch committed: the plan
+     names `HEAD`, and fill refuses a checkout that differs from it. Fill sets
+     the modelled CI workflow env, the plan and its hash, the runtime and the
+     cache-write settings itself; a task's own prerequisites, such as a
+     database or a browser, it does not. Never run it from a laptop against
+     the shared cache.
+   - Output: `Left to CI: <jobs>` first, then the logs of any task it runs,
+     then, only on success, `Fingerprint cache check` with one
+     `<task id>: replayed` line per task (a task filled in this run prints
+     `replayed` too). Exit 0 means every task hit or was filled. Any failure
+     prints one named error, for example `TaskFailed: <task id>` or
+     `CacheUnavailable: <task id>: …`, and exits 1 with no summary; a
+     failure after a partial write still fails.
+   - Fill stops at the first failure: the tasks after it are not attempted.
+     After any exit 1, run the same command with `check` in place of `fill`.
+     It runs nothing and prints each task as `replayed` or `run`; every `run`
+     task is unfilled, so list its job as left to CI and name it in the PR as
+     not verified here.
    - Plan E2E 2/3 and 3/3 need PostgreSQL and a browser, which a sandbox
-     lacks; fill does not skip them yet. If fill exits 1 on a
-     `plan-e2e-tests:` task, or with `PLAN_COMMENT_TEST_DATABASE_URL must
-     name…`, that is an environment exception: list Plan E2E as left to CI and
-     name it in the PR. Don't retry it or set the variable. Any other fill
-     failure is a real failure.
-   - Copy the `Left to CI:` jobs into the PR's Left-to-CI file. On main
+     lacks, and fill does not skip them yet. A failure there is an environment
+     exception only when the task's own log shows the missing prerequisite:
+     the `PLAN_COMMENT_TEST_DATABASE_URL must name…` error, or Playwright's
+     `Executable doesn't exist` error. Quote that line in the PR, list Plan
+     E2E as left to CI, and don't retry it, set the variable or provision a
+     database. A Plan task id alone is not that proof: an assertion, a build
+     error, a cache or protocol error, or a `TaskFailed` without that line is
+     a real failure.
+   - Copy the `Left to CI:` jobs into the PR's Left-to-CI file, one per line
+     (`none` means an empty file), with any job the `check` step added. On main
      474b449f26 the registry covers core tests 1/2 and 2/2 and Plan E2E 2/3
      and 3/3; the fast-test lanes, Toolkit stories, lint, typecheck, guards,
      build and scaffold join it as BER-1767, 1823, 1822 and 1821 land, with

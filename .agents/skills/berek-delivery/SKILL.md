@@ -184,9 +184,10 @@ After reading the task and repository guide, before substantial edits:
 
 Follow all eight steps in
 [references/review-and-verdict.md](references/review-and-verdict.md): numbered
-outcomes, evidence while working, all selected CI tasks locally, both finished
-briefs, independent review and verdict, fix rounds before push, publication
-and CI, then acceptance after merge. That reference defines the evidence
+outcomes, evidence while working, the repository gate with its cached fill
+and explicit Left-to-CI work, both finished briefs, independent review and
+verdict, fix rounds before push, publication and CI, then acceptance after
+merge. That reference defines the evidence
 fields, writing rules and review handoff. The principles review stays in
 `engineering-principles/references/review.md`.
 
