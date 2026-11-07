@@ -260,3 +260,55 @@ def test_released_replay_chains_only_a_retired_head(monkeypatch, tag, ticks):
     record["terminal"] = {"task_id": "land-1", "tag": tag, "text": tag, "target_url": None}
     asyncio.run(Queue(ctx, t.gh).complete(1, b.HEAD, None, None))
     assert ctx.ticks == ticks
+
+
+def train_finished(t, number):
+    body = finished()
+    body["workflow_run"]["head_branch"] = t.pulls[number]["head"]["ref"]
+    return body
+
+
+def test_a_late_train_completion_does_not_restart_a_refused_head(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    t.pulls[2] = b.pull(2)
+    t.merge_mode = 405
+    train = t.next_pr
+    assert b.land(ctx, t)["tag"] == "refused"
+    assert ctx.store["value"]["holder"] is None and ctx.ticks == []
+    body = train_finished(t, train)
+    assert body["workflow_run"]["head_branch"].startswith("merge-train/")
+    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
+    tick = b.Context(ctx.store, "webhook-1")
+    result = asyncio.run(Queue(tick, t.gh).run({"webhook": {"body": body}}))
+    assert result == {"reason": "merge train event"}
+    assert tick.starts == [] and t.next_pr == train + 1
+    assert ctx.store["value"]["holder"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"action": "ready_for_review", "repository": REPO, "pull_request": {"head": {"ref": "merge-train/q-1-abc-0"}}},
+        {"action": "completed", "repository": REPO, "workflow_run": {"head_branch": "merge-train/q-1-abc-0", "conclusion": "success"}},
+    ],
+)
+def test_train_branch_events_start_no_admission(monkeypatch, body):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    assert asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}})) == {"reason": "merge train event"}
+    assert ctx.starts == [] and t.calls == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        finished(),
+        {"action": "ready_for_review", "repository": REPO, "pull_request": {"head": {"ref": "feature"}}},
+        {"action": "completed", "repository": REPO, "workflow_run": {"head_branch": None}},
+        {"action": "unlabeled", "repository": REPO},
+    ],
+)
+def test_member_events_still_tick(monkeypatch, body):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    assert asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}})) == {"started": True}

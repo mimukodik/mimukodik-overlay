@@ -15,6 +15,7 @@ from workflows.merge_queue.logic import (
     normalized,
     refresh,
     skip_markers,
+    train_event,
     uncovered_gates,
     verdict,
 )
@@ -670,6 +671,8 @@ class Queue:
             raise ValueError("agent-native only")
         if "release_stop" in params:
             return await self.release_stop(params["release_stop"])
+        if train_event(params.get("webhook")):
+            return {"reason": "merge train event"}
         if not params.get("pr"):
             return await self.tick()
         pr, sha = params["pr"], params["head_sha"]

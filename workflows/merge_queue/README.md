@@ -40,13 +40,22 @@ other deliveries with `200 filtered` without creating a run, so they start
 no sandbox.
 
 Only a land run whose head can no longer be chosen unchanged starts the
-next tick: a landed or merged PR is no longer open, and a red head is held
-in `finished`. A withdrawn or refused head stays eligible, so its release
-starts nothing, or the tick would choose it again at once and loop. A
-release chain therefore visits each head at most once and ends at the first
-release that does not retire its head. Train-head runs pass the filter too: their tick is cheap and
-finds the lane held. `X-GitHub-Delivery` is the idempotency key, so a
-redelivery does not start a second tick. Concurrent ticks are safe: the lane
+next tick: a landed or merged PR is no longer open, and a red head's SHA is
+held in `finished` until the PR's head changes. A withdrawn or refused head
+stays eligible, so its release starts nothing, or the tick would choose it
+again at once and loop. With fresh reads and no change to the candidates, a
+release chain therefore ends at the first release that does not retire its
+head. A tick that replays an older `/pulls` checkpoint can choose a PR that
+has landed since; its land run finds it merged outside the queue and
+releases, which ends that chain too.
+
+Events on `merge-train/*` branches pass the filter, because the filter has
+no negation, but the handler drops them before any read: the land run waits
+for its own train's CI, so a train event never admits anything. Letting it
+in would close a loop, as a late train completion after a refused squash
+would choose the unchanged refused head again and build the next train.
+`X-GitHub-Delivery` is the idempotency key, so a redelivery does not start
+a second tick. Concurrent ticks are safe: the lane
 record changes only by compare-and-swap and a land start has its own
 idempotency key.
 
@@ -229,8 +238,9 @@ grant change or new secret for this path.
 
 The handler refuses a different current holder, a non-STOPped holder or a still
 active task. Correct input releases only that holder by CAS, preserves FIFO,
-`finished`, terminal and errors, and performs no GitHub write or child start.
-A later scheduled tick may start the next eligible FIFO member. If the holder
+`finished`, terminal and errors, and performs no GitHub write. It then
+requests one idempotent tick for the next eligible FIFO member; if that start
+fails, the schedule picks it up. If the holder
 changed while the request ran, the CAS rereads before deciding; it cannot clear
 a successor. Wrong/retried input is a refused workflow run, not blanket unlock.
 

@@ -82,13 +82,24 @@ def uncovered_gates(member_runs, train_runs):
     )
 
 
+TRAIN_PREFIX = "merge-train/"
+
+
+def train_event(webhook):
+    body = (webhook or {}).get("body") or {}
+    ref = (body.get("workflow_run") or {}).get("head_branch") or (
+        (body.get("pull_request") or {}).get("head") or {}
+    ).get("ref")
+    return isinstance(ref, str) and ref.startswith(TRAIN_PREFIX)
+
+
 def candidate(pull):
     return (
         pull["state"] == "open"
         and not pull.get("merged", False)
         and not pull["draft"]
         and pull["base"]["ref"] == "main"
-        and not pull["head"]["ref"].startswith("merge-train/")
+        and not pull["head"]["ref"].startswith(TRAIN_PREFIX)
         and not any(label["name"] == "hold" for label in pull["labels"])
     )
 
@@ -189,7 +200,7 @@ def refresh(record, candidates, now):
 
 
 def branch(pr, sha, attempt):
-    return f"merge-train/q-{pr}-{sha[:12]}-{attempt}"
+    return f"{TRAIN_PREFIX}q-{pr}-{sha[:12]}-{attempt}"
 
 
 def landed_matches(commit, base, tree):
