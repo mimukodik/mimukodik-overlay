@@ -100,6 +100,7 @@ class Context:
         self.memo = {}
         self.logs = []
         self.starts = []
+        self.ticks = []
         self.effects = []
         self.now = datetime(2026, 11, 6, 12, 10, tzinfo=timezone.utc).timestamp()
         self.active = False
@@ -135,8 +136,11 @@ class Context:
         return True
 
     async def start_workflow(self, name, params, *, idempotency_key):
-        assert self.store["value"]["holder"]["state"] == "starting"
         assert name == "merge_queue"
+        if params == {}:
+            self.ticks.append(idempotency_key)
+            return {"task_id": "tick"}
+        assert self.store["value"]["holder"]["state"] == "starting"
         self.starts.append((params, idempotency_key))
         return {"task_id": "child"}
 

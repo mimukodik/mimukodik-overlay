@@ -1,0 +1,314 @@
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from workflows.merge_queue.engine import Queue
+from workflows.merge_queue.logic import eligible
+from workflows.tests import test_merge_queue as b
+from workflows.tests import test_merge_queue_fix3 as stopped
+
+SOURCE = Path(__file__).parents[1] / "merge_queue.py"
+_spec = importlib.util.spec_from_file_location("merge_queue_workflow", SOURCE)
+workflow = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(workflow)
+
+
+MISSING = object()
+
+
+def matches(node, headers, body):
+    if "any" in node:
+        return any(matches(child, headers, body) for child in node["any"])
+    if "all" in node:
+        return all(matches(child, headers, body) for child in node["all"])
+    if node["source"] == "header":
+        lowered = {name.lower(): value for name, value in headers.items()}
+        actual = lowered.get(node["key"].lower(), MISSING)
+    else:
+        actual = body
+        for part in node["key"].split("."):
+            if not isinstance(actual, dict) or part not in actual:
+                actual = MISSING
+                break
+            actual = actual[part]
+    if node["op"] == "exists":
+        return actual is not MISSING
+    if not isinstance(actual, str):
+        return False
+    if node["op"] == "equals":
+        return actual == node["value"]
+    if node["op"] == "in":
+        return actual in node["values"]
+    raise AssertionError(f"op {node['op']} is not used by the merge queue")
+
+
+def leaves(node):
+    if "any" in node or "all" in node:
+        children = node.get("any") or node.get("all")
+        assert children and len(node) == 1
+        for child in children:
+            yield from leaves(child)
+    else:
+        yield node
+
+
+REPO = {"full_name": "mimukodik/agent-native"}
+
+
+def finished(conclusion="success", event="pull_request", repo=REPO):
+    return {
+        "action": "completed",
+        "repository": repo,
+        "workflow_run": {
+            "event": event,
+            "conclusion": conclusion,
+            "path": ".github/workflows/ci.yml",
+            "head_branch": "feature",
+        },
+    }
+
+
+def unlabeled(name="hold", action="unlabeled"):
+    return {"action": action, "repository": REPO, "label": {"name": name}}
+
+
+ADMITTING = [
+    ("workflow_run", finished()),
+    ("workflow_run", finished("neutral")),
+    ("workflow_run", finished("skipped")),
+    ("workflow_run", finished(event="push")),
+    ("workflow_run", finished(event="workflow_dispatch")),
+    ("pull_request", unlabeled()),
+    ("pull_request", {"action": "ready_for_review", "repository": REPO}),
+    ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": None}}),
+    ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": {"ref": {"from": "stack"}}}}),
+]
+
+IGNORED = [
+    ("workflow_run", finished("failure")),
+    ("workflow_run", finished("cancelled")),
+    ("workflow_run", finished("timed_out")),
+    ("workflow_run", finished(None)),
+    ("workflow_run", finished(repo={"full_name": "mimukodik/porta"})),
+    ("workflow_run", {**finished(), "action": "in_progress"}),
+    ("check_run", {**finished(), "check_run": {"conclusion": "success"}}),
+    ("pull_request", unlabeled("needs-review")),
+    ("pull_request", unlabeled(action="labeled")),
+    ("pull_request", {"action": "edited", "repository": REPO, "changes": {"title": {"from": "x"}}}),
+    ("pull_request", {"action": "edited", "repository": REPO}),
+    ("pull_request", {"action": "synchronize", "repository": REPO}),
+    ("ping", {"zen": "Keep it logically awesome.", "repository": REPO}),
+]
+
+
+@pytest.mark.parametrize(("event", "body"), ADMITTING)
+def test_entry_events_start_a_tick(event, body):
+    assert matches(workflow.ENTRY_EVENTS, {"X-GitHub-Event": event}, body)
+
+
+@pytest.mark.parametrize(("event", "body"), IGNORED)
+def test_other_events_start_nothing(event, body):
+    assert not matches(workflow.ENTRY_EVENTS, {"x-github-event": event}, body)
+
+
+def test_webhook_spec_matches_what_api_rs_accepts():
+    (spec,) = workflow.WEBHOOKS
+    assert spec["auth"] == {"type": "github", "secret_ref": "MERGE_QUEUE_WEBHOOK_SECRET"}
+    assert spec["trigger_key"] == {"type": "header", "header": "X-GitHub-Delivery"}
+    assert spec["filter"] is workflow.ENTRY_EVENTS
+    json.dumps(spec)
+    for leaf in leaves(spec["filter"]):
+        assert leaf["source"] in {"header", "body"} and leaf["key"]
+        if leaf["op"] == "exists":
+            assert set(leaf) == {"source", "key", "op"}
+        elif leaf["op"] == "in":
+            assert set(leaf) == {"source", "key", "op", "values"} and leaf["values"]
+        else:
+            assert leaf["op"] == "equals" and set(leaf) == {"source", "key", "op", "value"}
+
+
+def test_webhook_delivery_runs_a_tick(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    delivery = {"webhook": {"slug": "merge-queue", "body": finished()}}
+    assert asyncio.run(Queue(ctx, t.gh).run(delivery)) == {"started": True}
+    assert ctx.starts[0][0]["pr"] == 1
+
+
+def test_releasing_the_lane_starts_the_next_tick(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    assert b.land(ctx, t)["success"]
+    assert ctx.store["value"]["holder"] is None
+    assert ctx.ticks == ["merge-queue:after:land-1"]
+
+
+def test_red_release_starts_the_next_tick(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    t.train_runs[0]["conclusion"] = "failure"
+    assert not b.land(ctx, t)["success"]
+    assert ctx.ticks == ["merge-queue:after:land-1"]
+
+
+def test_released_replay_asks_for_the_same_tick(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    assert b.land(ctx, t)["success"]
+    replay = b.Context(ctx.store, "land-1")
+    assert b.land(replay, t)["success"]
+    assert replay.ticks == ctx.ticks == ["merge-queue:after:land-1"]
+
+
+def test_a_failed_tick_start_does_not_undo_the_landing(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    start = ctx.start_workflow
+
+    async def refuse_ticks(name, params, *, idempotency_key):
+        if params == {}:
+            raise RuntimeError("engine unavailable")
+        return await start(name, params, idempotency_key=idempotency_key)
+
+    ctx.start_workflow = refuse_ticks
+    assert b.land(ctx, t)["success"]
+    assert ctx.store["value"]["holder"] is None
+    assert (
+        "merge_queue_next_tick",
+        {"level": "error", "error": "RuntimeError: engine unavailable"},
+    ) in ctx.logs
+
+
+def test_releasing_a_stopped_lane_starts_the_next_tick(monkeypatch):
+    ctx, t = stopped.stopped_lane(monkeypatch)
+    operator = b.Context(ctx.store, "operator")
+    assert asyncio.run(Queue(operator, t.gh).run({"release_stop": "dead"})) == {
+        "released": "dead"
+    }
+    assert operator.ticks == ["merge-queue:after:operator"]
+
+
+def test_tick_checkpoints_only_candidates(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    t.pulls[2] = {**b.pull(2), "draft": True}
+    t.pulls[3] = {**b.pull(3), "labels": [{"name": "hold", "id": 7, "color": "fff"}]}
+    assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
+    assert ctx.memo["mq:1:/pulls"] == {
+        "value": [
+            {
+                "number": 1,
+                "state": "open",
+                "merged": False,
+                "draft": False,
+                "base": {"ref": "main"},
+                "head": {"ref": "feature-1", "sha": b.HEAD},
+                "labels": [],
+            }
+        ]
+    }
+
+
+def test_tick_replays_a_full_pulls_checkpoint(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    held = {**b.pull(2), "labels": [{"name": "hold"}]}
+    ctx.memo["mq:1:/pulls"] = {"value": [held, b.pull(1)]}
+    assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
+    assert [e["pr"] for e in ctx.store["value"]["fifo"]] == [1]
+    assert not [c for c in t.calls if c[1] == "/pulls"]
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "event"),
+    [("skipped", "pull_request"), ("success", "push"), ("success", "workflow_dispatch")],
+)
+def test_last_completion_that_admits_a_pr_is_delivered(conclusion, event):
+    other = {"id": 2, "workflow_id": 2, "name": "Other", "display_title": "Other", "event": event}
+    pending = b.run(**other, status="in_progress", conclusion=None)
+    done = b.run(**other, conclusion=conclusion)
+    assert not eligible(b.pull(), [b.run(), pending])
+    assert eligible(b.pull(), [b.run(), done])
+    body = finished(conclusion, event)
+    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
+
+
+def test_withdrawn_release_does_not_restart_its_head(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    t.pulls[1]["title"] = "[skip ci] Implement feature"
+    t.pulls[2] = b.pull(2)
+    result = b.land(ctx, t)
+    assert result["tag"] == "withdrawn"
+    assert ctx.store["value"]["holder"] is None
+    assert ctx.ticks == []
+
+
+@pytest.mark.parametrize(
+    ("tag", "ticks"),
+    [
+        ("landed", ["merge-queue:after:land-1"]),
+        ("red", ["merge-queue:after:land-1"]),
+        ("merged-outside", ["merge-queue:after:land-1"]),
+        ("refused", []),
+        ("withdrawn", []),
+        ("stop", []),
+    ],
+)
+def test_released_replay_chains_only_a_retired_head(monkeypatch, tag, ticks):
+    ctx, t = b.setup(monkeypatch)
+    record = ctx.store["value"]
+    record["holder"] = None
+    record["terminal"] = {"task_id": "land-1", "tag": tag, "text": tag, "target_url": None}
+    asyncio.run(Queue(ctx, t.gh).complete(1, b.HEAD, None, None))
+    assert ctx.ticks == ticks
+
+
+def train_finished(t, number):
+    body = finished()
+    body["workflow_run"]["head_branch"] = t.pulls[number]["head"]["ref"]
+    return body
+
+
+def test_a_late_train_completion_does_not_restart_a_refused_head(monkeypatch):
+    ctx, t = b.setup(monkeypatch)
+    t.pulls[2] = b.pull(2)
+    t.merge_mode = 405
+    train = t.next_pr
+    assert b.land(ctx, t)["tag"] == "refused"
+    assert ctx.store["value"]["holder"] is None and ctx.ticks == []
+    body = train_finished(t, train)
+    assert body["workflow_run"]["head_branch"].startswith("merge-train/")
+    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
+    tick = b.Context(ctx.store, "webhook-1")
+    result = asyncio.run(Queue(tick, t.gh).run({"webhook": {"body": body}}))
+    assert result == {"reason": "merge train event"}
+    assert tick.starts == [] and t.next_pr == train + 1
+    assert ctx.store["value"]["holder"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"action": "ready_for_review", "repository": REPO, "pull_request": {"head": {"ref": "merge-train/q-1-abc-0"}}},
+        {"action": "completed", "repository": REPO, "workflow_run": {"head_branch": "merge-train/q-1-abc-0", "conclusion": "success"}},
+    ],
+)
+def test_train_branch_events_start_no_admission(monkeypatch, body):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    assert asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}})) == {"reason": "merge train event"}
+    assert ctx.starts == [] and t.calls == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        finished(),
+        {"action": "ready_for_review", "repository": REPO, "pull_request": {"head": {"ref": "feature"}}},
+        {"action": "completed", "repository": REPO, "workflow_run": {"head_branch": None}},
+        {"action": "unlabeled", "repository": REPO},
+    ],
+)
+def test_member_events_still_tick(monkeypatch, body):
+    ctx, t = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    assert asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}})) == {"started": True}
