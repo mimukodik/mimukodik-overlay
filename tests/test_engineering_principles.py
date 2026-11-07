@@ -108,26 +108,22 @@ def test_an_id_reserved_for_a_hand_written_reference_is_rejected(tmp_path, capsy
     assert (root / "references" / "review.md").read_bytes() == review
 
 
-def test_a_scope_note_outside_its_principles_group_is_rejected(tmp_path, capsys):
+def test_an_id_with_a_trailing_newline_is_rejected(tmp_path, capsys):
     root = copy_skill(tmp_path)
     data = source(root)
-    first, other = data["principles"][0], next(p for p in data["principles"] if p["group"] != data["principles"][0]["group"])
-    note = {"key": "a-note", "group": first["group"], "applies_to": other["id"], "text": "A note."}
-    data["scope_notes"].append(note)
+    data["principles"][0]["id"] += "\n"
+    write_source(root, data)
+    assert sync.main(["--root", str(root)]) == 1
+    assert "not a kebab-case id" in capsys.readouterr().err
+
+
+def test_a_source_without_its_top_level_keys_is_rejected(tmp_path, capsys):
+    root = copy_skill(tmp_path)
+    data = source(root)
+    del data["groups"]
     write_source(root, data)
     assert sync.main(["--check", "--root", str(root)]) == 1
-    assert note["key"] in capsys.readouterr().err
-
-
-def test_a_scope_note_is_rendered_under_its_group_and_principle(tmp_path):
-    root = copy_skill(tmp_path)
-    data = source(root)
-    first = data["principles"][0]
-    data["scope_notes"].append({"key": "a-note", "group": first["group"], "applies_to": first["id"], "text": "A note."})
-    write_source(root, data)
-    assert sync.main(["--root", str(root)]) == 0
-    assert "## Scope\n\nA note." in (root / "references" / f"{first['id']}.md").read_text(encoding="utf-8")
-    assert "\nA note.\n" in (root / "SKILL.md").read_text(encoding="utf-8")
+    assert "needs exactly the keys" in capsys.readouterr().err
 
 
 def test_a_principle_in_an_unknown_group_is_rejected(tmp_path, capsys):
