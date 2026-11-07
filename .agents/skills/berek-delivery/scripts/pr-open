@@ -537,7 +537,11 @@ def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None 
     path = f"pulls/{quote(number, safe='')}"
     deadline = time.monotonic() + PR_HEAD_WAIT_SECONDS
     while True:
-        data = read_target(repo, path, timeout=max(deadline - time.monotonic(), 0.001))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return target_refusal("PR head is not the accepted full commit: PR head wait's budget ran out "
+                                  "before GitHub showed the pushed commit; no body edited")
+        data = read_target(repo, path, timeout=remaining)
         if isinstance(data, VerdictFailure):
             return data
         failure = check_pr_data(repo, branch, data, sha, pending, compare_sha=False)
@@ -548,8 +552,6 @@ def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None 
         if not lagging or remaining <= 0:
             return check_pr_data(repo, branch, data, sha, pending)
         time.sleep(min(PR_HEAD_POLL_SECONDS, remaining))
-        if time.monotonic() >= deadline:
-            return check_pr_data(repo, branch, data, sha, pending)
 
 
 def check_pr_data(repo: Repository, branch: str, data: object, sha: str | None,

@@ -1,6 +1,8 @@
 """Publication-target identity with independent local, remote and PR state."""
+import inspect
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -386,6 +388,50 @@ def test_each_read_after_the_push_is_bounded_by_the_time_left(tmp_path, monkeypa
     reads = watch_pr_reads(monkeypatch, clock)
     assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 0
     assert [timeout for _, timeout in reads if timeout is not None] == [30, 28, 26]
+    assert len(state.bodies) == 1
+
+
+@pytest.mark.parametrize('pr_after', [BASE, HEAD])
+def test_wait_refuses_expiry_between_iterations(tmp_path, monkeypatch, capsys, clock, pr_after):
+    state = RemoteState(monkeypatch, pr_lag=1, pr_after=pr_after)
+    reads = watch_pr_reads(monkeypatch, clock)
+    source, first_line = inspect.getsourcelines(pr_open.check_pr_target)
+    loop_line = first_line + next(i for i, line in enumerate(source) if line.strip() == 'while True:')
+
+    def advance_between_iterations(frame, event, arg):
+        if (frame.f_code is pr_open.check_pr_target.__code__ and event == 'line'
+                and frame.f_lineno == loop_line and clock.sleeps):
+            # Model a scheduling delay after the old post-sleep check,
+            # before the next iteration calculates its read timeout.
+            clock.now = pr_open.PR_HEAD_WAIT_SECONDS + 1
+        return advance_between_iterations
+
+    previous_trace = sys.gettrace()
+    sys.settrace(advance_between_iterations)
+    try:
+        result = pr_open.main(delivery_args(tmp_path) + ['--update', '134'])
+    finally:
+        sys.settrace(previous_trace)
+    assert [(start, timeout) for start, timeout in reads if timeout is not None] == [(0.0, 30.0)]
+    assert result == 2
+    assert state.bodies == []
+    err = capsys.readouterr().err
+    assert 'AcceptedCommitNotHead' in err
+    assert 'budget ran out before GitHub showed the pushed commit; no body edited' in err
+
+
+def test_read_timeout_equals_a_remaining_budget_below_one_millisecond(tmp_path, monkeypatch, clock):
+    state = RemoteState(monkeypatch, pr_lag=1)
+    reads = watch_pr_reads(monkeypatch, clock, durations=[29.9995])
+    sleep = clock.sleep
+    monkeypatch.setattr(clock, 'sleep', lambda seconds: sleep(seconds / 2))
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 0
+    post_push = [(start, timeout) for start, timeout in reads if timeout is not None]
+    assert post_push[0] == (0.0, 30.0)
+    assert len(post_push) == 2
+    start, timeout = post_push[1]
+    assert 0 < timeout < 0.001
+    assert timeout == pr_open.PR_HEAD_WAIT_SECONDS - start
     assert len(state.bodies) == 1
 
 
