@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from enum import Enum
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
@@ -489,28 +490,58 @@ def target_refusal(detail: str) -> VerdictFailure:
     return VerdictFailure(ReviewFailure.ACCEPTED_COMMIT_NOT_HEAD, detail)
 
 
-def read_target(repo: Repository, path: str) -> object | VerdictFailure:
+def read_target(repo: Repository, path: str, timeout: float | None = None) -> object | VerdictFailure:
     try:
         result = subprocess.run(["gh", "api", "--hostname", repo.host,
-                                 f"repos/{repo.full_name}/{path}"], capture_output=True, text=True)
+                                 f"repos/{repo.full_name}/{path}"], capture_output=True, text=True,
+                                timeout=timeout)
         if result.returncode:
             return target_refusal(f"cannot verify publication target {path}; nothing further published")
         return json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        return target_refusal(f"publication target {path} did not answer in time; nothing further published")
     except (OSError, ValueError):
         return target_refusal(f"cannot read publication target {path}; nothing further published")
 
 
+PR_HEAD_WAIT_SECONDS = 30
+PR_HEAD_POLL_SECONDS = 2
+
+
+def pr_head_sha(data: object) -> str | None:
+    head = data.get("head") if isinstance(data, dict) else None
+    sha = head.get("sha") if isinstance(head, dict) else None
+    return sha if isinstance(sha, str) else None
+
+
 def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None = None,
-                    pending: bool = False) -> VerdictFailure | None:
-    data = read_target(repo, f"pulls/{quote(number, safe='')}")
-    if isinstance(data, VerdictFailure):
-        return data
+                    pending: bool = False, before: str | None = None) -> VerdictFailure | None:
+    path = f"pulls/{quote(number, safe='')}"
+    deadline = time.monotonic() + PR_HEAD_WAIT_SECONDS
+    while True:
+        data = read_target(repo, path, timeout=max(deadline - time.monotonic(), 0.001))
+        if isinstance(data, VerdictFailure):
+            return data
+        failure = check_pr_data(repo, branch, data, sha, pending, compare_sha=False)
+        if failure is not None:
+            return failure
+        lagging = sha is not None and before is not None and before != sha and pr_head_sha(data) == before
+        remaining = deadline - time.monotonic()
+        if not lagging or remaining <= 0:
+            return check_pr_data(repo, branch, data, sha, pending)
+        time.sleep(min(PR_HEAD_POLL_SECONDS, remaining))
+        if time.monotonic() >= deadline:
+            return check_pr_data(repo, branch, data, sha, pending)
+
+
+def check_pr_data(repo: Repository, branch: str, data: object, sha: str | None,
+                  pending: bool, compare_sha: bool = True) -> VerdictFailure | None:
     head = data.get("head") if isinstance(data, dict) else None
     head_repo = head.get("repo") if isinstance(head, dict) else None
     full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
     if not isinstance(full_name, str) or full_name.lower() != repo.full_name or head.get("ref") != branch:
         return target_refusal("PR head repository/ref does not match the selected target; forks are not supported")
-    if sha is not None and head.get("sha") != sha:
+    if compare_sha and sha is not None and head.get("sha") != sha:
         return target_refusal("PR head is not the accepted full commit after push; no body edited")
     if pending and data.get("draft") is not True:
         detail = ("the PR is no longer a draft on GitHub, so a pending review can't update it; "
@@ -533,14 +564,14 @@ def check_push_target(repo: Repository) -> VerdictFailure | None:
 
 
 def check_published_target(repo: Repository, branch: str, sha: str, update: str | None,
-                           pending: bool = False) -> VerdictFailure | None:
+                           pending: bool = False, before: str | None = None) -> VerdictFailure | None:
     data = read_target(repo, f"branches/{quote(branch, safe='')}")
     if isinstance(data, VerdictFailure):
         return data
     commit = data.get("commit") if isinstance(data, dict) else None
     if not isinstance(commit, dict) or commit.get("sha") != sha:
         return target_refusal("published branch in --repo is not the accepted full commit; no PR created or edited")
-    return check_pr_target(repo, branch, update, sha, pending) if update else None
+    return check_pr_target(repo, branch, update, sha, pending, before) if update else None
 
 
 def report_refusal(failure: VerdictFailure) -> int:
@@ -670,8 +701,12 @@ def main(argv: list[str]) -> int:
             return 2
     if reviewed_repo:
         failure = check_push_target(repo)
+        before = None
         if failure is None and args.update:
-            failure = check_pr_target(repo, head, args.update, pending=args.review_pending)
+            data = read_target(repo, f"pulls/{quote(args.update, safe='')}")
+            failure = data if isinstance(data, VerdictFailure) else check_pr_data(
+                repo, head, data, None, args.review_pending)
+            before = pr_head_sha(data)
         if failure is not None:
             return report_refusal(failure)
         try:
@@ -685,7 +720,7 @@ def main(argv: list[str]) -> int:
         if pushed.returncode:
             print("pr-open: PushFailed: nothing published; resolve the push failure before retrying", file=sys.stderr)
             return pushed.returncode
-        failure = check_published_target(repo, head, sha, args.update, args.review_pending)
+        failure = check_published_target(repo, head, sha, args.update, args.review_pending, before)
         if failure is not None:
             return report_refusal(failure)
     published = subprocess.run(cmd, check=False).returncode
