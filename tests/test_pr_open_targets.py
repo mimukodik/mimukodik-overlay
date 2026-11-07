@@ -27,8 +27,10 @@ class RemoteState:
         self.calls.append(cmd)
         if cmd[:2] == ['git', 'rev-parse']:
             value = HEAD
+        elif cmd[:2] == ['git', 'cat-file']:
+            return subprocess.CompletedProcess(cmd, 0)
         elif cmd[:2] == ['git', 'fetch']:
-            return subprocess.CompletedProcess(cmd, 0, stdout='')
+            raise AssertionError('the base commit is already local; nothing to fetch')
         elif cmd[:2] == ['git', 'diff']:
             return subprocess.CompletedProcess(cmd, 0, stdout='README.md\0')
         elif cmd[:3] == ['git', 'remote', 'get-url']:
@@ -53,6 +55,8 @@ class RemoteState:
                 value = json.dumps({'head': {'repo': {'full_name': self.pr_repo},
                     'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed else BASE},
                     'base': {'ref': 'main'}})
+            elif path.endswith(('/branches/main', '/branches/deploy')):
+                value = json.dumps({'commit': {'sha': BASE}})
             else:
                 assert path == 'repos/' + TARGET + '/branches/greg%2Fber-1772-human-attention'
                 value = json.dumps({'commit': {'sha': self.remote[TARGET, BRANCH]}})

@@ -137,7 +137,9 @@ fix-round limit; a limit calls in a person and never approves the change.
 
 Call `pr-open` with the files from steps 2–4. First inspect `--dry-run`;
 it performs the same verdict check and prints the push, command and complete
-body without a push, API lookup or PR write. With no dry-run flag, the
+body without a push or PR write. It reads the base branch through the API
+(and, for `--update`, the PR's base) and may fetch that one base commit by
+SHA, writing no ref. With no dry-run flag, the
 helper uses one canonical repository identity for `[HOST/]OWNER/NAME`,
 including case variants. It retains that explicit host in every create/edit
 argument, so GH_HOST cannot redirect publication away from the host checked
@@ -166,8 +168,9 @@ starts with that line's translation), the English brief, and a closed
 evidence/context fold. That fold starts with JSON: issue, full head, target
 base branch, reviewer, model, effort, accepted commit, verdict, scope,
 findings, done-when anchors, Left-to-CI jobs, Missing gap codes, CI gate
-files and execution path. pr-open compares the head with the base it fetches
-from origin, and for `--update` with the PR's actual base. All evidence text follows, then optional
+files and execution path. pr-open compares the head with the base commit
+the target repository's API names (for `--update`, the PR's own base); an
+unestablished base is the Missing gap `changed_files`. All evidence text follows, then optional
 context. The last line credits the requester and Pixi or the lane name.
 
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed

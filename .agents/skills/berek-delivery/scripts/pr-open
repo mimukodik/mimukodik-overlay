@@ -51,10 +51,11 @@ CI_GATE_FILES: dict[str, tuple[str, ...]] = {
     "mimukodik/berek": CI_GATE_COMMON + (r"^scripts/onepassword-guard/",),
     "mimukodik/porta": CI_GATE_COMMON + (
         r"^\.github/scripts/", r"^\.github/actionlint\.yaml\Z", r"(^|/)ruff\.toml\Z",
-        r"(^|/)\.?(clippy|rustfmt)\.toml\Z", r"^scripts/(test_)?validate_[^/]*\.py\Z",
+        r"(^|/)\.?(clippy|rustfmt)\.toml\Z",
+        r"^scripts/(validate_cli_packaging|validate_agent_plugin|test_validate_agent_plugin)\.py\Z",
         r"^services/console/(.*/)?\.rubocop(_todo)?\.yml\Z",
         r"^services/console/bin/(rubocop|brakeman|bundler-audit|importmap)\Z",
-        r"^services/console/config/brakeman\.ignore\Z",
+        r"^services/console/config/(brakeman\.ignore|bundler-audit\.yml)\Z",
     ),
     "mimukodik/mimukodik-overlay": CI_GATE_COMMON + (
         r"^\.agents/skills/berek-delivery/scripts/(pr-open|ci-wait|run-guard)\Z",),
@@ -276,15 +277,28 @@ def is_ci_gate_file(repo: str, path: str) -> bool:
     return any(re.search(pattern, path) for pattern in CI_GATE_FILES.get(repo.lower(), CI_GATE_FILES["*"]))
 
 
-def changed_files(base: str | None, head: str) -> list[str] | None:
-    if base is None:
+def base_commit(repo: Repository, base: str) -> str | None:
+    data = read_target(repo, f"branches/{quote(base, safe='')}")
+    commit = data.get("commit") if isinstance(data, dict) else None
+    sha = commit.get("sha") if isinstance(commit, dict) else None
+    return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def has_commit(sha: str) -> bool:
+    return not subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True).returncode
+
+
+def changed_files(repo: Repository, base: str | None, head: str) -> list[str] | None:
+    sha = base_commit(repo, base) if base else None
+    if sha is None:
         return None
-    tracking = f"refs/remotes/origin/{base}"
-    fetched = subprocess.run(["git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{base}:{tracking}"],
-                             capture_output=True, text=True)
-    if fetched.returncode:
-        return None
-    result = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", f"{tracking}...{head}", "--"],
+    if not has_commit(sha):
+        subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-prune",
+                        "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", sha],
+                       capture_output=True, text=True)
+        if not has_commit(sha):
+            return None
+    result = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", f"{sha}...{head}", "--"],
                             capture_output=True, text=True)
     return None if result.returncode else [path for path in result.stdout.split("\0") if path]
 
@@ -416,7 +430,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
-    files = changed_files(args.diff_base, head)
+    files = changed_files(args.repository, args.diff_base, head)
     if files is None:
         gaps.append("changed_files")
     gate_files = [path for path in files or [] if is_ci_gate_file(args.repo_name, path)]
@@ -564,6 +578,7 @@ def main(argv: list[str]) -> int:
         return 2
     base = args.base or default_base(repo.full_name)
     args.diff_base = base
+    args.repository = repo
     if reviewed_repo and args.update:
         args.diff_base = pr_base(repo, args.update)
         base = args.diff_base or base
