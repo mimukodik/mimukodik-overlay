@@ -247,3 +247,47 @@ def test_only_documented_ssh_transport_maps_to_github(tmp_path, monkeypatch, ori
         assert publication[publication.index('--repo') + 1] == 'github.com/' + TARGET
     else:
         assert state.effects == []
+
+
+@pytest.mark.parametrize('states, pushed', [((True, False, False), False), ((True, True, False), True)])
+def test_pending_update_refuses_once_github_reports_the_pr_ready(tmp_path, monkeypatch, capsys, states, pushed):
+    args = delivery_args(tmp_path)
+    Path(args[args.index('--verdict-file') + 1]).unlink()
+    state = RemoteState(monkeypatch)
+    delegated = pr_open.subprocess.run
+    snapshots = iter(states)
+
+    def run(cmd, **kwargs):
+        result = delegated(cmd, **kwargs)
+        if cmd[:2] == ['gh', 'api'] and '/pulls/' in cmd[-1]:
+            data = json.loads(result.stdout)
+            data['draft'] = next(snapshots)
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
+        return result
+
+    monkeypatch.setattr(pr_open.subprocess, 'run', run)
+    assert pr_open.main(args + ['--update', '134']) == 2
+    assert not [c for c in state.effects if c[:3] == ['gh', 'pr', 'edit']]
+    assert (state.effects == [['git', 'push', '-u', 'origin', BRANCH]]) is pushed
+    err = capsys.readouterr().err
+    assert 'NoAcceptingVerdict: the PR is no longer a draft on GitHub' in err
+    assert ('the branch was pushed, but no body edited' if pushed else 'nothing published') in err
+
+
+def test_pending_update_of_a_draft_that_stays_a_draft_publishes(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    Path(args[args.index('--verdict-file') + 1]).unlink()
+    state = RemoteState(monkeypatch)
+    delegated = pr_open.subprocess.run
+
+    def run(cmd, **kwargs):
+        result = delegated(cmd, **kwargs)
+        if cmd[:2] == ['gh', 'api'] and '/pulls/' in cmd[-1]:
+            data = json.loads(result.stdout)
+            data['draft'] = True
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
+        return result
+
+    monkeypatch.setattr(pr_open.subprocess, 'run', run)
+    assert pr_open.main(args + ['--update', '134']) == 0
+    assert machine_block(state.bodies[0])['verdict'] == 'PENDING'

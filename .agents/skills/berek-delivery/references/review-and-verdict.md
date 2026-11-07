@@ -118,8 +118,8 @@ write that format. This example documents it:
 ```
 
 Use `REJECT` for changes requested and list findings as strings with
-principle id, file:line and evidence. Only exact `ACCEPT` authorizes this
-publication step. String accepted commits are trimmed and lowercased, then
+principle id, file:line and evidence. Only exact `ACCEPT` authorizes a ready
+publication; a draft without it publishes as Review: pending (section 6). String accepted commits are trimmed and lowercased, then
 checked as full 40-character hexadecimal commits and stored in that canonical
 form. Short ids, other commits and non-string values are refused.
 A verdict is a named review record, not an attestation
@@ -201,7 +201,10 @@ commit the fix on top, update the evidence and briefs, and get a new verdict
 on the new head. Then call `pr-open --update <PR>` with the same file inputs.
 It checks acceptance and target identity, pushes once, verifies the published
 branch and PR head, then edits the body. No refresh step or CI
-status line is added. There is no separate ready transition in this flow.
+status line is added. A ready PR has no separate ready transition. A draft
+opened before its review goes: open as pending, get an accepting verdict on
+the exact head, `pr-open --update <PR>` with it, then `gh pr ready <PR>`. A
+pending update refuses once GitHub reports the PR ready.
 Do not rerun a flaky check until green. Proven baseline failures keep both
 receipts and their limits. Respect the issue's fix-round budget.
 

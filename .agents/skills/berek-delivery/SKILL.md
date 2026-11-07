@@ -173,7 +173,9 @@ After reading the task and repository guide, before substantial edits:
 6. Commit intentional files using `git-commit` and the task's commit rules;
    never commit scratch briefs, evidence or verdicts. Fix rounds commit on top.
 7. Finish the evidence and both briefs, then get an accepting verdict on the
-   exact commit to publish, as the review reference below describes.
+   exact commit to publish, as the review reference below describes. A task
+   that opens a draft before its review publishes with `--draft` and gets
+   that verdict before the PR is marked ready.
 8. Open with `"$BD/pr-open"` (below), which pushes once. A
    `BLOCKED by the pre-push hook` refusal is final. Never `gh stack submit`:
    it writes a placeholder body and Linear keeps the body it saw at creation.
