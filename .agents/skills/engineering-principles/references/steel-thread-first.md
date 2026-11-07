@@ -17,3 +17,4 @@ Integration bugs surface at the start, in small pieces, not all at once at the e
 - A new service developed in isolation, with one big cutover
 - Leaving the integration of the parts until the end
 - Building further on a step whose check is red or never ran
+- A first slice that leaves out part of what the decider approved, without naming the left-out part to them in the same hand-off and without filing it as an issue with an owner
