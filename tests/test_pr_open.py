@@ -260,6 +260,14 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None):
             return subprocess.CompletedProcess(cmd, 0, stdout=next(revisions))
         if cmd[:3] == ['gh', 'api', 'user']:
             return subprocess.CompletedProcess(cmd, 0, stdout=actor + '\n')
+        if cmd[:3] == ['git', 'remote', 'get-url']:
+            return subprocess.CompletedProcess(cmd, 0, stdout='git@github.com:mimukodik/mimukodik-overlay.git\n')
+        if cmd[:2] == ['gh', 'api']:
+            import json
+            data = ({'head': {'repo': {'full_name': 'mimukodik/mimukodik-overlay'},
+                              'ref': BRANCH, 'sha': HEAD}}
+                    if '/pulls/' in cmd[-1] else {'commit': {'sha': HEAD}})
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
             return subprocess.CompletedProcess(cmd, push_code)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
@@ -467,6 +475,7 @@ def test_real_local_head_with_publication_shims(tmp_path, case):
     git('commit', '--allow-empty', '-m', 'base fixture')
     previous = git('rev-parse', 'HEAD')
     git('commit', '--allow-empty', '-m', 'candidate fixture')
+    git('remote', 'add', 'origin', 'git@github.com:mimukodik/mimukodik-overlay.git')
     candidate = git('rev-parse', 'HEAD')
     args = delivery_args(tmp_path)
     change_verdict(args, accepted_commit=previous if case == 'stale' else candidate,
@@ -488,6 +497,8 @@ with open({str(log)!r}, 'a') as out:
     out.write(json.dumps([{command!r}, *args]) + '\\n')
 if args[:2] == ['api', 'user']:
     print('greg0x')
+elif args[0] == 'api':
+    print(json.dumps({{'commit': {{'sha': {candidate!r}}}}}))
 if args[:2] == ['pr', 'create']:
     Path({str(tmp_path / 'opened-body')!r}).write_text(Path(args[args.index('--body-file') + 1]).read_text())
 ''')

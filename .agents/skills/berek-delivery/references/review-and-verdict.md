@@ -115,7 +115,10 @@ write that format. This example documents it:
 
 Use `REJECT` for changes requested and list findings as strings with
 principle id, file:line and evidence. Only exact `ACCEPT` authorizes this
-publication step. A verdict is a named review record, not an attestation
+publication step. String accepted commits are trimmed and lowercased, then
+checked as full 40-character hexadecimal commits and stored in that canonical
+form. Short ids, other commits and non-string values are refused.
+A verdict is a named review record, not an attestation
 that a model ran or proof that a receipt is true. A reviewer may accept a
 formal gap proportional to risk and must state its limits.
 
@@ -131,9 +134,20 @@ fix-round limit; a limit calls in a person and never approves the change.
 Call `pr-open` with the files from steps 2–4. First inspect `--dry-run`;
 it performs the same verdict check and prints the push, command and complete
 body without a push, API lookup or PR write. With no dry-run flag, the
-helper checks the expected actor, rechecks the selected local branch head,
-runs a plain `git push -u origin <head>` once, and opens the PR. A refused
-push stops publication. The open step takes `--draft` as its single readiness
+helper uses one canonical repository identity for `[HOST/]OWNER/NAME`,
+including case variants. It checks the expected actor for that host and the
+effective origin push URL (https, ssh or scp form). The push destination must
+be that same repository; forks and multiple push URLs are not supported.
+For an update it also reads the named PR and requires that head repository
+and ref before pushing. It rechecks the selected local branch head and runs
+a plain `git push -u origin <head>` once. A refused push stops publication.
+After the push it reads the branch in the named repository through `gh api`
+and requires the accepted full commit before create/edit. An update also
+rechecks the PR's repository, ref and head SHA before editing. Failed or
+unreadable target checks refuse the next publication step as
+`AcceptedCommitNotHead`, never as a Missing gap. A post-push refusal means
+the branch was pushed but no PR was created or body edited. Dry-run does
+not perform these remote publication checks. The open step takes `--draft` as its single readiness
 choice; the current mimukodik flow omits it. BER-1778 can change that one
 choice later; do not add a dependency on `hold`.
 
@@ -147,8 +161,8 @@ context. The last line credits the requester and Pixi or the lane name.
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed
 or non-accepting JSON) and `AcceptedCommitNotHead` (the full accepted commit
 is not the selected local head). Nothing is pushed or created in either
-case. Identity checks, Portal stage rules and partial-outcome closure safety
-still apply. A missing body part warns, appears in **Missing** and
+case. Repository/PR target identity checks, Portal stage rules and partial-outcome
+closure safety still apply. A missing body part warns, appears in **Missing** and
 **Hiányzik** and in the JSON, and allows publication
 (`rigor-scales-with-reversibility`). This includes the Hungarian mirror,
 Proof line, empty/thin evidence and a branch without the identifier. The
@@ -162,7 +176,8 @@ Run `ci-wait` on the PR's head. Preserve the result, including unread or
 unfinished CI; never claim it passed. On red, read its printed job logs,
 commit the fix on top, update the evidence and briefs, and get a new verdict
 on the new head. Then call `pr-open --update <PR>` with the same file inputs.
-It checks acceptance, pushes once and edits the body. No refresh step or CI
+It checks acceptance and target identity, pushes once, verifies the published
+branch and PR head, then edits the body. No refresh step or CI
 status line is added. There is no separate ready transition in this flow.
 Do not rerun a flaky check until green. Proven baseline failures keep both
 receipts and their limits. Respect the issue's fix-round budget.

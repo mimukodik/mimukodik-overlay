@@ -218,9 +218,15 @@ with `--dry-run` before publishing. Use the open step's `--draft` argument
 only when a task calls for a draft; this flow currently omits it. Keep that
 one readiness choice for BER-1778; no `hold` label is required.
 
-The helper checks the verdict and actor, pushes the head once with plain
-`git push -u origin <head>`, then opens the composed PR. Do not push in a
-separate step. `--base` overrides the default (`deploy` for porta, `main`
+The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
+verdict and actor, and binds origin's effective push URL to that repository.
+Forks are not supported. It pushes once with plain
+`git push -u origin <head>`, then verifies the named repository's published
+branch head before opening the PR. Updates also check the named PR's head
+repository/ref before push and its SHA afterwards, before editing the body.
+These target checks are exact-head safety checks, not Missing gaps. A
+post-push failure leaves the push recorded but creates/edits no PR.
+Do not push in a separate step. `--base` overrides the default (`deploy` for porta, `main`
 otherwise); `--head` selects a local branch. `--fixes` means merge is the
 proof. `--partial` marks remaining acceptance in both briefs and keeps the
 Linear link; it cannot combine with `--fixes`. After merge, verify the actual
@@ -274,7 +280,8 @@ briefs, get a new accepting verdict on the new head, then:
   --requester "<actual delegator>" --expected-actor "<verified GitHub login>"
 ```
 
-The update checks the verdict, pushes and updates the body. There is no
+The update checks the verdict and target identity, pushes, verifies the
+published branch and PR head, then updates the body. There is no
 refresh step, CI line or separate `gh pr ready` step in this flow. Move the
 issue to In Review after publication, or when a no-PR result is posted;
 never set Done without human acceptance. These instructions do not grant

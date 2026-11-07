@@ -1,0 +1,206 @@
+"""Publication-target identity with independent local, remote and PR state."""
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from test_pr_open import BASE, BRANCH, HEAD, delivery_args, machine_block, portal_args, pr_open, change_verdict
+
+TARGET = 'mimukodik/mimukodik-overlay'
+
+
+class RemoteState:
+    def __init__(self, monkeypatch, *, origin='git@github.com:mimukodik/mimukodik-overlay.git',
+                 pr_repo=TARGET, pr_branch=BRANCH, branch_after=None, pr_after=None,
+                 push_code=0, actor='greg0x', unreadable=None):
+        self.origin = origin
+        self.pr_repo, self.pr_branch = pr_repo, pr_branch
+        self.branch_after, self.pr_after = branch_after, pr_after
+        self.push_code, self.actor, self.unreadable = push_code, actor, unreadable
+        self.remote = {(TARGET, BRANCH): BASE, ('mimukodik/porta', BRANCH): BASE}
+        self.pushed = False
+        self.calls, self.effects, self.bodies = [], [], []
+        monkeypatch.setattr(pr_open.subprocess, 'run', self.run)
+
+    def run(self, cmd, **kwargs):
+        self.calls.append(cmd)
+        if cmd[:2] == ['git', 'rev-parse']:
+            value = HEAD
+        elif cmd[:3] == ['git', 'remote', 'get-url']:
+            assert cmd == ['git', 'remote', 'get-url', '--push', '--all', 'origin']
+            value = self.origin
+        elif cmd[:3] == ['gh', 'api', 'user']:
+            value = self.actor
+        elif cmd[:2] == ['git', 'push']:
+            assert cmd == ['git', 'push', '-u', 'origin', BRANCH]
+            self.effects.append(cmd)
+            if not self.push_code:
+                self.pushed = True
+                origin_repo = 'mimukodik/porta' if '/porta' in self.origin or ':mimukodik/porta' in self.origin else TARGET
+                self.remote[origin_repo, BRANCH] = self.branch_after or HEAD
+            return subprocess.CompletedProcess(cmd, self.push_code)
+        elif cmd[:2] == ['gh', 'api']:
+            assert cmd[2:4] == ['--hostname', 'github.com']
+            path = cmd[4]
+            if self.unreadable and self.unreadable in path:
+                return subprocess.CompletedProcess(cmd, 1, stdout='')
+            if '/pulls/' in path:
+                value = json.dumps({'head': {'repo': {'full_name': self.pr_repo},
+                    'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed else BASE}})
+            else:
+                assert path == 'repos/' + TARGET + '/branches/greg%2Fber-1772-human-attention'
+                value = json.dumps({'commit': {'sha': self.remote[TARGET, BRANCH]}})
+        elif cmd[:2] == ['gh', 'pr']:
+            self.effects.append(cmd)
+            self.bodies.append(Path(cmd[cmd.index('--body-file') + 1]).read_text())
+            return subprocess.CompletedProcess(cmd, 0)
+        else:
+            raise AssertionError(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=value + '\n')
+
+
+def alias_args(tmp_path, repo):
+    args = delivery_args(tmp_path)
+    args[args.index('--repo') + 1] = repo
+    return args + ['--why-file', args[args.index('--brief-file') + 1]]
+
+
+@pytest.mark.parametrize('repo', ['github.com/mimukodik/mimukodik-overlay', 'Mimukodik/MIMUKODIK-OVERLAY'])
+@pytest.mark.parametrize('verdict', ['missing', 'REJECT'])
+def test_repo_alias_cannot_bypass_verdict(tmp_path, monkeypatch, capsys, repo, verdict):
+    args = alias_args(tmp_path, repo)
+    if verdict == 'missing':
+        Path(args[args.index('--verdict-file') + 1]).unlink()
+    else:
+        change_verdict(args, verdict=verdict)
+    state = RemoteState(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert state.effects == []
+    assert 'NoAcceptingVerdict' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('repo', ['github.com/mimukodik/mimukodik-overlay', 'Mimukodik/MIMUKODIK-OVERLAY'])
+def test_repo_alias_accepting_control_uses_canonical_target(tmp_path, monkeypatch, repo):
+    state = RemoteState(monkeypatch)
+    assert pr_open.main(alias_args(tmp_path, repo)) == 0
+    assert state.effects[0] == ['git', 'push', '-u', 'origin', BRANCH]
+    create = state.effects[1]
+    assert create[create.index('--repo') + 1] == TARGET
+    assert machine_block(state.bodies[0])['accepted_commit'] == state.remote[TARGET, BRANCH] == HEAD
+
+
+@pytest.mark.parametrize('repo', ['github.com/mimukodik/mimukodik-overlay', 'Mimukodik/MIMUKODIK-OVERLAY'])
+def test_repo_alias_requires_actor(tmp_path, monkeypatch, repo):
+    args = alias_args(tmp_path, repo)
+    index = args.index('--expected-actor')
+    del args[index:index + 2]
+    state = RemoteState(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert state.effects == []
+
+
+@pytest.mark.parametrize('repo', ['github.com/Dhammaorg/Portal-V2', 'Dhammaorg/portal-v2'])
+def test_portal_alias_keeps_stage_target_guard(tmp_path, monkeypatch, repo):
+    args = portal_args(tmp_path)
+    args[args.index('--repo') + 1] = repo
+    args[args.index('--base') + 1] = 'main'
+    state = RemoteState(monkeypatch, actor='briantreat')
+    assert pr_open.main(args) == 2
+    assert state.effects == []
+
+
+@pytest.mark.parametrize('origin', ['https://github.com/mimukodik/porta.git',
+                                    'git@github.com:mimukodik/porta.git',
+                                    'ssh://git@github.com/mimukodik/porta.git'])
+def test_origin_mismatch_refuses_before_push(tmp_path, monkeypatch, capsys, origin):
+    state = RemoteState(monkeypatch, origin=origin)
+    assert pr_open.main(delivery_args(tmp_path)) == 2
+    assert state.effects == []
+    assert state.remote[TARGET, BRANCH] == BASE
+    assert 'forks are not supported' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('origin', ['https://github.com/Mimukodik/Mimukodik-Overlay.git',
+                                    'git@github.com:mimukodik/mimukodik-overlay.git',
+                                    'ssh://git@github.com:22/mimukodik/mimukodik-overlay.git'])
+def test_matching_push_destination_control(tmp_path, monkeypatch, origin):
+    state = RemoteState(monkeypatch, origin=origin)
+    assert pr_open.main(delivery_args(tmp_path)) == 0
+    assert state.remote[TARGET, BRANCH] == machine_block(state.bodies[0])['accepted_commit'] == HEAD
+    assert len(state.effects) == 2
+    actor = next(i for i, c in enumerate(state.calls) if c[:3] == ['gh', 'api', 'user'])
+    assert actor < state.calls.index(state.effects[0])
+
+
+@pytest.mark.parametrize('update', [False, True])
+def test_successful_push_with_different_published_branch_refuses(tmp_path, monkeypatch, capsys, update):
+    state = RemoteState(monkeypatch, branch_after=BASE)
+    args = delivery_args(tmp_path) + (['--update', '134'] if update else [])
+    assert pr_open.main(args) == 2
+    assert state.effects == [['git', 'push', '-u', 'origin', BRANCH]]
+    assert state.remote[TARGET, BRANCH] == BASE
+    assert state.bodies == []
+    assert 'AcceptedCommitNotHead' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('case', ['branch', 'fork'])
+def test_update_target_mismatch_refuses_before_push(tmp_path, monkeypatch, capsys, case):
+    state = RemoteState(monkeypatch, pr_branch='greg/other-branch' if case == 'branch' else BRANCH,
+                        pr_repo='someone/mimukodik-overlay' if case == 'fork' else TARGET)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    assert state.effects == []
+    assert 'forks are not supported' in capsys.readouterr().err
+
+
+def test_update_checks_pr_sha_after_push(tmp_path, monkeypatch, capsys):
+    state = RemoteState(monkeypatch, pr_after=BASE)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    assert state.remote[TARGET, BRANCH] == HEAD
+    assert state.effects == [['git', 'push', '-u', 'origin', BRANCH]]
+    assert 'PR head is not the accepted full commit' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('push_code', [0, 1])
+def test_matching_update_and_failed_push_control(tmp_path, monkeypatch, push_code):
+    state = RemoteState(monkeypatch, push_code=push_code)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == push_code
+    assert len(state.effects) == (1 if push_code else 2)
+    reads = [c for c in state.calls if c[:2] == ['gh', 'api'] and '/pulls/' in c[-1]]
+    assert len(reads) == (1 if push_code else 2)
+    if not push_code:
+        assert state.effects[1][:4] == ['gh', 'pr', 'edit', '134']
+        assert machine_block(state.bodies[0])['head'] == state.remote[TARGET, BRANCH] == HEAD
+
+
+@pytest.mark.parametrize('path,update', [('pulls/', True), ('branches/', False)])
+def test_unverifiable_remote_target_refuses(tmp_path, monkeypatch, path, update):
+    state = RemoteState(monkeypatch, unreadable=path)
+    args = delivery_args(tmp_path) + (['--update', '134'] if update else [])
+    assert pr_open.main(args) == 2
+    assert len(state.effects) == (0 if update else 1)
+    assert state.bodies == []
+
+
+@pytest.mark.parametrize('accepted', [HEAD.upper(), ' \n' + HEAD + '\t'])
+def test_equivalent_full_sha_spelling_is_accepted_and_stored_canonically(tmp_path, monkeypatch, accepted):
+    args = delivery_args(tmp_path)
+    change_verdict(args, accepted_commit=accepted)
+    state = RemoteState(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(state.bodies[0])['accepted_commit'] == HEAD
+
+
+@pytest.mark.parametrize('accepted', [HEAD[:12], BASE, 123, None])
+def test_non_equivalent_sha_stays_refused(tmp_path, monkeypatch, accepted):
+    args = delivery_args(tmp_path)
+    change_verdict(args, accepted_commit=accepted)
+    state = RemoteState(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert state.effects == []
+
+
+def test_multiple_push_destinations_refuse_before_push(tmp_path, monkeypatch):
+    state = RemoteState(monkeypatch, origin='git@github.com:mimukodik/mimukodik-overlay.git\nhttps://github.com/mimukodik/porta.git')
+    assert pr_open.main(delivery_args(tmp_path)) == 2
+    assert state.effects == []
