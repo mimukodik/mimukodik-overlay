@@ -1,7 +1,7 @@
 {
   "source": {
     "plan": "plan-c2ebc7584e2e4a8e",
-    "updated_at": "2026-11-02T10:55:39.929Z"
+    "updated_at": "2026-11-07T05:55:45.033Z"
   },
   "groups": [
     {
@@ -142,17 +142,17 @@
       "id": "rigor-scales-with-reversibility",
       "group": "elvek-bizonyitek",
       "name": "A szigort a hatás és a visszafordíthatóság szabja",
-      "statement": "A bizonyíték mértékét a változás teljes érintett köre és visszafordíthatósága szabja: egyirányú ajtó előtt a teljes bizonyíték előre jár, visszafordítható lépés kis kockázatnál élesben is bizonyíthat, ha a visszaút kész.",
-      "why": "Kis kockázatnál vagy indokolt érintett körnél, amíg nincs valódi használat, az éles bizonyíték is elfogadott; a beállítás reverttel visszaáll, a jogosultság egyirányú, felhatalmazási változás, az elküldött üzenetet pedig revert sem hozza vissza.",
-      "violated_when": "Jogosultság, titok, pénz, migráció vagy kiadás „majd élesben kiderül” alapon; változás megnevezett visszaállítás nélkül; a könyvtárnév alapján enyhébb bizonyíték, mint amit a diff teljes hatása kíván."
+      "statement": "A bizonyíték mértékét a változás teljes érintett köre és visszafordíthatósága szabja: egyirányú ajtó előtt a teljes bizonyíték előre jár, visszafordítható lépés kis kockázatnál élesben is bizonyíthat, ha a visszaút kész; minden lépést az érintett körét mérlegelve tervezünk, nem félelemből, hanem tudatosan: ha a kis érintett körű lépések nem jelentenek lényegesen több munkát egyetlen nagy, kockázatos változásnál, a kis lépéseket választjuk.",
+      "why": "Kis kockázatnál vagy indokolt érintett körnél, amíg nincs valódi használat, az éles bizonyíték is elfogadott; a beállítás reverttel visszaáll, a jogosultság egyirányú, felhatalmazási változás, az elküldött üzenetet pedig revert sem hozza vissza; a kis érintett kör kicsiben tartja a hibát, és olcsón visszacsinálható, a kis kockázat mellett a munkát megsokszorozó óvatosság viszont szintén pazarlás.",
+      "violated_when": "Jogosultság, titok, pénz, migráció vagy vissza nem kapcsolható kiadás „majd élesben kiderül” alapon; változás megnevezett visszaállítás nélkül; a könyvtárnév alapján enyhébb bizonyíték, mint amit a diff teljes hatása kíván; egyetlen nagy, kockázatos változás ott, ahol a kis érintett körű lépések alig kerültek volna többe; a munkát megsokszorozó biztonsági lépések, pedig a kockázat kicsi volt."
     },
     {
       "id": "evidence-bound-to-the-exact-version",
       "group": "elvek-bizonyitek",
       "name": "A bizonyíték a bekerülő változatra szól",
-      "statement": "A bizonyíték pontosan arra a változatra szól, amely bekerül, a valódi útvonalon készült, és megmondja, hol; elkíséri a változást odáig, ahol az fut; más változat ítélete nem számít, a kihagyott próba nem siker.",
-      "why": "A helyi bizonyíték elég, ha a merge-elt commithoz kötött, és a jelentés jelzi a futás helyét; utána a mainen fut a CI, pirosnál automatikus revert; a merge nem a vég, mert zöld ellenőrzés után is élesben derült ki hiba.",
-      "violated_when": "Merge régi check-futásra egy új push után; kihagyott kötelező ellenőrzés zöldnek számolva; feladat készre állítva a merge pillanatában, a main futása és az éles jel előtt; image nem a mainen ellenőrzött commitból."
+      "statement": "A bizonyíték pontosan arra a változatra szól, amely bekerül, a valódi útvonalon készült, és megmondja, hol; elkíséri a változást odáig, ahol az fut; más változat ítélete nem számít, a kihagyott próba nem siker, és az újrafuttatásra zöldülő ellenőrzés sem bizonyíték: az ingadozó ellenőrzést kijavítjuk, vagy a kijavításáig megnevezett gazdával kivesszük a beolvasztás előtti ellenőrzések közül, és sosem futtatjuk újra, amíg zöld nem lesz.",
+      "why": "A helyi bizonyíték elég, ha a merge-elt commithoz kötött, és a jelentés jelzi a futás helyét; utána a mainen fut a CI, pirosnál automatikus revert; a merge nem a vég, mert zöld ellenőrzés után is élesben derült ki hiba; az ingadozó ellenőrzés megtanít mindenkit figyelmen kívül hagyni a pirosat, így a piros main automatikus visszavonása is zajjá válik, és mivel az ellenőrzéseket gépek futtatják, minden újrafuttatás a flotta idejét és gépét viszi.",
+      "violated_when": "Merge régi check-futásra egy új push után; kihagyott kötelező ellenőrzés zöldnek számolva; feladat készre állítva a merge pillanatában, a main futása és az éles jel előtt; image nem a mainen ellenőrzött commitból; ingadozó ellenőrzés addig újrafuttatva, amíg zöld nem lesz, vagy gazda nélkül kikapcsolva."
     },
     {
       "id": "every-claim-names-its-source",
@@ -225,6 +225,30 @@
       "statement": "Ha kétséges, melyik út működik, egy gyors, előre jól körülírt kísérlet dönt kimondott kérdéssel, nem a további kutatás; a kutatás csak annyi, amennyi a kísérlet megtervezéséhez kell.",
       "why": "A saját környezetünkben futó próba eredményt ad, nem véleményt, és gyorsan lezárja a kétséget; a hosszú kutatás drága, és ritkán dönt.",
       "violated_when": "Hosszas forrásgyűjtés ott, ahol egy rövid próba eldöntené a kérdést; kísérlet kimondott kérdés nélkül, amely semmit nem zár ki; kutatás, amely a kísérlet megtervezése után is folytatódik."
+    },
+    {
+      "id": "small-steps-reach-users-fast",
+      "group": "elvek-lepes",
+      "name": "A kis lépés gyorsan eljut a felhasználóhoz, és a main mindig szállítható",
+      "statement": "Az ötlettől a felhasználói használatig eltelt időre optimalizálunk: a munka kis lépésekben jut a mainre, egyiket sem tartja a szerzője napokig a maintől külön, és a main bármikor élesbe mehet; a beolvasztás előtt megvárt ellenőrzések néhány percig tartanak, a mainen zöld változás pedig magától, szintén perceken belül élesbe megy; minden alkalmazás a saját telepítési folyamatán megy élesbe, amint a mainen az őt érintő változás zöld: egyik sem vár egy másik alkalmazás kiadására, közös kiadási rend nincs, a közös alap változása pedig minden érintett alkalmazás folyamatán kijut, így mindegyik a közös alap aktuális változatán fut; egy alkalmazás más alkalmazás adataihoz csak annak API-ján át fér hozzá, sosem közvetlenül az adatbázisából; a mainre vezető útra túl lassú ellenőrzés a beolvasztás után fut, és piros eredménye visszavonja a változást; a befejezetlen munka is bekerül, kikapcsolva vagy a régi út mellett építve, így a kód élesítése elválik a funkció bekapcsolásától; élesben csak a telepítési folyamat változtat: kód, beállítás, infrastruktúra és adatjavítás is a mainről, a folyamaton át jut ki, kézi telepítési lépés és kézi éles módosítás nélkül, vészhelyzetben is, az éles rendszer olvasása viszont megengedett.",
+      "why": "Amíg a változás a maintől külön él, a main továbblép: a kettő eltávolodik, a változás bizonyítéka elavul, és a beolvasztás minél tovább vár, annál nagyobb és kockázatosabb; a kis lépést olcsó átnézni, ellenőrizni és visszavonni, a hiba pedig arra az egy lépésre mutat, amely okozta; hogy egy ötlet jó volt-e, csak a használat mutatja meg, ezért a felhasználókig vezető idő szabja meg, milyen gyorsan tanulunk; a mainre vezető ellenőrzéseket minden változás kivárja, ezért a lassú ellenőrzés minden munkát lassít, nem csak egy futást; a kapcsoló a befejezetlen munkát a felhasználók elől rejtve engedi be, és a visszafordítható funkciót élesben is bizonyítani hagyja, a bent felejtett kapcsoló viszont végleg megmaradó második út a kódban; a kézzel módosított éles rendszer eltér a maintől, a következő telepítés csendben felülírja vagy újra elrontja, és a változásnak nincs se bizonyítéka, se nyoma, perceken belüli folyamat, kikapcsolható funkció és előre javítás mellett pedig a kézi út ritkán gyorsabb; az alkalmazás külön szolgáltatás saját háttérrendszerrel, kezelőfelülettel és adatbázissal, ezért külön is mehet élesbe, a közös kiadási rend pedig a leglassabb alkalmazás üteméhez köti a többit, és egy alkalmazás hibája a többi kiadását is visszatartja; a régi alapon maradt alkalmazás ugyanaz a vegyes állapot, amelyből előre lépünk; a más alkalmazás adatbázisából közvetlenül olvasott adat rejtett szerződés: a tulajdonos sémaváltása szó nélkül eltöri az olvasót, így a kettő csak együtt mehetne élesbe, és a külön telepítés megszűnik, az API viszont az a szerződés, amelyet a tulajdonos a régi és az új hívóval is működőn tart.",
+      "violated_when": "Ág vagy munka, amelyet a szerzője napokig a maintől külön tart, ahelyett hogy kis, kikapcsolt lépésekben bekerülne; kész, ellenőrzött változás, amely kiadási napra, más változásokkal közös csomagra vagy kézi telepítési lépésre vár; main, amely most nem mehetne élesbe, vagy új munka beolvasztása piros mainre; befejezetlen munka ágon tartva ott, ahol a kikapcsolt beolvasztás is megtenné; funkciókapcsoló, amelyről több helyen döntünk, vagy amelynek nincs eltávolítási lépése, és még a kódban van, miután mindenkinek bekapcsolt; lassú ellenőrzés a main felé vezető úton, pedig futhatna a beolvasztás után, vagy kimaradhatna, amikor a bemenetei nem változtak; új kötelező ellenőrzés anélkül, hogy számba vennénk, mennyi időt ad minden változáshoz; kézi módosítás élesben, akár kód, beállítás, infrastruktúra vagy adat, amely nem a mainről, a telepítési folyamaton át került ki, vészhelyzetben is; alkalmazás, amely egy másik alkalmazás kiadására vagy közös kiadási napra vár; a közös alap változása, amely nem jut ki minden érintett alkalmazás folyamatán, így egy alkalmazás a régi alapon marad; alkalmazás vagy a közös alap kódja, amely egy másik alkalmazás adatbázisát közvetlenül olvassa vagy írja az API-ja helyett."
+    },
+    {
+      "id": "fall-forward-not-back",
+      "group": "elvek-lepes",
+      "name": "Előre lépünk, nem vissza",
+      "statement": "Ha vegyes vagy hibás állapotot találunk, előre lépve oldjuk fel, nem visszafelé: a vegyes állapot a legújabbra áll össze, minden projekt a futtatókörnyezet vagy az eszköz legújabb változatára lép, és minden hívó az új felületre áll át, a keveréket nem tartjuk meg, és a régebbi változatra sem lépünk vissza; az élesben talált hibát a következő kis lépés javítja, a kapcsolóval kikapcsolható funkciót pedig előbb kikapcsoljuk, és visszaállításhoz csak akkor nyúlunk, ha az előre javítás nem gyors; a mainen piros futás továbbra is magától visszavonja a változást, mielőtt élesbe érne.",
+      "why": "Minden keverék megkettőzi, amit érteni, tesztelni és működésben tartani kell, és addig nő, amíg valaki meg nem fizeti a feloldását; a visszalépés csak elhalasztja és megnöveli a frissítést, holott a javítások az újabb változatban vannak; a visszaállításnak is van érintett köre, a kis lépés javítása viszont szintén kicsi; ahol két változat valóban egymás mellett fut, ott az előrelépés a régi és az új kóddal is működő lépésen át vezet, és ez nem a keverék megtartása.",
+      "violated_when": "Ugyanannak a futtatókörnyezetnek, eszköznek vagy mintának két változata egymás mellett megtartva egy eltérés feloldásaként; eltérés feloldása úgy, hogy mindent a régebbi változatra rögzítünk vissza; telepítés visszaállítva ott, ahol egy gyors előre javítás vagy a funkció kikapcsolása is megtette volna."
+    },
+    {
+      "id": "structure-and-behavior-change-apart",
+      "group": "elvek-lepes",
+      "name": "A szerkezet és a viselkedés külön lépésben változik",
+      "statement": "Egy lépés vagy a kód szerkezetét változtatja, áthelyezi, átnevezi vagy átrendezi úgy, hogy a viselkedése ugyanaz marad, vagy a viselkedését változtatja, a kettőt sosem egyszerre; ha egy új igény átszervezést kíván, előbb az átszervezés kerül be saját lépésként, változatlan viselkedéssel, és csak utána a viselkedés változása; egy nagy átszervezésben minden rész, például egy-egy csomag áthelyezése, külön lépés, és az áthelyezett részt érintő viselkedésváltozás csak az áthelyezése után következik.",
+      "why": "A tiszta áthelyezést a referenciája bizonyítja: a diff „ugyanaz a kód, új helyen”, és a változatlan tesztek és füstpróbák zöldek maradnak; ha mellé viselkedésváltozás kerül, a referencia elvész, és sem az átnézés, sem az ellenőrzés nem tudja elválasztani a szándékolt változást az áthelyezés hibájától; az előre javítás sem tiszta, mert a két változás együtt utazik, és a hiba nem egyetlen okozóra mutat; a külön lépés kicsi, gyorsan átnézhető, és a mintát másoló ügynök is tisztán látja, mi változott.",
+      "violated_when": "Áthelyező vagy átnevező lépés, amely közben viselkedést is változtat, például sorszintű jogosultságot, típusos hibát vagy új műveletnevet hoz; „ha már úgyis mozgatom” javítás az áthelyezés közben; viselkedésváltozás, amely mellé nem szükséges átformázás, átnevezés vagy áthelyezés kerül; átszervezés, amelyben a viselkedést ellenőrző tesztek elvárásai is megváltoznak; viselkedésváltozás egy olyan részen, amelynek áthelyezése még nem zárult le."
     }
   ]
 }

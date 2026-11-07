@@ -221,27 +221,30 @@
     {
       "id": "rigor-scales-with-reversibility",
       "name": "Impact and reversibility set the rigor",
-      "statement": "How much evidence a change needs is set by its full blast radius and its reversibility. Before a one-way door, the full evidence comes first. When the risk is small, a reversible step may also prove itself in production, if the way back is ready.",
-      "why": "When the risk is small or the blast radius is justified, and while there is no real usage, evidence from production is accepted too. A setting is restored by a revert. A permission is a one-way change of authority, and not even a revert brings back a message that has been sent.",
+      "statement": "How much evidence a change needs is set by its full blast radius and its reversibility. Before a one-way door, the full evidence comes first. When the risk is small, a reversible step may also prove itself in production, if the way back is ready. Every step is planned by weighing its blast radius, consciously rather than out of fear: if steps with a small blast radius are not significantly more work than one big, risky change, we choose the small steps.",
+      "why": "When the risk is small or the blast radius is justified, and while there is no real usage, evidence from production is accepted too. A setting is restored by a revert. A permission is a one-way change of authority, and not even a revert brings back a message that has been sent. A small blast radius keeps a bug small and cheap to undo, while caution that multiplies the work when the risk is small is waste too.",
       "violated_when": [
-        "Permissions, secrets, money, migrations or releases on a \"we'll find out in production\" basis",
+        "Permissions, secrets, money, migrations or a release that cannot be switched off, on a \"we'll find out in production\" basis",
         "A change without a named rollback",
-        "Based on the directory name, lighter evidence than the full impact of the diff calls for"
+        "Based on the directory name, lighter evidence than the full impact of the diff calls for",
+        "One big, risky change where steps with a small blast radius would have cost little more",
+        "Safety steps that multiply the work although the risk was small"
       ],
-      "source_hash": "8bb6f1a385db4109f4d8b6b3244a9eea7b5ff4b0d7c242b19ccf63b64ceb731a"
+      "source_hash": "03e755277349801d200c59acc158a2d17a151b697cec5a48d134f453b8cecbc6"
     },
     {
       "id": "evidence-bound-to-the-exact-version",
       "name": "Evidence covers the version that lands",
-      "statement": "Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A verdict on another version does not count, and a skipped test is not a success.",
-      "why": "Local evidence is enough if it is bound to the merged commit and the report shows where it ran. After that, CI runs on main, and a red result means an automatic revert. The merge is not the end, because a bug has turned up in production even after a green check.",
+      "statement": "Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A verdict on another version does not count, and a skipped test is not a success. A check that turns green on a rerun is not evidence either: a flaky check is fixed, or taken out of the pre-merge checks with a named owner until it is fixed, and it is never rerun until it turns green.",
+      "why": "Local evidence is enough if it is bound to the merged commit and the report shows where it ran. After that, CI runs on main, and a red result means an automatic revert. The merge is not the end, because a bug has turned up in production even after a green check. A flaky check teaches everyone to ignore red, so even the automatic revert of a red main turns into noise, and since machines run the checks, every rerun costs the fleet time and machines.",
       "violated_when": [
         "A merge on an old check run after a new push",
         "A skipped required check counted as green",
         "A task marked done at the moment of merge, before the run on main and the production signal",
-        "An image not built from a commit verified on main"
+        "An image not built from a commit verified on main",
+        "A flaky check rerun until it turns green, or switched off without an owner"
       ],
-      "source_hash": "82b5a3482cb655a1ca4d8de68382415339683869cbfafddd8877c9c4578e3021"
+      "source_hash": "4e29dd4adbce21e5a45619f45400f01be6c41f423ef965733261b21c067e6328"
     },
     {
       "id": "every-claim-names-its-source",
@@ -367,6 +370,52 @@
         "Research that continues even after the experiment has been designed"
       ],
       "source_hash": "fa536b84b640aaa96ef836875d1c3ec6ece0225eb519b8b752f1d61632db6006"
+    },
+    {
+      "id": "small-steps-reach-users-fast",
+      "name": "A small step reaches users fast, and main is always shippable",
+      "statement": "We optimize for the time from an idea to its use by users. Work reaches main in small steps, no author keeps any of it apart from main for days, and main can go to production at any time. The checks a merge waits for take a few minutes, and a change that is green on main goes to production on its own, also within minutes. Each app goes to production through its own deploy pipeline as soon as the change that affects it is green on main: none waits for another app's release, there is no shared release schedule, and a change to the shared foundation ships through the pipeline of every app it affects, so each runs on the foundation's current version. An app reaches another app's data only through that app's API, never straight from its database. A check too slow for the path to main runs after the merge, and a red result reverts the change. Unfinished work lands too, switched off or built beside the old path, so deploying the code is separate from switching the feature on. Only the deploy pipeline changes production: code, configuration, infrastructure and fixes to data all go out from main through the pipeline, with no manual deploy step and no manual change in production, even in an emergency. Reading the production system, however, is allowed.",
+      "why": "While a change lives apart from main, main moves on: the two drift apart, the change's evidence goes stale, and the longer the merge waits, the bigger and riskier it gets. A small step is cheap to review, check and revert, and a bug points to the one step that caused it. Only use shows whether an idea was good, so the time it takes to reach users sets how fast we learn. Every change waits for the checks on the path to main, so a slow check slows all work, not just one run. A flag lets unfinished work in, hidden from users, and lets a reversible feature prove itself in production too, but a flag left in is a permanent second path in the code. A production system changed by hand diverges from main, the next deploy silently overwrites it or breaks it again, and the change has neither evidence nor a trace. With a pipeline that takes minutes, features that can be switched off and fixing forward, the manual path is rarely faster. An app is a separate service with its own backend, interface and database, so it can go to production on its own, while a shared release schedule ties the others to the slowest app's pace, and one app's bug holds back the others' releases. An app left on the old foundation is the same mixed state we step forward from. Data read straight from another app's database is a hidden contract: the owner's schema change silently breaks the reader, so the two could only go to production together and separate deploys end, while the API is the contract its owner keeps working for both old and new callers.",
+      "violated_when": [
+        "A branch or piece of work its author keeps apart from main for days, instead of landing it in small, switched-off steps",
+        "A finished, verified change that waits for a release day, a bundle with other changes or a manual deploy step",
+        "A main that could not go to production right now, or new work merged onto a red main",
+        "Unfinished work kept on a branch where a switched-off merge would do",
+        "A feature flag decided in more than one place, or one with no removal step that is still in the code after it was switched on for everyone",
+        "A slow check on the path to main that could run after the merge, or be skipped when its inputs have not changed",
+        "A new required check added without counting how much time it adds to every change",
+        "A manual change in production, whether code, configuration, infrastructure or data, that did not go out from main through the deploy pipeline, even in an emergency",
+        "An app that waits for another app's release or for a shared release day",
+        "A change to the shared foundation that does not ship through the pipeline of every app it affects, so an app stays on the old foundation",
+        "App or shared-foundation code that reads or writes another app's database directly instead of going through its API"
+      ],
+      "source_hash": "197c155ec9d0842c128d89da6331df58f3afa560e1dd8f8cec56a9ee16a4441d"
+    },
+    {
+      "id": "fall-forward-not-back",
+      "name": "We step forward, not back",
+      "statement": "When we find a mixed or broken state, we resolve it by stepping forward, not back. The mixed state converges on the newest: every project moves to the newest version of the runtime or tool, and every caller moves to the new interface. We keep no mix, and we do not step back to the older version. A bug found in production is fixed by the next small step. A feature that a flag can switch off is switched off first, and we reach for a rollback only when a forward fix is not quick. A red run on main still reverts the change on its own, before it reaches production.",
+      "why": "Every mix doubles what has to be understood, tested and kept running, and it grows until someone pays for resolving it. Stepping back only postpones the upgrade and makes it bigger, while the fixes are in the newer version. A rollback has a blast radius too, while the fix for a small step is small as well. Where two versions really run side by side, stepping forward goes through a step that works with both the old and the new code, and that is not keeping the mix.",
+      "violated_when": [
+        "Two versions of the same runtime, tool or pattern kept side by side as the resolution of a divergence",
+        "A divergence resolved by pinning everything back to the older version",
+        "A deploy rolled back where a quick forward fix or switching the feature off would have done"
+      ],
+      "source_hash": "efe2641e0ac68483de4734e8da8272bebb13420c602914b4180e03adcfae7f1a"
+    },
+    {
+      "id": "structure-and-behavior-change-apart",
+      "name": "Structure and behavior change in separate steps",
+      "statement": "A step either changes the code's structure, moving, renaming or rearranging it so that its behavior stays the same, or changes its behavior, never both at once. If a new requirement needs a restructure, the restructure lands first as its own step, with unchanged behavior, and only then the behavior change. In a large restructure every part, such as moving one package, is a separate step, and a behavior change touching a moved part comes only after its move.",
+      "why": "A pure move is proven by its reference: the diff is \"the same code, in a new place\", and the unchanged tests and smoke checks stay green. If a behavior change rides along, the reference is lost, and neither review nor checks can tell the intended change from a mistake in the move. Fixing forward is not clean either, because the two changes travel together and a bug does not point to a single cause. A separate step is small and quick to review, and an agent copying the pattern also sees clearly what changed.",
+      "violated_when": [
+        "A moving or renaming step that also changes behavior, for example by bringing in row-level permissions, typed errors or new action names",
+        "A \"while I'm moving it anyway\" fix during a move",
+        "A behavior change bundled with reformatting, renaming or moving it does not need",
+        "A restructure in which the expectations of the tests that check behavior change too",
+        "A behavior change in a part whose move has not finished yet"
+      ],
+      "source_hash": "4a862d3c089a48696d953a62642dba32cfd296ac03a26181c666844ff7c991a5"
     }
   ]
 }
