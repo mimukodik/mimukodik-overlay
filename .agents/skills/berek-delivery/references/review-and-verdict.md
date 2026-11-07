@@ -42,24 +42,19 @@ before review. A skipped check is never a pass.
 
 ## 3. Finish the work, then write for the reader
 
-Run every task CI would select in your own environment before the PR, so
-the shared Turbo cache fills. Use the repository's current CI selection
-and runner, including tests, builds, lint, typechecks and guards; a changed-file
-lint gate alone is not all that work.
-
-[BER-1546](https://linear.app/3px/issue/BER-1546) owns the shared cache path.
-**Current gap:** on agent-native main `df6e45fb0ae603875194a54a7f02bea0df4508a2`
-(checked 2026-11-07), `scripts/ci-plan.ts` has no slice 5 fill mode and
-`scripts/turbo-run.ts` accepts task arguments, not a fill mode. Do not invent
-`--fill` or call `check:changed` a full cache fill. Run the tasks selected by
-the current workflows through their existing shared runner, for example
-`bash scripts/with-node.sh node scripts/turbo-run.ts test:stories --filter=@agent-native/toolkit`
-when that job's prerequisites are available. This is one task, not a full
-plan. Follow the repository's current runtime entry point and cache setup;
-record missing cache access. Once fill mode lands, cite its real command.
+Run the work CI would select in your own environment before the PR, so the
+shared Turbo cache fills and CI replays it instead of running it again. Use
+the repository's own fill command where [checks](checks.md) names one; in
+agent-native that is `scripts/ci-fingerprint.ts fill`, which replays every
+registered task that hits and runs each miss once with remote write. Work
+that is not a cached task yet (in agent-native: lint, typecheck and guards
+through `pnpm check:changed`) still runs as checks.md says. A changed-file
+lint gate alone is not a cache fill. [BER-1546](https://linear.app/3px/issue/BER-1546)
+owns the shared cache path. Record missing cache access.
 
 A task the environment cannot run goes in the evidence and in the
-Left-to-CI file, one job per line. Today's sandbox exceptions are the
+Left-to-CI file, one job per line, together with the jobs the fill command
+prints on its `Left to CI:` line. Today's sandbox exceptions are the
 **Toolkit stories job (R2 read keys)** and **every job that needs Docker**,
 because a sandbox has no Docker daemon. A job needs Docker when its workflow
 declares `services:` or `container:`, or when [checks](checks.md) says so; in

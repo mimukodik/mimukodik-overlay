@@ -115,7 +115,8 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
     assert "the Plan e2e tests" in flat
     assert "open the PR without asking first" in flat
     assert "never recorded as local passes" in text
-    assert "Current gap:" in text and "has no slice 5 fill mode" in text
+    assert "`scripts/ci-fingerprint.ts fill`" in text
+    assert "`Left to CI:` line" in flat
     assert "about 80% ASD-STE100" in " ".join(text.split())
     assert "Is the proof enough for the risk" in text
     assert "Does either brief claim more than the receipts show" in text
@@ -127,3 +128,18 @@ def test_guarded_brief_runs_as_one_bash_script() -> None:
     text = skill_text()
     assert "Run every step of the brief as one bash script in that shell" in text
     assert "a step in a separate tool call is unguarded" in text
+
+
+def test_agent_native_checks_run_cached_tasks_through_fill():
+    text = (SKILL / "references/checks.md").read_text()
+    section = text.split("## agent-native\n", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(section.split())
+    assert "CI_BASE_SHA=$(git merge-base HEAD origin/main)" in section
+    assert "scripts/ci-plan.ts create > .tmp/fingerprint-plan.json" in section
+    assert "scripts/ci-fingerprint.ts fill --plan .tmp/fingerprint-plan.json" in section
+    assert "Node 26.13" in section and "pnpm 12.17" in section
+    assert "Node 22" not in section and "pnpm 10" not in section
+    assert "Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree `pnpm lint` yourself" in flat
+    assert "`pnpm check:changed`" in section
+    assert "Copy the `Left to CI:` jobs into the PR's Left-to-CI file" in flat
+    assert "PLAN_COMMENT_TEST_DATABASE_URL" in section
