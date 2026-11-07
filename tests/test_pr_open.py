@@ -358,10 +358,11 @@ def test_composition_minimal_and_full(tmp_path, monkeypatch, full):
         write_arg(args, '--left-to-ci-file', 'Toolkit stories (R2 read keys)\nPostgreSQL service smokes\n')
         for key, value in [('context', 'Principle and complete technical context.'),
                            ('preview', '[Preview](https://preview.example/)'),
-                           ('visual-recap', '![Result](https://preview.example/result.png)')]:
+                           ('visual-recap', '![After](https://github.com/user-attachments/assets/123)')]:
             file = tmp_path / key
             file.write_text(value)
             args += [f'--{key}-file', str(file)]
+        write_arg(args, '--evidence-file', media_evidence())
         args += ['--agent', 'guidance lane', '--draft']
     calls = mock_publication(monkeypatch)
     assert pr_open.main(args) == 0
@@ -384,7 +385,7 @@ def test_composition_minimal_and_full(tmp_path, monkeypatch, full):
     if full:
         assert metadata['left_to_ci'] == ['Toolkit stories (R2 read keys)', 'PostgreSQL service smokes']
         assert body.index(EVIDENCE.strip()) < body.index('Principle and complete')
-        assert '[Preview]' in body and '![Result]' in body
+        assert '[Preview]' in body and '![After]' in body
     else:
         assert metadata['left_to_ci'] == []
     assert body.rstrip().endswith('Prompted by: Greg · Execution: ' + ('guidance lane' if full else 'Pixi'))
@@ -1093,10 +1094,10 @@ def test_hungarian_labels_and_quoted_english_examples_pass(tmp_path, monkeypatch
 def media_evidence(commit=HEAD):
     return (EVIDENCE + f'Commit: {commit}\nScenario: open settings and save a name.\n'
             'Source asset: linear-upload-123\n'
-            '![After](https://preview.example/v1/settings.png)\n')
+            '![After](https://github.com/user-attachments/assets/123)\n')
 
 
-def check_media_body(tmp_path, monkeypatch, capsys, evidence, visual=''):
+def check_media_body(tmp_path, monkeypatch, capsys, evidence, visual='![After](https://github.com/user-attachments/assets/123)'):
     args = delivery_args(tmp_path)
     write_arg(args, '--evidence-file', evidence)
     if visual:
@@ -1104,7 +1105,7 @@ def check_media_body(tmp_path, monkeypatch, capsys, evidence, visual=''):
         path.write_text(visual)
         args += ['--visual-recap-file', str(path)]
     mock_publication(monkeypatch)
-    assert pr_open.main(args + ['--dry-run']) == 0
+    assert pr_open.main(args + ['--draft', '--dry-run']) == 0
     captured = capsys.readouterr()
     body = captured.out.split('---\n', 1)[1]
     return body, machine_block(body)['missing'], captured.err
@@ -1112,10 +1113,10 @@ def check_media_body(tmp_path, monkeypatch, capsys, evidence, visual=''):
 
 def assert_media_gap(result, gap):
     body, missing, warning = result
-    assert missing == [gap]
+    assert gap in missing
     en, hu = pr_open.GAPS[gap]
-    assert f'**Missing:** {en}' in body
-    assert f'**Hiányzik:** {hu}' in body
+    assert en in body and '**Missing:**' in body
+    assert hu in body and '**Hiányzik:**' in body
     assert f'({gap})' in warning
 
 
@@ -1146,17 +1147,17 @@ def test_private_only_after_media_warns(tmp_path, monkeypatch, capsys, url):
     'https://www.loom.com/share/123',
 ])
 def test_media_hosts_and_extensions_require_metadata(tmp_path, monkeypatch, capsys, url):
-    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + f'[Capture]({url})'),
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + f'[Capture]({url})', ''),
                      'media_metadata')
 
 
 def test_media_at_head_with_all_fields_passes(tmp_path, monkeypatch, capsys):
     assert check_media_body(tmp_path, monkeypatch, capsys, media_evidence(),
-                            '![After](https://preview.example/v1/settings.png)')[1] == []
+                            '![After](https://github.com/user-attachments/assets/123)')[1] == []
 
 
-@pytest.mark.parametrize('reason, expected', [('', ['media_commit']), ('only backend logging changed', [])])
-def test_earlier_media_needs_unchanged_ui_reason(tmp_path, monkeypatch, capsys, reason, expected):
+@pytest.mark.parametrize('reason, expected', [('', ['media_commit']), ('only backend logging changed', ['media_commit'])])
+def test_earlier_media_cannot_use_unchanged_ui_reason(tmp_path, monkeypatch, capsys, reason, expected):
     evidence = media_evidence(BASE) + f'Unchanged UI: {reason}\n'
     assert check_media_body(tmp_path, monkeypatch, capsys, evidence)[1] == expected
 
@@ -1192,3 +1193,183 @@ def test_before_link_on_same_line_does_not_hide_private_after(tmp_path, monkeypa
 def test_source_link_does_not_count_as_readable_after(tmp_path, monkeypatch, capsys):
     visual = '[Source](https://preview.example/v1/source.png) · ![After](https://uploads.linear.app/team/id)'
     assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual), 'media_access')
+
+
+@pytest.mark.parametrize('capture', [
+    '![After](https://preview.example/capture/123)',
+    '![After][screen]\n\n[screen]: https://preview.example/capture/123',
+    '![After][]\n\n[After]: docs/capture',
+    '![After]\n\n[After]: docs/capture',
+    '![After](docs/after.png)',
+    '![After](https://preview.example/after(1).png)',
+    '![After](https://preview.example/capture?file=after.png)',
+    '[After](https://preview.example/after.apng)',
+    'Capture: https://preview.example/after.png.',
+])
+def test_review_f1_images_need_metadata(tmp_path, monkeypatch, capsys, capture):
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + capture, ''), 'media_metadata')
+
+
+@pytest.mark.parametrize('markup,url', [
+    ('![After](https://p.example/after(1).png)', 'https://p.example/after(1).png'),
+    ('[After](https://p.example/after(1).mp4)', 'https://p.example/after(1).mp4'),
+    ('Capture: https://p.example/after(1).png.', 'https://p.example/after(1).png'),
+    ('Capture: (https://p.example/after.png).', 'https://p.example/after.png'),
+    ('![After](<https://p.example/after(1).png> "caption")', 'https://p.example/after(1).png'),
+    ('![After][shot]\n[shot]: https://p.example/a(1).png', 'https://p.example/a(1).png'),
+])
+def test_review_f1_destinations_stay_intact(tmp_path, monkeypatch, capsys, markup, url):
+    markup = markup.replace('https://p.example/', f'https://p.example/{HEAD}/')
+    url = url.replace('https://p.example/', f'https://p.example/{HEAD}/')
+    evidence = media_evidence().replace('![After](https://github.com/user-attachments/assets/123)', markup)
+    evidence += f'\nPreview receipt: {url} | authorization: owner approval | version: {HEAD} | readability: curl returned a decoded image\n'
+    result = check_media_body(tmp_path, monkeypatch, capsys, evidence, '### After\n' + markup)
+    assert result[1] == []
+
+
+@pytest.mark.parametrize('link', [
+    '[Log](https://raw.githubusercontent.com/mimukodik/repo/main/check.log)',
+    '[Source](https://raw.githubusercontent.com/mimukodik/repo/main/backend.py)',
+    'https://raw.githubusercontent.com/mimukodik/repo/main/backend.py.',
+])
+def test_review_f1_backend_links_do_not_require_ui_proof(tmp_path, monkeypatch, capsys, link):
+    assert check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + link, '')[1] == []
+
+
+@pytest.mark.parametrize('visual', [
+    '',
+    '![Before](https://github.com/user-attachments/assets/123)',
+    '![After](https://private-user-images.githubusercontent.com/1/after.png?jwt=expired)',
+    '![After](https://uploads.linear.app/team/id)',
+    '![After](https://never-readable.invalid/after.png)',
+    '![After](https://uploads.linear.app/team/id)\n![After](https://never-readable.invalid/after.png)',
+    '[Source](https://github.com/user-attachments/assets/123)',
+])
+def test_review_f2_unresolved_after_route_stays_a_gap(tmp_path, monkeypatch, capsys, visual):
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, media_evidence(), visual), 'media_access')
+
+
+def preview_evidence():
+    url = f'https://preview.example/review-assets/{HEAD}/after.png'
+    evidence = media_evidence().replace('https://github.com/user-attachments/assets/123', url)
+    receipt = (f'Preview receipt: {url} | authorization: issue owner approved this preview | '
+               f'version: {HEAD} | readability: curl without credentials returned PNG; decoded 800x600\n')
+    return evidence, receipt, f'![After]({url})'
+
+
+@pytest.mark.parametrize('broken', ['absent', 'authorization', 'readability', 'version', 'url'])
+def test_review_f2_preview_needs_complete_receipt(tmp_path, monkeypatch, capsys, broken):
+    evidence, receipt, visual = preview_evidence()
+    if broken == 'absent':
+        receipt = ''
+    elif broken == 'url':
+        receipt = receipt.replace('/after.png', '/other.png')
+    else:
+        import re
+        receipt = re.sub(rf'{broken}: [^|\n]*', f'{broken}: ', receipt)
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, evidence + receipt, visual), 'media_access')
+
+
+def test_review_f2_preview_with_receipt_passes(tmp_path, monkeypatch, capsys):
+    evidence, receipt, visual = preview_evidence()
+    assert check_media_body(tmp_path, monkeypatch, capsys, evidence + receipt, visual)[1] == []
+
+
+def test_review_f3_baseline_before_has_its_own_commit(tmp_path, monkeypatch, capsys):
+    evidence = media_evidence(BASE).replace('[After]', '[Before]')
+    evidence += media_evidence().replace('Done when 1', 'Done when 2')
+    visual = '![Before](https://github.com/user-attachments/assets/base)\n![After](https://github.com/user-attachments/assets/123)'
+    assert check_media_body(tmp_path, monkeypatch, capsys, evidence, visual)[1] == []
+
+
+def test_review_f3_zero_commit_with_prose_does_not_pass(tmp_path, monkeypatch, capsys):
+    evidence = media_evidence('0' * 40) + 'Unchanged UI: x\n'
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, evidence), 'media_commit')
+
+
+@pytest.mark.parametrize('update', [False, True])
+@pytest.mark.parametrize('problem', ['metadata', 'commit', 'access', 'recap_only'])
+@pytest.mark.parametrize('draft', [False, True])
+def test_review_f4_publication_refuses_unresolved_ready_media(tmp_path, monkeypatch, capsys, update, problem, draft):
+    args = delivery_args(tmp_path)
+    evidence = media_evidence()
+    visual = '![After](https://github.com/user-attachments/assets/123)'
+    if problem == 'metadata':
+        evidence = evidence.replace('Source asset: linear-upload-123', 'Source asset: ')
+    elif problem == 'commit':
+        evidence = media_evidence(BASE)
+    elif problem == 'access':
+        visual = '![After](https://uploads.linear.app/team/id)'
+    else:
+        evidence = EVIDENCE
+    write_arg(args, '--evidence-file', evidence)
+    path = tmp_path / 'visual'
+    path.write_text(visual)
+    args += ['--visual-recap-file', str(path)]
+    calls = mock_publication(monkeypatch, pr_draft=draft)
+    if update:
+        args += ['--update', '134']
+    elif draft:
+        args += ['--draft']
+    assert pr_open.main(args) == (0 if draft else 2)
+    error = capsys.readouterr().err
+    if draft:
+        body = published_body(calls)
+        assert '**Missing:**' in body and '**Hiányzik:**' in body
+        assert machine_block(body)['missing']
+        assert any(call[:2] == ['git', 'push'] for call in calls)
+    else:
+        assert 'RequiredMediaProof:' in error
+        assert writes(calls) == []
+
+
+@pytest.mark.parametrize('update', [False, True])
+@pytest.mark.parametrize('route', ['attachment', 'preview'])
+def test_review_f4_complete_proof_publishes_ready(tmp_path, monkeypatch, update, route):
+    args = delivery_args(tmp_path)
+    evidence = media_evidence()
+    visual = '![After](https://github.com/user-attachments/assets/123)'
+    if route == 'preview':
+        evidence, receipt, visual = preview_evidence()
+        evidence += receipt
+    write_arg(args, '--evidence-file', evidence)
+    path = tmp_path / 'visual'
+    path.write_text(visual)
+    args += ['--visual-recap-file', str(path)]
+    if update:
+        args += ['--update', '134']
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == []
+    assert any(call[:2] == ['git', 'push'] for call in calls)
+
+
+@pytest.mark.parametrize('markup', [
+    '![Source](https://github.com/user-attachments/assets/123)',
+    '[Source](https://uploads.linear.app/team/id)',
+])
+def test_review_f2_source_only_capture_does_not_escape_after_requirement(tmp_path, monkeypatch, capsys, markup):
+    result = check_media_body(tmp_path, monkeypatch, capsys, EVIDENCE + markup, markup)
+    assert_media_gap(result, 'media_access')
+    assert 'media_metadata' in result[1]
+
+
+@pytest.mark.parametrize('url', [
+    'https://github.com/user-attachments/assets/123?jwt=expired',
+    'https://github.com/user-attachments/../private/123',
+    'https://token@github.com/user-attachments/assets/123',
+])
+def test_review_f2_attachment_route_cannot_carry_tokens_or_escape(tmp_path, monkeypatch, capsys, url):
+    evidence = media_evidence().replace('https://github.com/user-attachments/assets/123', url)
+    assert_media_gap(check_media_body(tmp_path, monkeypatch, capsys, evidence, f'![After]({url})'), 'media_access')
+
+
+@pytest.mark.parametrize('update', [False, True])
+def test_review_f4_backend_source_links_publish_ready(tmp_path, monkeypatch, update):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--evidence-file', EVIDENCE + '[Log](https://raw.githubusercontent.com/mimukodik/repo/main/check.log)')
+    if update:
+        args += ['--update', '134']
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == []

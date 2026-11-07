@@ -204,6 +204,7 @@ class Verdict(NamedTuple):
 class ReviewFailure(Enum):
     NO_ACCEPTING_VERDICT = "NoAcceptingVerdict"
     ACCEPTED_COMMIT_NOT_HEAD = "AcceptedCommitNotHead"
+    REQUIRED_MEDIA_PROOF = "RequiredMediaProof"
 
 
 class VerdictFailure(NamedTuple):
@@ -246,7 +247,7 @@ GAPS = {
     "hungarian_labels": ("Hungarian labels (an English label left in the mirror)", "magyar címkék (angol címke maradt a fordításban)"),
     "evidence": ("empty or thin evidence entry", "üres vagy hiányos bizonyíték"),
     "media_metadata": ("media commit, scenario or source asset id", "a felvétel commitja, forgatókönyve vagy forrásazonosítója"),
-    "media_commit": ("media from another commit (or invalid full SHA) without an unchanged UI reason", "más commiton készült felvétel (vagy hibás teljes SHA) a változatlan felület indoka nélkül"),
+    "media_commit": ("after media from another commit, or an invalid full SHA", "más commiton készült utána-felvétel vagy hibás teljes SHA"),
     "media_access": ("PR-readable after recording or screenshot copy", "a PR olvasói számára elérhető utána-felvétel vagy képernyőkép másolata"),
     "branch": ("issue identifier in branch name", "feladatazonosító az ág nevében"),
     "review_metadata": ("reviewer, model, effort, scope or findings", "ellenőr, modell, erőfeszítés, hatókör vagy megállapítások"),
@@ -292,45 +293,145 @@ def inspect_evidence(evidence: str) -> Evidence:
     return Evidence(anchors, thin)
 
 
-MEDIA_HOSTS = {"uploads.linear.app", "raw.githubusercontent.com", "user-images.githubusercontent.com",
-               "github.com", "private-user-images.githubusercontent.com", "loom.com", "www.loom.com",
+MEDIA_HOSTS = {"uploads.linear.app", "user-images.githubusercontent.com",
+               "private-user-images.githubusercontent.com", "loom.com", "www.loom.com",
                "youtu.be", "youtube.com", "www.youtube.com"}
-PRIVATE_MEDIA_HOSTS = {"uploads.linear.app", "raw.githubusercontent.com"}
-MEDIA_EXTENSION = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|avif|bmp|tiff?|mp4|webm|mov|m4v)(?:$)", re.IGNORECASE)
+MEDIA_EXTENSION = re.compile(r"\.(?:apng|png|jpe?g|gif|webp|svg|avif|bmp|tiff?|mp4|webm|mov|m4v)$", re.IGNORECASE)
 
 
-def media_urls(text: str) -> list[str]:
-    urls = re.findall(r"https?://[^\s<>\"')]+", text)
-    return [url for url in urls if MEDIA_EXTENSION.search(urlsplit(url).path) or
-            (urlsplit(url).hostname in MEDIA_HOSTS and
-             (urlsplit(url).hostname != "github.com" or "/user-attachments/" in urlsplit(url).path))]
+class Capture(NamedTuple):
+    url: str
+    role: str
+
+
+def balanced_destination(text: str, start: int) -> tuple[str, int]:
+    depth = 1
+    end = start
+    while end < len(text):
+        if text[end] == "\\":
+            end += 2
+            continue
+        if text[end] == "(":
+            depth += 1
+        elif text[end] == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        end += 1
+    value = text[start:end].strip()
+    if value.startswith("<") and ">" in value:
+        value = value[1:value.index(">")]
+    else:
+        value = value.split(' "', 1)[0].split(" '", 1)[0].strip()
+    return value, min(end + 1, len(text))
+
+
+def capture_links(text: str, references: str = "") -> list[Capture]:
+    definitions = {match[1].strip().casefold(): match[2].strip().strip("<>")
+                   for match in re.finditer(r"^ {0,3}\[([^\]]+)\]:[ \t]*(<[^>]+>|\S+)",
+                                            references or text, re.MULTILINE)}
+    captures = []
+    section = ""
+    for line in text.splitlines():
+        if re.match(r"^ {0,3}\[[^\]]+\]:", line):
+            continue
+        if re.match(r"^#{1,6} ", line):
+            role = re.search(r"\b(Before|After|Source)\b", line, re.IGNORECASE)
+            section = role[1].lower() if role else ""
+        consumed = []
+        for match in re.finditer(r"(!?)\[([^\]]*)\]", line):
+            if any(start <= match.start() < end for start, end in consumed):
+                continue
+            start = end = match.end()
+            url = ""
+            if line[start:start + 1] == "(":
+                url, end = balanced_destination(line, start + 1)
+            elif line[start:start + 1] == "[":
+                close = line.find("]", start + 1)
+                if close != -1:
+                    key = line[start + 1:close] or match[2]
+                    url, end = definitions.get(key.strip().casefold(), ""), close + 1
+            else:
+                url = definitions.get(match[2].strip().casefold(), "")
+            if not url:
+                continue
+            consumed.append((match.start(), end))
+            role = re.match(r"(Before|After|Source)\b", match[2], re.IGNORECASE)
+            if match[1] or is_media_url(url):
+                captures.append(Capture(url, role[1].lower() if role else section))
+        for match in re.finditer(r"https?://[^\s<>\"']+", line):
+            if any(start <= match.start() < end for start, end in consumed):
+                continue
+            url = match[0].rstrip(".,;:!?")
+            while url and url[-1] in ")]}":
+                opening = {')': '(', ']': '[', '}': '{'}[url[-1]]
+                if url.count(url[-1]) <= url.count(opening):
+                    break
+                url = url[:-1].rstrip(".,;:!?")
+            if is_media_url(url):
+                captures.append(Capture(url, section))
+    return captures
+
+
+def is_media_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return bool(MEDIA_EXTENSION.search(parts.path) or parts.hostname in MEDIA_HOSTS or
+                (parts.hostname == "github.com" and parts.path.startswith("/user-attachments/")))
+
+
+def preview_receipt(entry: str, url: str, head: str) -> bool:
+    for match in re.finditer(r"^Preview receipt:[ \t]*(.+)$", entry, re.MULTILINE):
+        parts = match[1].split(" | ")
+        if len(parts) != 4 or parts[0] != url:
+            continue
+        fields = dict(part.split(": ", 1) for part in parts[1:] if ": " in part)
+        if (fields.get("authorization", "").strip() and fields.get("readability", "").strip() and
+                fields.get("version") == head and head in urlsplit(url).path.split("/")):
+            return True
+    return False
 
 
 def media_gaps(evidence: str, head: str, visual: str) -> list[str]:
     gaps = []
     entries = re.split(r"^## Done when \d+\s*$", evidence, flags=re.MULTILINE)
+    after_evidence = {}
+    evidence_captures = capture_links(evidence)
+    recap = capture_links(visual)
     for entry in entries:
-        if not media_urls(entry):
+        captures = capture_links(entry, evidence)
+        if not captures:
             continue
         fields = {name: match[1].strip() if (match := re.search(
             rf"^{name}:[ \t]*([^\n]*)$", entry, re.MULTILINE)) else ""
-                  for name in ("Commit", "Scenario", "Source asset", "Unchanged UI")}
-        if not all(fields[name] for name in ("Commit", "Scenario", "Source asset")):
+                  for name in ("Commit", "Scenario", "Source asset")}
+        if not all(fields.values()):
             gaps.append("media_metadata")
         commit = fields["Commit"]
         if commit and (not re.fullmatch(r"[0-9a-fA-F]{40}", commit) or
-                       (commit.lower() != head.lower() and not fields["Unchanged UI"])):
+                       (any(capture.role not in {"before", "source"} for capture in captures) and commit.lower() != head.lower())):
             gaps.append("media_commit")
-    after_urls = []
-    before_section = False
-    for line in visual.splitlines():
-        if re.match(r"^#{1,6} ", line):
-            before_section = bool(re.search(r"\bbefore\b", line, re.IGNORECASE))
-        if not before_section:
-            after_line = re.sub(r"!?\[(?:Before|Source)\b[^\]]*\]\([^)]*\)", "", line, flags=re.IGNORECASE)
-            after_urls.extend(media_urls(after_line))
-    if after_urls and all(urlsplit(url).hostname in PRIVATE_MEDIA_HOSTS for url in after_urls):
-        gaps.append("media_access")
+        for capture in captures:
+            if capture.role not in {"before", "source"}:
+                after_evidence[capture.url] = entry
+    after = [capture for capture in recap if capture.role == "after"]
+    if evidence_captures or recap:
+        if any(capture.url not in after_evidence for capture in after):
+            gaps.append("media_metadata")
+        readable = False
+        for capture in after:
+            parts = urlsplit(capture.url)
+            web_copy = (parts.scheme == "https" and bool(parts.hostname) and not parts.username and
+                        not parts.password and not parts.query and not parts.fragment and
+                        not any(segment in {".", ".."} for segment in parts.path.split("/")))
+            attachment = (web_copy and parts.hostname == "github.com" and
+                          parts.path.startswith("/user-attachments/") and
+                          bool(parts.path.removeprefix("/user-attachments/")))
+            preview = (web_copy and
+                       parts.hostname not in MEDIA_HOSTS | {"raw.githubusercontent.com", "github.com"} and
+                       preview_receipt(after_evidence.get(capture.url, ""), capture.url, head))
+            readable |= attachment or preview
+        if not readable:
+            gaps.append("media_access")
     return gaps
 
 
@@ -523,6 +624,11 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     gaps = list(dict.fromkeys(gaps))
     for gap in gaps:
         print(f"pr-open: warning: Missing {GAPS[gap][0]} ({gap})", file=sys.stderr)
+    unresolved_media = [gap for gap in gaps if gap in {"media_metadata", "media_commit", "media_access"}]
+    if unresolved_media and not args.pending_allowed:
+        return VerdictFailure(ReviewFailure.REQUIRED_MEDIA_PROOF,
+                              "ready PR needs resolved UI proof: " + "; ".join(unresolved_media) +
+                              "; use a draft while preparing captures")
     body = compose_reviewed_body(issue=args.issue, head=head, base=base, brief=brief,
                                  hungarian=hungarian, evidence=evidence, context=context,
                                  review=review, jobs=jobs, gaps=gaps, requester=args.requester,

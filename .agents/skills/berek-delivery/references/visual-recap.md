@@ -110,8 +110,9 @@ step. If a link fails, repair its delivery and repeat the rendered check.
 
 ## Bind each capture to its source
 
-For each evidence entry that links a recording or screenshot, add these
-fields. Keep the six standard evidence fields too.
+Keep Before and After captures in separate done-when evidence entries. For
+each entry that links a capture, add these fields. Keep the six standard
+evidence fields too. The source id names the original, not the PR copy.
 
 ```text
 Commit: 0123456789abcdef0123456789abcdef01234567
@@ -119,35 +120,52 @@ Scenario: open settings, change the name, and save it.
 Source asset: Linear upload id, or the original preview asset path.
 ```
 
-Use the full SHA of the commit on which you made the capture. It must match
-the PR head. One exception is allowed: for an earlier full SHA, add
-`Unchanged UI: <reason>`. State why the later changes do not affect the
-shown UI. An empty reason does not count. Make a new capture if the UI
-changed. Keep each capture's fields in its own done-when evidence entry.
+Use the full SHA on which you made the capture. An After capture must use
+the PR head. There is no prose waiver. Make a new capture after a change.
+A Before capture can name its baseline SHA. Label it `Before`, or put it
+under a `Before` heading. Do not mix it with After proof in the same entry.
 
-`pr-open` checks links with image or video file extensions and known media
-hosts. It lists missing fields and a different or invalid commit as gaps.
-It puts each gap in English, Hungarian, and the machine block. These gaps
-warn; they do not refuse publication. The check reads the fields. It cannot
-prove that the capture shows the stated commit or scenario.
+The check reads Markdown images, including relative paths, extensionless
+paths and reference images. It also reads image and video file links and
+known media hosts. A normal raw GitHub source or log link is not a capture.
+The check cannot prove what a capture shows. The reviewer checks the
+scenario, source and capture against the stated commit.
 
 ## Keep a copy that PR readers can open
 
-Show at least one after-recording or screenshot in the PR. Keep the source
-copy where it is. Put a readable copy in a GitHub-managed attachment. Or
-use the authorized preview's static assets at a stable version URL, when
-its visibility permits this. Use the same copy in the recap comment.
+For a submission with captures, show at least one identified After capture
+in the PR recap. Use an `After` link label or heading. Keep the original
+where it is. Put the readable copy in a GitHub-managed attachment at
+`https://github.com/user-attachments/...`. Or use the authorized preview's
+static assets at a stable version URL. Use the same copy in the recap
+comment. Link that exact copy URL from its evidence entry too.
 
-A Linear upload URL is signed and can expire. A raw GitHub URL can require
-access that a PR reader does not have. Do not use either as the only
-after-recording or screenshot. `pr-open` lists a gap when all after-media
-links in the recap use `uploads.linear.app` or `raw.githubusercontent.com`.
-It ignores captures under a `Before` heading and links whose labels start
-with `Before` or `Source`.
-Use an `After` heading or link label for the result. Other media links count
-as after captures unless excluded by these heading or label rules.
+A preview copy needs a receipt in its evidence entry. Use one line with
+these four parts, separated by ` | `:
 
-The check does not fetch the links. A link on another host is not proof of
-access. Verify the published copy as described above. Do not create a new
-public host to fix access. If neither allowed option works for a mimukodik
-UI PR, stop and ask the delegator. Name the access limit in the handoff.
+```text
+Preview receipt: <exact copy URL> | authorization: <approval source> | version: <full PR head SHA> | readability: <check command and successful result>
+```
+
+The stable copy URL must contain the full head SHA in its path. Do not use
+query tokens. Name the source that authorizes this preview and its
+visibility. Record how a PR reader can fetch and decode the copy. A receipt
+is a claim with a source, not an automatic network check. Verify the
+published copy as described above.
+
+A Linear upload, a raw GitHub URL or a signed private image URL is not the
+readable copy. An unknown host without the preview receipt stays unresolved.
+Adding another unknown URL does not resolve access. A missing After capture
+also stays unresolved. Before and Source links do not count as After proof.
+A backend-only submission with no captures needs none of these fields.
+
+`pr-open` lists missing capture fields, a wrong commit and unresolved access
+in English, Hungarian and the machine block for drafts. A draft can open
+while its preview is prepared. Ready creation and ready updates refuse
+before push when any required media proof is unresolved. Other formal
+body gaps keep their existing warning behavior. Dry-run uses the same rule.
+
+Do not create a new public host to fix access. If neither allowed route
+works for a mimukodik UI PR, stop and ask the delegator. Name the access
+limit in the handoff. Keep published rendering and access checks separate
+from the structural checks in `pr-open`.
