@@ -60,7 +60,9 @@ because a sandbox has no Docker daemon. A job needs Docker when its workflow
 declares `services:` or `container:`, or when [checks](checks.md) says so; in
 agent-native today that is the PostgreSQL service smokes, the Plan e2e tests
 and the Toolkit stories job. List these jobs and open the PR without asking
-first. They are never recorded as local passes. An empty file means no job is left.
+first. A check left to CI because a tool is missing (SKILL.md, "Implementation
+preflight") goes here too, with `image gap: <tool>` in the evidence. They are
+never recorded as local passes. An empty file means no job is left.
 Do not list ordinary unfinished work here: finish it first. CI verifies the
 cache and runs these named environment exceptions; this skill change does
 not change any CI planner.
@@ -74,7 +76,11 @@ Start with one to three short paragraphs: what changes, why it matters and
 the risk class. Include `**Proof:**` with the decisive observations in words.
 Include `**Known failure:**`, `**Your call:**` and `**After merge:**` only when
 there is a failure, an actual decision or accepted risk, or a later deploy
-step/live check. Keep material limits visible. Aim for about 120, 250 or
+step/live check. The Hungarian uses these labels, never the English ones
+(`pr-open` warns on an English label left in the mirror): **Proof** →
+**Bizonyíték**, **Known failure** → **Ismert hiba**, **Known limit** →
+**Ismert korlát**, **Your call** → **A te döntésed**, **After merge** →
+**Beolvasztás után**. Keep material limits visible. Aim for about 120, 250 or
 400 words by impact. These are editing targets, never a hard limit.
 
 The Hungarian mirrors the whole brief, including risks, proof, failures and

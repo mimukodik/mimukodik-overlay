@@ -1051,3 +1051,17 @@ def test_draft_dry_run_without_a_verdict_file_argument_is_pending(tmp_path, monk
     assert PENDING_EN in captured.out
     assert 'no review verdict given' in captured.err
     assert writes(calls) == []
+
+
+@pytest.mark.parametrize('label', ['Proof', 'Known failure', 'Known limit', 'Your call', 'After merge'])
+def test_english_label_left_in_hungarian_warns_without_blocking(tmp_path, monkeypatch, label):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--hungarian-file', f'Rövid magyarázat.\n\n**{label}:** a tesztek átmennek.')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == ['hungarian_labels']
+
+
+def test_hungarian_labels_pass():
+    hungarian = '\n'.join(f'**{hu}:** x' for hu in pr_open.LABELS.values())
+    assert not any(f'**{en}:**' in hungarian for en in pr_open.LABELS)

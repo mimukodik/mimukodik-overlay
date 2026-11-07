@@ -91,6 +91,20 @@ After reading the task and repository guide, before substantial edits:
   follow the red-baseline rule in step 5. Do not require a full suite before
   every edit. Confirm the needed tools and fixtures exist, and separate
   missing local prerequisites from rollout access.
+- A missing tool is an environment gap, not a scope question, and never a
+  reason to stop with a question (BER-1803). Check each tool with its own
+  check command before the step that needs it.
+  - A check the repository lists as never run in this environment is left
+    to CI, and the PR opens.
+  - Any other tool missing for one check: run the repository's documented
+    setup for it, then check again. If it is still missing, post one
+    comment naming the tool, the command and its error (in the run's
+    thread, or on the issue for a local run), and list that check as left
+    to CI. The PR still opens; its verification says `image gap: <tool>`
+    for that check, never a pass.
+  - A missing tool that blocks the change itself, so there is nothing to
+    verify or push: post that comment and end the run. This is the only
+    missing-tool case that ends a run.
 - Surface a material contradiction or unavailable check early, with the
   evidence and a recommended next step. Resolve routine setup and proceed
   within scope; pause only work that depends on an unresolved owner decision.
@@ -125,17 +139,7 @@ After reading the task and repository guide, before substantial edits:
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
-   are; never disable a check to get green. In a sandbox, a heavy check may
-   wait for a memory lease before it starts (the persona's
-   `[Sandbox resources]`); run one at a time in the foreground until it exits,
-   and leave heavy commands to the main session, not subagents.
-   When the brief names the stop-rule guard, source `"$BD/run-guard"` (`BD`
-   as set under Opening the PR) with the brief's `G` and `SCRATCH`. Run every
-   step of the brief as one bash script in that shell: `chk` and `GUARD`
-   exist only there, so a step in a separate tool call is unguarded. Call
-   `chk <step>` before each heavy step, and end with
-   `kill "$GUARD"; psi_summary`. A `STOPPED-BEFORE` line ends the run; report
-   it as the brief's stop rules say.
+   are; never disable a check to get green.
    Before the first push, run the gate the repository's guide names: its
    lint, format and guard checks as CI selects them. A narrow config over
    the new files is not the gate. For a red baseline:
@@ -416,9 +420,9 @@ requester credential routing and its deployed acceptance.
   branch you created yourself; never touch the shared checkout's branch or
   a worktree another session is using. A sandbox's `~/branches/...` clone
   goes away with the sandbox and needs none of this (BER-150: six worktrees
-  left on merged branches filled the disk to under 1 GiB and paused the
-  run, and a verify harness's saved sessions were lost in the cleanup
-  because they lived only inside a worktree).
+  left on merged branches filled the disk and paused the run, and a verify
+  harness's saved sessions were lost in the cleanup because they lived only
+  inside a worktree).
 
 ## Repository facts that save a round
 

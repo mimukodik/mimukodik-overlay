@@ -86,9 +86,7 @@ Select the model explicitly wherever the harness exposes it.
   typecheck, lint, build, a dev server or a browser fixture). The coordinator
   starts each one, one at a time, and the agents read its output from the
   log file; a reviewer's probe that needs one asks the coordinator to run it.
-  Sandboxes share one node's memory, and queued duplicates from
-  parallel agents hold up every command behind them (the persona's
-  `[Sandbox resources]`).
+  Parallel agents would otherwise run the same command twice.
 - Verify a worker's "pre-existing failure" claim under SKILL.md step 5's
   red-baseline rule before accepting it; a dirty worktree (missing `node_modules`,
   stale cache) produces the same symptom as a real regression (BER-150). Ask

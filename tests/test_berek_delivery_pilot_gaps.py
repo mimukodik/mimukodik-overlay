@@ -124,10 +124,26 @@ def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> No
     assert "acceptance comment maps each done-when item to its proof" in " ".join(text.split())
 
 
-def test_guarded_brief_runs_as_one_bash_script() -> None:
+def test_skill_holds_method_not_sandbox_mechanics() -> None:
     text = skill_text()
-    assert "Run every step of the brief as one bash script in that shell" in text
-    assert "a step in a separate tool call is unguarded" in text
+    for fact in (r"GiB", r"--mem", r"\bheavy\b", r"\bleases?\b", r"run-guard", r"STOPPED-BEFORE", r"one bash script"):
+        assert not re.search(fact, text), fact
+
+
+def test_missing_tool_rule_has_three_cases_and_ends_a_run_only_when_the_change_is_blocked() -> None:
+    text = skill_text()
+    assert "never a reason to stop with a question (BER-1803)" in text
+    assert "A check the repository lists as never run in this environment is left to CI, and the PR opens" in text
+    assert "its verification says `image gap: <tool>` for that check, never a pass" in text
+    assert "This is the only missing-tool case that ends a run" in text
+
+
+def test_persona_reacts_to_a_guard_stop_and_copies_no_lease_size() -> None:
+    root = Path(__file__).resolve().parents[1] / "services/sandbox"
+    for name in ("SYSTEM_PROMPT.md", "SYSTEM_PROMPT.forge.md"):
+        text = (root / name).read_text()
+        assert "4.5 GiB" not in text
+        assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in text
 
 
 def test_agent_native_checks_run_cached_tasks_through_fill():
