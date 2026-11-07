@@ -3,6 +3,10 @@
 from copy import deepcopy
 from datetime import datetime, timedelta
 import re
+import hashlib
+import json
+
+from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
 
 PASSING = {"success", "neutral", "skipped"}
 LIGHT = " · light plan"
@@ -71,8 +75,12 @@ def verdict(runs):
     return "green"
 
 
+def gate_coverage(runs):
+    return {r["workflow_id"] for r in latest_runs(runs) if not skipped(r)}
+
+
 def uncovered_gates(member_runs, train_runs):
-    ran = {r["workflow_id"] for r in latest_runs(train_runs) if not skipped(r)}
+    ran = gate_coverage(train_runs)
     return sorted(
         {
             r["name"]
@@ -83,6 +91,7 @@ def uncovered_gates(member_runs, train_runs):
 
 
 TRAIN_PREFIX = "merge-train/"
+TRAIN_CAP = 4
 
 
 def train_event(webhook):
@@ -113,6 +122,23 @@ def entrant(pull):
         "base": {"ref": pull["base"]["ref"]},
         "head": {"ref": pull["head"]["ref"], "sha": pull["head"]["sha"]},
         "labels": [{"name": label["name"]} for label in pull["labels"]],
+    }
+
+
+def admission_run(run):
+    return {
+        key: run[key]
+        for key in (
+            "id",
+            "workflow_id",
+            "name",
+            "display_title",
+            "status",
+            "conclusion",
+            "created_at",
+            "updated_at",
+        )
+        if key in run
     }
 
 
@@ -163,8 +189,116 @@ def image_wake(now):
     return None
 
 
+DEFER_SECONDS = 6 * 3600
+
+
+def squash_settings(settings):
+    return {
+        key: settings[key]
+        for key in ("squash_merge_commit_title", "squash_merge_commit_message")
+    }
+
+
+def input_digest(pull, settings, runs):
+    inputs = {
+        "ci": {
+            "verdict": verdict(runs),
+            "gates": sorted(gate_coverage(runs)),
+        },
+        "title": pull["title"],
+        "body": (pull.get("body") or "")
+        if settings["squash_merge_commit_message"] == "PR_BODY"
+        else None,
+        "labels": sorted({label["name"] for label in pull["labels"]}),
+        "base": {key: pull["base"].get(key) for key in ("ref", "sha")},
+        "head_ref": pull["head"]["ref"],
+        "draft": pull["draft"],
+        "state": pull["state"],
+        "merged": pull.get("merged", False),
+        "settings": squash_settings(settings),
+    }
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def member_check(inputs, sha, stage, train_runs=None):
+    """One decision over the same snapshot that supplies the deferral digest."""
+    pull, runs = inputs.pull, inputs.runs
+    if pull.get("merged"):
+        return Disposition(
+            Tag.MERGED_OUTSIDE,
+            f"merged outside queue; queue did not verify {pull.get('merge_commit_sha')}",
+        )
+    if pull["head"]["sha"] != sha:
+        return Disposition(Tag.REFUSED, "head moved, re-queue")
+    if not eligible(pull, runs):
+        if stage is MemberStage.INITIAL and candidate(pull) and verdict(runs) == "red":
+            failed = [
+                r
+                for r in latest_runs(runs)
+                if r["status"] == "completed"
+                and r["conclusion"]
+                not in {"success", "neutral", "skipped", "cancelled"}
+            ]
+            return Disposition(
+                Tag.REFUSED,
+                "member red: " + ", ".join(str(r["id"]) for r in failed),
+                failed[0].get("html_url"),
+            )
+        return Disposition(Tag.WITHDRAWN, "member not eligible")
+    if train_runs is not None and (missing := uncovered_gates(runs, train_runs)):
+        text = (
+            "uncovered gate: " + ", ".join(missing)
+            if stage is MemberStage.PRECHECK
+            else "uncovered gate before land"
+        )
+        return Disposition(Tag.REFUSED, text)
+    if skip_markers(inputs.settings, pull, inputs.commits):
+        return Disposition(Tag.WITHDRAWN, "skip marker in squash text")
+    return None
+
+
+def deferred(entry, record, now):
+    prior = record.get("deferred", {}).get(str(entry["pr"]))
+    return bool(
+        prior
+        and prior["head_sha"] == entry["head_sha"]
+        and prior["digest"] == entry.get("digest")
+        and now - prior["at"] < DEFER_SECONDS
+    )
+
+
+def members(value):
+    """Normalize the deployed v1 wire/holder shape at the boundary."""
+    return [
+        {"pr": m["pr"], "head_sha": m["head_sha"]}
+        for m in value.get("members", [value])
+    ]
+
+
+def identity(member):
+    return member["pr"], member["head_sha"]
+
+
+def select(record, now):
+    pool = [
+        e
+        for e in record["fifo"]
+        if record["finished"].get(str(e["pr"])) != e["head_sha"]
+        and not deferred(e, record, now)
+    ]
+    bisect = record.get("bisect")
+    if bisect:
+        by_id = {identity(e): e for e in pool}
+        focused = [
+            by_id[identity(m)] for m in bisect["members"] if identity(m) in by_id
+        ]
+        if focused:
+            return focused[: min(TRAIN_CAP, bisect["size"])]
+    return pool[:TRAIN_CAP]
+
+
 def normalized(record):
-    return (
+    value = (
         deepcopy(record)
         if record
         else {
@@ -175,17 +309,113 @@ def normalized(record):
             "errors": [],
         }
     )
+    value.setdefault("deferred", {})
+    value.setdefault("bisect", None)
+    if value["holder"]:
+        value["holder"]["members"] = members(value["holder"])
+    return value
+
+
+def bisect_remaining(state, fifo, excluded=()):
+    if not state:
+        return None
+    available = {identity(e) for e in fifo}
+    remaining = [
+        m
+        for m in state["members"]
+        if identity(m) in available and identity(m) not in excluded
+    ]
+    return {"members": remaining, "size": state["size"]} if remaining else None
+
+
+def release(record, outcomes, tested, now):
+    """One release transition keeps unlanded order and narrows a red batch."""
+    record = normalized(record)
+    before_bisect = deepcopy(record["bisect"])
+    retired = {identity(m) for m in outcomes if head_retired(m["tag"])}
+    for m in outcomes:
+        if m["tag"] == "red":
+            record["finished"][str(m["pr"])] = m["head_sha"]
+        if m["tag"] in {"refused", "withdrawn"}:
+            snapshot = record["holder"].get("inputs", {}).get(str(m["pr"]))
+            if snapshot:
+                record["deferred"][str(m["pr"])] = {
+                    "head_sha": m["head_sha"],
+                    "digest": snapshot["digest"],
+                    "at": snapshot["at"],
+                }
+    # A verified wrong-tree STOP is a known applied squash, as in v1.
+    retired.update(
+        (i["pins"]["pr"], i["pins"]["head"])
+        for i in record["holder"].get("intents", {}).values()
+        if i["kind"] == "squash" and i.get("landed_sha") and i.get("verified") is False
+    )
+    held = record["holder"]["members"]
+    available = {identity(e): e for e in record["fifo"]}
+    # A concurrent tick may have removed an ineligible held entry. Do not revive it.
+    order = [m for m in held if identity(m) in available]
+    held_ids = {identity(m) for m in order}
+    fifo = [available[identity(m)] for m in order]
+    fifo += [e for e in record["fifo"] if identity(e) not in held_ids]
+    record["fifo"] = [e for e in fifo if identity(e) not in retired]
+    state = record["bisect"]
+    excluded = {identity(m) for m in outcomes if m["tag"] in {"withdrawn", "refused"}}
+    excluded.update(identity(e) for e in record["fifo"] if deferred(e, record, now))
+    if any(m["tag"] == "bisect" for m in outcomes):
+        state = {
+            "members": (state or {}).get("members", members({"members": tested})),
+            "size": (len(tested) + 1) // 2,
+        }
+    record["bisect"] = bisect_remaining(state, record["fifo"], excluded)
+    if record.get("terminal"):
+        record["terminal"]["wake"] = (
+            "bisect-changed"
+            if record["bisect"] != before_bisect
+            else "partial"
+            if partial_landing(record)
+            else "head-retired"
+            if any(head_retired(m["tag"]) for m in outcomes)
+            else None
+        )
+    record["holder"] = None
+    return record
+
+
+def land_key(value):
+    payload = {"members": members(value), "reservation": value["since"]}
+    return (
+        "merge-queue:"
+        + hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    )
 
 
 def refresh(record, candidates, now):
     record = normalized(record)
-    old = {(e["pr"], e["head_sha"]): e for e in record["fifo"]}
-    fifo = []
-    for entry in sorted(candidates, key=lambda e: (e["green_at"], e["pr"])):
-        if record["finished"].get(str(entry["pr"])) == entry["head_sha"]:
-            continue
-        fifo.append(old.get((entry["pr"], entry["head_sha"]), entry))
+    available = {
+        identity(e): e
+        for e in candidates
+        if record["finished"].get(str(e["pr"])) != e["head_sha"]
+    }
+    fifo = [
+        {**e, "digest": available[identity(e)].get("digest")}
+        for e in record["fifo"]
+        if identity(e) in available
+    ]
+    kept = {identity(e) for e in fifo}
+    fifo.extend(
+        sorted(
+            (e for key, e in available.items() if key not in kept),
+            key=lambda e: (e["green_at"], e["pr"]),
+        )
+    )
     record["fifo"] = fifo
+    record["bisect"] = bisect_remaining(record["bisect"], fifo)
+    if record["bisect"] and not any(
+        identity(m) == identity(e) and not deferred(e, record, now)
+        for m in record["bisect"]["members"]
+        for e in fifo
+    ):
+        record["bisect"] = None
     holder = record["holder"]
     if (
         holder
@@ -194,8 +424,13 @@ def refresh(record, candidates, now):
         and now - holder["since"] > 600
     ):
         record["holder"] = None
-    if record["holder"] is None and fifo:
-        record["holder"] = {**fifo[0], "state": "starting", "since": now}
+    selected = select(record, now)
+    if record["holder"] is None and selected:
+        record["holder"] = {
+            "members": members({"members": selected}),
+            "state": "starting",
+            "since": now,
+        }
     return record
 
 
@@ -207,3 +442,38 @@ def landed_matches(commit, base, tree):
     return [p["sha"] for p in commit["parents"]] == [base] and commit["tree"][
         "sha"
     ] == tree
+
+
+def combined_tree(chosen, merges):
+    prefixes = [
+        {**member, "tree": result["commit"]["tree"]["sha"]}
+        for member, result in zip(chosen, merges, strict=True)
+    ]
+    return {"members": prefixes, "tip": merges[-1]["sha"], "tree": prefixes[-1]["tree"]}
+
+
+def squash_pins(pr, sha, train):
+    return {"pr": pr, "base": train["base"], "head": sha, "tree": train["tree"]}
+
+
+def release_tick(record):
+    terminal = record.get("terminal") or {}
+    if "wake" in terminal:
+        return terminal["wake"] is not None
+    return head_retired(terminal.get("tag"))
+
+
+def partial_landing(record):
+    holder = record.get("holder") or {}
+    train = holder.get("train")
+    if not train:
+        return False
+    tested = train.get("members", members(holder))
+    applied = {
+        i["pins"]["pr"]: i
+        for i in holder.get("intents", {}).values()
+        if i["kind"] == "squash" and i.get("landed_sha")
+    }
+    return bool(applied) and not all(
+        applied.get(m["pr"], {}).get("verified") for m in tested
+    )

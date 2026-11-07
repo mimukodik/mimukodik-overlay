@@ -1,1 +1,1 @@
-"""Single-member merge queue logic."""
+"""Natural batching merge queue."""

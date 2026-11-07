@@ -4,6 +4,7 @@ import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+import hashlib
 from pathlib import Path
 
 import httpx
@@ -219,12 +220,42 @@ class Transport:
         self.move_train = False
         self.fail_status = False
         self.statuses = []
+        self.statuses_by_sha = {}
         self.hook = None
         self.gh = GitHub(
             httpx.Client(
                 base_url="https://api.github.com", transport=httpx.MockTransport(self)
             )
         )
+
+    def batch(self, count):
+        self.batch_members = {n: f"{n:040x}" for n in range(1, count + 1)}
+        self.pulls = {n: pull(n, sha) for n, sha in self.batch_members.items()}
+        self.member_runs = [run(sha) for sha in self.batch_members.values()]
+        self.train_runs = []
+        self.contents = {BASE: []}
+        self.commits[BASE] = {
+            **deepcopy(self.commits[TIP]),
+            "sha": BASE,
+            "parents": [],
+            "tree": {"sha": "0" * 40},
+        }
+        self.conflicts = set()
+        self.culprit = None
+        return self
+
+    def batch_commit(self, parent, head, merge=False):
+        sha = hashlib.sha1((parent + head + str(merge)).encode()).hexdigest()
+        contents = self.contents[parent] + [head]
+        self.contents[sha] = contents
+        tree = hashlib.sha1("".join(contents).encode()).hexdigest()
+        self.commits[sha] = {
+            **deepcopy(self.commits[TIP]),
+            "sha": sha,
+            "parents": [self.parent(parent)] + ([self.parent(head)] if merge else []),
+            "tree": {**self.tree(), "sha": tree},
+        }
+        return sha
 
     def __call__(self, request):
         method, path = request.method, request.url.path.removeprefix(ROOT)
@@ -278,10 +309,13 @@ class Transport:
             n = self.next_pr
             self.next_pr += 1
             self.pulls[n] = {
-                **pull(n, TIP),
+                **pull(n, self.refs.get(data["head"], TIP)),
                 "draft": data["draft"],
                 "body": data["body"],
-                "head": {**pull(n, TIP)["head"], "ref": data["head"]},
+                "head": {
+                    **pull(n, self.refs.get(data["head"], TIP))["head"],
+                    "ref": data["head"],
+                },
                 "title": data["title"],
             }
             return response(self.pulls[n], 201)
@@ -298,6 +332,19 @@ class Transport:
                     ]
                 )
             if len(bits) == 4 and bits[3] == "merge":
+                if hasattr(self, "batch_members"):
+                    assert method == "PUT" and data == {
+                        "sha": self.pulls[n]["head"]["sha"],
+                        "merge_method": "squash",
+                    }
+                    if self.merge_mode != 200:
+                        return response(api_error("refused"), self.merge_mode)
+                    sha = self.batch_commit(self.refs["main"], data["sha"])
+                    self.pulls[n].update(
+                        merged=True, state="closed", merge_commit_sha=sha
+                    )
+                    self.refs["main"] = sha
+                    return response({"merged": True, "sha": sha, "message": "merged"})
                 assert method == "PUT" and data == {
                     "sha": HEAD,
                     "merge_method": "squash",
@@ -327,6 +374,19 @@ class Transport:
             return response(self.pulls[n])
         if path == "/actions/runs":
             sha = params["head_sha"]
+            if hasattr(self, "batch_members"):
+                runs = [
+                    r
+                    for r in self.member_runs + self.train_runs
+                    if r["head_sha"] == sha
+                ]
+                return response(
+                    {
+                        **recorded("GET", "/actions/runs"),
+                        "total_count": len(runs),
+                        "workflow_runs": runs,
+                    }
+                )
             return response(
                 {
                     **recorded("GET", "/actions/runs"),
@@ -370,6 +430,26 @@ class Transport:
                 None if found else api_error("Not Found"), 204 if found else 404
             )
         if path == "/merges":
+            if hasattr(self, "batch_members"):
+                number = next(
+                    n for n, sha in self.batch_members.items() if sha == data["head"]
+                )
+                if number in self.conflicts:
+                    return response(api_error("merge conflict"), 409)
+                tip = self.batch_commit(
+                    self.refs[data["base"]], data["head"], merge=True
+                )
+                self.refs[data["base"]] = tip
+                self.train_runs.append(
+                    run(
+                        tip,
+                        conclusion="failure"
+                        if self.culprit
+                        and self.batch_members[self.culprit] in self.contents[tip]
+                        else "success",
+                    )
+                )
+                return response(self.rest_commit(tip), 201)
             self.refs[data["base"]] = TIP
             return response(
                 self.rest_commit(TIP),
@@ -378,7 +458,7 @@ class Transport:
         if path.startswith("/git/commits/"):
             return response(self.commits[path.split("/")[-1]])
         if path.startswith("/commits/") and path.endswith("/statuses"):
-            return response(self.statuses)
+            return response(self.statuses_by_sha.get(path.split("/")[2], []))
         if path.startswith("/commits/"):
             return response(self.rest_commit(path.split("/")[-1]))
         if path.startswith("/statuses/"):
@@ -392,6 +472,7 @@ class Transport:
                 **data,
             }
             self.statuses.append(status)
+            self.statuses_by_sha.setdefault(path.split("/")[-1], []).append(status)
             return response(status, 201)
         raise AssertionError((method, path, data, params))
 
@@ -952,7 +1033,7 @@ def test_tick_completion_order(monkeypatch):
     t.train_runs = [run(second_sha, updated_at="2026-11-06T02:00:00Z")]
     assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
     assert [e["pr"] for e in ctx.store["value"]["fifo"]] == [2, 1]
-    assert ctx.starts[0][0]["pr"] == 2
+    assert ctx.starts[0][0]["members"][0]["pr"] == 2
 
 
 def test_cas_conflict_preserves_concurrent_fifo(monkeypatch):
