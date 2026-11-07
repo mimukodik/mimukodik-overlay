@@ -10,14 +10,34 @@ from test_pr_open import BASE, BRANCH, HEAD, delivery_args, machine_block, porta
 TARGET = 'mimukodik/mimukodik-overlay'
 
 
+class FakeClock:
+    def __init__(self):
+        self.now, self.sleeps = 0.0, []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    fake = FakeClock()
+    monkeypatch.setattr(pr_open, 'time', fake, raising=False)
+    return fake
+
+
 class RemoteState:
     def __init__(self, monkeypatch, *, origin='git@github.com:mimukodik/mimukodik-overlay.git',
                  pr_repo=TARGET, pr_branch=BRANCH, branch_after=None, pr_after=None,
-                 push_code=0, actor='greg0x', unreadable=None):
+                 push_code=0, actor='greg0x', unreadable=None, pr_lag=0):
         self.origin = origin
         self.pr_repo, self.pr_branch = pr_repo, pr_branch
         self.branch_after, self.pr_after = branch_after, pr_after
         self.push_code, self.actor, self.unreadable = push_code, actor, unreadable
+        self.pr_lag = pr_lag
         self.remote = {(TARGET, BRANCH): BASE, ('mimukodik/porta', BRANCH): BASE}
         self.pushed = False
         self.calls, self.effects, self.bodies = [], [], []
@@ -52,8 +72,11 @@ class RemoteState:
             if self.unreadable and self.unreadable in path:
                 return subprocess.CompletedProcess(cmd, 1, stdout='')
             if '/pulls/' in path:
+                lagging = self.pushed and self.pr_lag > 0
+                if lagging:
+                    self.pr_lag -= 1
                 value = json.dumps({'head': {'repo': {'full_name': self.pr_repo},
-                    'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed else BASE},
+                    'ref': self.pr_branch, 'sha': (self.pr_after or self.remote[TARGET, BRANCH]) if self.pushed and not lagging else BASE},
                     'base': {'ref': 'main'}})
             elif path.endswith(('/branches/main', '/branches/deploy')):
                 value = json.dumps({'commit': {'sha': BASE}})
@@ -162,11 +185,28 @@ def test_update_target_mismatch_refuses_before_push(tmp_path, monkeypatch, capsy
     assert 'forks are not supported' in capsys.readouterr().err
 
 
-def test_update_checks_pr_sha_after_push(tmp_path, monkeypatch, capsys):
+def test_update_checks_pr_sha_after_push(tmp_path, monkeypatch, capsys, clock):
     state = RemoteState(monkeypatch, pr_after=BASE)
     assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
     assert state.remote[TARGET, BRANCH] == HEAD
     assert state.effects == [['git', 'push', '-u', 'origin', BRANCH]]
+    assert 'PR head is not the accepted full commit' in capsys.readouterr().err
+    assert sum(clock.sleeps) >= pr_open.PR_HEAD_WAIT_SECONDS
+    assert state.bodies == []
+
+
+def test_update_waits_for_a_lagging_pr_head_then_edits(tmp_path, monkeypatch, clock):
+    state = RemoteState(monkeypatch, pr_lag=2)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 0
+    assert clock.sleeps == [pr_open.PR_HEAD_POLL_SECONDS] * 2
+    assert len(state.bodies) == 1
+
+
+def test_update_refuses_a_foreign_pr_head_without_waiting(tmp_path, monkeypatch, capsys, clock):
+    state = RemoteState(monkeypatch, pr_after='c' * 40)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    assert clock.sleeps == []
+    assert state.bodies == []
     assert 'PR head is not the accepted full commit' in capsys.readouterr().err
 
 

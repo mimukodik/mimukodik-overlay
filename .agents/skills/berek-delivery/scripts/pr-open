@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from enum import Enum
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
@@ -500,11 +501,36 @@ def read_target(repo: Repository, path: str) -> object | VerdictFailure:
         return target_refusal(f"cannot read publication target {path}; nothing further published")
 
 
+PR_HEAD_WAIT_SECONDS = 30
+PR_HEAD_POLL_SECONDS = 2
+
+
+def pr_head_sha(data: object) -> object:
+    head = data.get("head") if isinstance(data, dict) else None
+    return head.get("sha") if isinstance(head, dict) else None
+
+
+def read_pr_after_push(repo: Repository, path: str, sha: str | None,
+                       before: str | None) -> object | VerdictFailure:
+    deadline = time.monotonic() + PR_HEAD_WAIT_SECONDS
+    while True:
+        data = read_target(repo, path)
+        if (isinstance(data, VerdictFailure) or sha is None or before is None or before == sha
+                or pr_head_sha(data) != before or time.monotonic() >= deadline):
+            return data
+        time.sleep(PR_HEAD_POLL_SECONDS)
+
+
 def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None = None,
-                    pending: bool = False) -> VerdictFailure | None:
-    data = read_target(repo, f"pulls/{quote(number, safe='')}")
+                    pending: bool = False, before: str | None = None) -> VerdictFailure | None:
+    data = read_pr_after_push(repo, f"pulls/{quote(number, safe='')}", sha, before)
     if isinstance(data, VerdictFailure):
         return data
+    return check_pr_data(repo, branch, data, sha, pending)
+
+
+def check_pr_data(repo: Repository, branch: str, data: object, sha: str | None,
+                  pending: bool) -> VerdictFailure | None:
     head = data.get("head") if isinstance(data, dict) else None
     head_repo = head.get("repo") if isinstance(head, dict) else None
     full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
@@ -533,14 +559,14 @@ def check_push_target(repo: Repository) -> VerdictFailure | None:
 
 
 def check_published_target(repo: Repository, branch: str, sha: str, update: str | None,
-                           pending: bool = False) -> VerdictFailure | None:
+                           pending: bool = False, before: str | None = None) -> VerdictFailure | None:
     data = read_target(repo, f"branches/{quote(branch, safe='')}")
     if isinstance(data, VerdictFailure):
         return data
     commit = data.get("commit") if isinstance(data, dict) else None
     if not isinstance(commit, dict) or commit.get("sha") != sha:
         return target_refusal("published branch in --repo is not the accepted full commit; no PR created or edited")
-    return check_pr_target(repo, branch, update, sha, pending) if update else None
+    return check_pr_target(repo, branch, update, sha, pending, before) if update else None
 
 
 def report_refusal(failure: VerdictFailure) -> int:
@@ -670,8 +696,12 @@ def main(argv: list[str]) -> int:
             return 2
     if reviewed_repo:
         failure = check_push_target(repo)
+        before = None
         if failure is None and args.update:
-            failure = check_pr_target(repo, head, args.update, pending=args.review_pending)
+            data = read_target(repo, f"pulls/{quote(args.update, safe='')}")
+            failure = data if isinstance(data, VerdictFailure) else check_pr_data(
+                repo, head, data, None, args.review_pending)
+            before = pr_head_sha(data) if isinstance(pr_head_sha(data), str) else None
         if failure is not None:
             return report_refusal(failure)
         try:
@@ -685,7 +715,7 @@ def main(argv: list[str]) -> int:
         if pushed.returncode:
             print("pr-open: PushFailed: nothing published; resolve the push failure before retrying", file=sys.stderr)
             return pushed.returncode
-        failure = check_published_target(repo, head, sha, args.update, args.review_pending)
+        failure = check_published_target(repo, head, sha, args.update, args.review_pending, before)
         if failure is not None:
             return report_refusal(failure)
     published = subprocess.run(cmd, check=False).returncode
