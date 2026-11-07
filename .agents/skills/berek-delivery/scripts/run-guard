@@ -1,0 +1,43 @@
+# Stop-rule guard for briefed Pixi runs (BER-1784). The rules are Bob's
+# .bob/briefs/pixi-run-stop-rules.md; the body below is its guard script,
+# unchanged, so a brief names this file instead of pasting the script.
+#
+# Usage, from the brief's bash:
+#   SCRATCH=/tmp/<issue>-scratch G=$HOME/state/<issue>-guard
+#   . "$HOME/github/mimukodik/mimukodik-overlay/.agents/skills/berek-delivery/scripts/run-guard"
+#   chk <step>     # before each heavy step; exits 2 once a stop rule fired
+#   kill "$GUARD"; psi_summary
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  echo "run-guard: source it (. run-guard); run as a command it cannot define chk or GUARD in your shell" >&2
+  exit 2
+fi
+G=${G:-$HOME/state/guard}; mkdir -p "$G"; rm -f "$G/stop" "$HOME/state/guard.stop"
+psi() { awk -v k="$2" '$1==k{split($2,x,"="); print x[2]+0}' "$1" 2>/dev/null || echo 0; }
+ev() { awk -v k="$1" '$1==k{print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || echo 0; }
+MAX0=$(ev max); OOM0=$(ev oom); OK0=$(ev oom_kill); NOOM0=$(awk '$1=="oom_kill"{print $2}' /proc/vmstat 2>/dev/null || echo 0)
+( CF=""
+  while :; do
+    r=""; now=$(date +%s)
+    a=$(awk '/^MemAvailable/{print $2}' /proc/meminfo); [ "${a:-0}" -lt 3145728 ] && r="$r memavail_k=$a"
+    sw=$(awk '/^SwapTotal/{t=$2} /^SwapFree/{f=$2} END{print t-f}' /proc/meminfo); [ "${sw:-0}" -gt 0 ] && r="$r swap_used_k=$sw"
+    [ "$(ev max)" -gt "$MAX0" ] && r="$r cgroup_memory_max_events=$(ev max)"
+    [ "$(ev oom)" -gt "$OOM0" ] || [ "$(ev oom_kill)" -gt "$OK0" ] && r="$r cgroup_oom=$(ev oom)/$(ev oom_kill)"
+    no=$(awk '$1=="oom_kill"{print $2}' /proc/vmstat 2>/dev/null || echo 0); [ "${no:-0}" -gt "$NOOM0" ] && r="$r node_oom_kill=$no"
+    dg=$(df -Pk /home/agent/work | awk 'NR==2{print int($4/1048576)}'); [ "${dg:-0}" -lt 60 ] && r="$r disk_avail_gib=$dg"
+    cf=$(psi /sys/fs/cgroup/memory.pressure full)
+    if awk -v v="$cf" 'BEGIN{exit !(v>20)}'; then CF=${CF:-$now}; [ $((now-CF)) -ge 60 ] && r="$r cgroup_mem_full_avg10=$cf for 60s"; else CF=""; fi
+    nf=$(psi /proc/pressure/memory full)
+    [ -f "$HOME/state/guard.stop" ] && r="$r external=$(head -c 200 "$HOME/state/guard.stop")"
+    echo "$now $a $sw $(psi /proc/pressure/memory some)/$nf $(psi /proc/pressure/io some)/$(psi /proc/pressure/io full) $(psi /sys/fs/cgroup/memory.pressure some)/$cf" >> "$G/psi.log"
+    if [ -n "$r" ]; then echo "$now$r" > "$G/stop"; pkill -TERM -f 'vitest|pnpm install|turbo|playwright' 2>/dev/null; break; fi
+    sleep 2
+  done ) &
+GUARD=$!
+chk() {
+  if [ -n "${SCRATCH:-}" ] && [ -d "$SCRATCH" ]; then
+    sg=$(du -sxk "$SCRATCH" 2>/dev/null | awk '{print int($1/1048576)}')
+    [ "${sg:-0}" -gt "${SCRATCH_CAP_GIB:-15}" ] && echo "$(date +%s) scratch_gib=$sg over cap ${SCRATCH_CAP_GIB:-15}" > "$G/stop"
+  fi
+  if [ -f "$G/stop" ]; then echo "STOPPED-BEFORE $1: $(cat "$G/stop")"; kill "$GUARD" 2>/dev/null; echo "END $(date -u +%s)"; exit 2; fi
+}
+psi_summary() { awk '{split($4,m,"/"); split($5,i,"/"); split($6,c,"/"); if(m[1]>ms)ms=m[1]; if(m[2]>mf)mf=m[2]; if(i[1]>is)is=i[1]; if(i[2]>if_)if_=i[2]; if(c[1]>cs)cs=c[1]; if(c[2]>cf)cf=c[2]; if(NR==1||$2<mn)mn=$2} END{printf "PSI node_mem_some/full=%.2f/%.2f node_io_some/full=%.2f/%.2f cgroup_mem_some/full=%.2f/%.2f min_memavail_k=%d samples=%d\n", ms,mf,is,if_,cs,cf,mn,NR}' "$G/psi.log"; }
