@@ -34,7 +34,12 @@ def entry_events(workflows):
                                 "op": "in",
                                 "values": list(workflows),
                             },
-                            _is("body", "workflow_run.event", "pull_request"),
+                            {
+                                "source": "body",
+                                "key": "workflow_run.event",
+                                "op": "in",
+                                "values": ["pull_request", "workflow_dispatch"],
+                            },
                         ]
                     },
                     {

@@ -28,29 +28,33 @@ those events for `mimukodik/agent-native`:
 
 - `workflow_run` `completed` with conclusion `success`, `neutral` or
   `skipped`, for a workflow in `ENTRY_WORKFLOWS` (`logic.py`, today only
-  `.github/workflows/ci.yml`), started by a `pull_request` event;
+  `.github/workflows/ci.yml`), started by a `pull_request` or
+  `workflow_dispatch` event (a dispatched `ci.yml` run on a PR branch is its
+  own latest-run family and can be the run that turns the head green);
 - `pull_request` `ready_for_review` (it also starts `ci.yml`, but a head
   already green from a full run needs no new run);
 - `pull_request` `unlabeled` with the label `hold`;
 - `pull_request` `edited` with a base change.
 
 `ENTRY_WORKFLOWS` names the workflows whose completion can make a PR head
-green, and `ENTRY_EVENTS` is built from it. Only `ci.yml` is in it because it
-is the run that finishes last: on all 27 heads the queue landed from
+green, and `ENTRY_EVENTS` is built from it. Only `ci.yml` is in it because
+it is the run that finishes last: on all 27 heads the queue landed from
 2026-11-07 05:37Z to 2026-11-08 05:37Z, the last run to finish before the
-head went green was `ci.yml`. Where `plan-preview.yml` looked last (7 heads),
-it was a skipped teardown created 2 to 14 s before the land, next to the real
-trigger, and `ci.yml` had finished 1 to 150 minutes earlier. The side
-workflows (`plan-preview.yml`, `chat-template-e2e.yml`,
-`changeset-check.yml`) and main's `push` runs used to pass the filter and
-started about 280 of the window's 381 webhook ticks; 2 of those started a
-land, both teardowns of the kind above.
+head went green was `ci.yml`. Where `plan-preview.yml` looked last (7
+heads), it was a skipped teardown created 2 to 14 s before the land, next to
+the real trigger, and `ci.yml` had finished 1 to 150 minutes earlier. The
+side workflows (`plan-preview.yml`, `chat-template-e2e.yml`,
+`changeset-check.yml`) and main's `push` runs of `deploy-images.yml` used to
+pass the filter and started about 280 of the window's 381 webhook ticks; 2
+of those started a land, both teardowns of the kind above.
 
-If the rule is wrong for a head, because its last run is a side workflow or
-a `ci.yml` started by `workflow_dispatch` or `push`, no webhook tick fires
-for it. The next tick of any kind admits it, at worst the `*/30` backstop, so
-a miss costs up to 30 minutes of latency and never leaves a PR stuck. Each
-miss is measured: when a tick starts a land, it reads the run that made each
+The event check excludes `ci.yml`'s daily `schedule` run on main and any
+trigger other than the two allowed; `ci.yml` has no `push` trigger, so
+main's push runs are excluded by the path. If the rule is wrong for a head,
+because its last run is a side workflow, no webhook tick fires for it. The
+next tick of any kind admits it, at worst the `*/30` backstop, so a miss
+costs up to 30 minutes of latency and never leaves a PR stuck. Each miss is
+measured: when a tick starts a land, it reads the run that made each
 member's head green (the latest-finishing selected run, the one
 `green_completed` reads). If that run's `path` is not in `ENTRY_WORKFLOWS`
 and the land starts more than 120 s after the run's `updated_at`, the tick
@@ -60,9 +64,12 @@ when nothing missed). The output lands in
 `absurd.t_centaur_workflows.completed_payload->'output'`, where the 24-hour
 count reads it. The 120 s keeps out the teardown case above. `waited_s` is
 taken on the tick's checkpointed clock, so a replay records the same value,
-and the check uses only the runs the tick already read. A head that waited
-behind a busy lane also records a miss when its last run is a side workflow,
-so a miss is an upper bound on webhook latency, not a measurement of it.
+and the check uses only the runs the tick already read. A run with no
+`path`, from a checkpoint written before this field was kept, records no
+miss. With both events allowed, a head greened by `ci.yml` gets a webhook
+tick, so the record can only over-count: it is taken per land start, so a
+head that waited behind a busy lane, or that a retry or bisect starts again,
+can count, and its `waited_s` then includes lane wait.
 
 Opening, reopening or pushing to a head that is already green, with no new
 run, is left to the schedule. The filter is still a coarse wake: it admits
