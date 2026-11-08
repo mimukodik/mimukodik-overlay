@@ -48,7 +48,9 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
    first BER-153 CI run failed on five unused symbols a scripts-only lint had
    passed.
 3. `pr-open` runs `pnpm ci:fill` in the repository root before its one
-   push, including on `--update`, when root `package.json` defines it.
+   push, including on `--update`, when root `package.json` defines it, only
+   inside a sandbox pod (`KUBERNETES_SERVICE_HOST` is present). On a laptop
+   it skips fill and leaves every Turbo task to CI.
    - Fill plans the branch against its merge base with `origin/main`, as CI's
      pull-request event does. It runs Turbo over CI's task list,
      replaying shared-cache hits and filling misses with remote write. An already-filled head only replays hits.
@@ -67,7 +69,7 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
      the implementer's Left-to-CI file. Job names are not checked against a
      fixed list: it includes selected jobs the fill does not cover yet.
    - `--dry-run` previews the body without running fill. There is no fill
-     skip flag; publication always fills when the script exists.
+     skip flag; sandbox publication always fills when the script exists.
 4. Optionally, the suites of the packages you changed, when they are not in
    the registry yet and you need the answer before CI.
 5. A dev server for browser checks: Plan's reaches 4.2 GiB. It holds its
