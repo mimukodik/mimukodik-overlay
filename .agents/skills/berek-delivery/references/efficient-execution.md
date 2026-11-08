@@ -5,29 +5,34 @@ all required acceptance gates and keep uncertain work for review.
 
 ## Models and delegation
 
-The same roles hold in Codex and Claude Code; only the runtime names differ.
-Select the model explicitly wherever the harness exposes it.
+Select the model and effort explicitly wherever the harness exposes them.
+Implementation workers default to Sol / medium in Codex and Sonnet in Claude
+Code; use Opus for a judgment-heavy Claude slice. Bounded lookup and log
+triage use Luna in Codex or an explicitly selected Haiku in Claude Code.
 
-| Role | Codex | Claude Code |
-| --- | --- | --- |
-| Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
-| Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
-| Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
-| Independent reviewer | `spawn_agent` Sol / high, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
-| Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
-| Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
-| Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
+The independent reviewer comes from the implementer's provider:
 
-- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex;
+| Implementer's provider | Independent fresh-context reviewer |
+| --- | --- |
+| Anthropic (Claude) | Claude: `Agent` general-purpose, `model: opus`, high effort, fresh context; or the `code-review` skill with Opus at high effort |
+| OpenAI (Codex or Pixi) | Codex: `spawn_agent` Sol / high, fresh context |
+
+Implementation includes the implementation itself, its independent
+fresh-context review, and working through that review's fixes. The
+implementer owns all of it. By default the coordinator leaves review to the
+implementer and adds none. When the coordinator judges that risk and
+complexity call for it, it may ask for another review.
+
+- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna` in Codex;
   `sonnet`, `opus`, `haiku`, `fable` in Claude Code. In Claude Code the
   `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker
   spawned without a model; pass `haiku` or `opus` explicitly. Verify that
   the required models and tools are actually available before planning work
   around them; prompt text, documentation or an interface label is not
   runtime capability. Prompt text does not switch the active model or
-  configure deployed routing: in berek the coordinator harness and model
-  come from the sandbox values and the bot flags (`--sonnet`, `--opus`,
-  `--haiku`, `--fable` select Claude Code for a turn; the default is Codex).
+  configure deployed routing: in berek the harness and model come from the
+  sandbox values and the bot flags (`--sonnet`, `--opus`, `--haiku`, `--fable`
+  select Claude Code for a turn; the default is Codex).
   If the requested model is unavailable or the parent cannot switch, report
   that once and state the actual model or uncertainty; never claim a switch.
 - The session that receives the task is the coordinator. Do not spawn a
@@ -36,15 +41,6 @@ Select the model explicitly wherever the harness exposes it.
   wait or completion notification, never a sleep loop. Judge delegation by
   expected rework and coordination as well as model price; a small direct
   task needs no worker, and explicitly mechanical work uses tools directly.
-- Reserve the escalation model for consequential authorization/security or
-  architecture questions, or debugging that remains unresolved after a
-  bounded attempt. State the concrete reason and give it only the necessary
-  context. Before an escalation spawn, name the unresolved decision or failed
-  bounded attempt in the parent trace; if neither exists, use the default
-  tier. Ordinary reviews do not automatically need escalation. Do not repeat
-  failed approaches indefinitely on a cheaper model. During unattended work,
-  escalate a technical impasse and continue other eligible work. Stop only
-  when the next dependent action requires a concrete decision from the user.
 - Route by unresolved decisions, not issue size or repository count. Keep the
   default coordinator when the contract is settled, even for substantial
   implementation. Schedule escalation before implementation only when the task
@@ -55,10 +51,9 @@ Select the model explicitly wherever the harness exposes it.
   on the default tier even when it touches those topics. Do not escalate from
   issue keywords alone.
 - Prefer a bounded design review when the consequential decision can be
-  isolated. Recommend an escalation-tier coordinator at task launch only when
-  several consequential, coupled decisions must be resolved throughout the
-  work. Once contracts are stable, delegate implementation and verification to
-  the default tier. This recommendation does not switch the active model.
+  isolated. The coordinator stays.
+  Once contracts are stable, delegate implementation and verification to
+  the default tier. This guidance does not switch the active model.
 - Default to one implementation worker followed by one independent reviewer.
   Add a second implementation worker only when work divides across clear
   contracts or files, independent review remains available, and the
@@ -80,8 +75,8 @@ Select the model explicitly wherever the harness exposes it.
   full-history forks; the coordinator's own reading of its diff is not the
   independent review. Each fix round needs a new verdict on its new head.
   The reviewer writes no fixes: it does not change the
-  code under review, commit or push. Fixing the findings is someone else's
-  work, and the fix gets a fresh review.
+  code under review, commit or push. The implementer fixes the findings,
+  and the fix gets a fresh review.
 - The coordinator runs the shared checks (tests, typecheck, lint, builds, a
   dev server or a browser fixture), and the other agents read their output
   from its log file. Parallel agents would otherwise run the same command

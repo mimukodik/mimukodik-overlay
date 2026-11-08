@@ -31,22 +31,47 @@ def test_skill_traces_before_trusting_issue_evidence() -> None:
     ) in text
 
 
-def reviewer_row() -> list[str]:
-    rows = [
-        line
-        for line in (SKILL / "references" / "efficient-execution.md").read_text(encoding="utf-8").splitlines()
-        if line.startswith("| Independent reviewer |")
-    ]
-    assert len(rows) == 1
-    cells = [c.strip() for c in rows[0].strip("|").split("|")]
-    assert len(cells) == 3
-    return cells
+def test_independent_reviewer_follows_implementer_provider() -> None:
+    raw = (SKILL / "references" / "efficient-execution.md").read_text()
+    text = " ".join(raw.split())
+    assert "The independent reviewer comes from the implementer's provider" in text
+    assert (
+        "| Anthropic (Claude) | Claude: `Agent` general-purpose, `model: opus`, high effort, fresh context; "
+        "or the `code-review` skill with Opus at high effort |"
+    ) in text
+    assert "| OpenAI (Codex or Pixi) | Codex: `spawn_agent` Sol / high, fresh context |" in text
+    rows = [row for row in raw.splitlines() if row.startswith("|")]
+    assert len(rows) == 4
+    assert rows[0] == "| Implementer's provider | Independent fresh-context reviewer |"
+    assert not any("exception" in row.lower() for row in rows)
+    assert "Implementation includes the implementation itself, its independent fresh-context review, " in text
+    assert "and working through that review's fixes. The implementer owns all of it" in text
+    assert "By default the coordinator leaves review to the implementer and adds none" in text
+    assert (
+        "When the coordinator judges that risk and complexity call for it, it may ask for another review"
+    ) in text
 
 
-def test_independent_reviewer_runs_sol_high() -> None:
-    _role, codex, claude = reviewer_row()
-    assert "`spawn_agent` Sol / high, fresh context" in codex and "medium" not in codex
-    assert "`Agent` general-purpose, `model: opus`, fresh context" in claude and "`code-review` skill at high effort" in claude
+def test_claude_workers_have_model_floor_and_runtime_ids() -> None:
+    text = squeezed(SKILL / "references" / "efficient-execution.md")
+    assert "`CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker spawned without a model" in text
+    assert "`sonnet`, `opus`, `haiku`, `fable` in Claude Code" in text
+    assert "pass `haiku` or `opus` explicitly" in text
+
+
+def test_shared_policy_omits_local_execution_rules() -> None:
+    text = squeezed(SKILL / "references" / "efficient-execution.md")
+    for term in ("pane", "quota", "Astra", "advisor", "the work waits"):
+        assert term not in text
+    readme = squeezed(SKILL.parents[2] / "README.md")
+    defaults = readme.split("## Execution defaults", 1)[1].split("A kickoff", 1)[0]
+    assert "Claude implementations get a Claude reviewer" in defaults
+    assert "Codex or Pixi implementations get a Codex reviewer" in defaults
+    assert "The implementer owns review and fixes" in defaults
+    assert "adds no review by default" in defaults
+    assert "may request another when risk and complexity call for it" in defaults
+    for term in ("pane", "quota", "Astra", "advisor", "the work waits"):
+        assert term not in defaults
 
 
 def test_reviewer_packet_has_whole_functions_and_temporary_logging() -> None:
