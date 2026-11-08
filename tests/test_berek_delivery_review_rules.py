@@ -31,30 +31,47 @@ def test_skill_traces_before_trusting_issue_evidence() -> None:
     ) in text
 
 
-def test_independent_reviewer_follows_implementation_runtime() -> None:
-    text = squeezed(SKILL / "references" / "efficient-execution.md")
-    assert "selected by the implementer's runtime, not the coordinator's runtime" in text
-    assert "| Codex or Pixi | Codex worker: `spawn_agent` Sol / high, fresh context |" in text
+def test_independent_reviewer_follows_implementer_provider() -> None:
+    raw = (SKILL / "references" / "efficient-execution.md").read_text()
+    text = " ".join(raw.split())
+    assert "The independent reviewer comes from the implementer's provider" in text
     assert (
-        "| Claude Code (exception) | May use `Agent` general-purpose, `model: opus`, fresh context, "
-        "or the `code-review` skill at high effort |"
+        "| Anthropic (Claude) | Claude: `Agent` general-purpose, `model: opus`, high effort, fresh context; "
+        "or the `code-review` skill with Opus at high effort |"
     ) in text
-    rows = (SKILL / "references" / "efficient-execution.md").read_text().splitlines()
-    assert not any(row.startswith("| Independent reviewer |") for row in rows)
-    assert "A Codex worker's own fresh-context subagent review is the independent review and counts" in text
-    assert "the coordinating lane adds no second review" in text
+    assert "| OpenAI (Codex or Pixi) | Codex: `spawn_agent` Sol / high, fresh context |" in text
+    rows = [row for row in raw.splitlines() if row.startswith("|")]
+    assert len(rows) == 4
+    assert rows[0] == "| Implementer's provider | Independent fresh-context reviewer |"
+    assert not any("exception" in row.lower() for row in rows)
+    assert "Implementation includes the implementation itself, its independent fresh-context review, " in text
+    assert "and working through that review's fixes. The implementer owns all of it" in text
+    assert "By default the coordinator leaves review to the implementer and adds none" in text
+    assert (
+        "When the coordinator judges that risk and complexity call for it, it may ask for another review"
+    ) in text
 
 
-def test_claude_coordinator_defaults_to_codex_workers() -> None:
+def test_claude_workers_have_model_floor_and_runtime_ids() -> None:
     text = squeezed(SKILL / "references" / "efficient-execution.md")
-    assert "| Implementation worker | `spawn_agent` Sol / medium, fresh context | Codex worker by default:" in text
-    assert "| Bounded lookup, log triage | `spawn_agent` Luna | Codex worker by default: Luna |" in text
-    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in text
-    assert "When Codex is at its limit, the work waits" in text
-    assert "There is no Claude fallback for a worker role" in text
-    assert "`codex exec -m gpt-6-astra -s read-only`" in text
-    assert "question, the evidence and the options, never the transcript" in text
-    assert "running sessions must not call the `advisor` tool" in text
+    assert "`CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker spawned without a model" in text
+    assert "`sonnet`, `opus`, `haiku`, `fable` in Claude Code" in text
+    assert "pass `haiku` or `opus` explicitly" in text
+
+
+def test_shared_policy_omits_local_execution_rules() -> None:
+    text = squeezed(SKILL / "references" / "efficient-execution.md")
+    for term in ("pane", "quota", "Astra", "advisor", "the work waits"):
+        assert term not in text
+    readme = squeezed(SKILL.parents[2] / "README.md")
+    defaults = readme.split("## Execution defaults", 1)[1].split("A kickoff", 1)[0]
+    assert "Claude implementations get a Claude reviewer" in defaults
+    assert "Codex or Pixi implementations get a Codex reviewer" in defaults
+    assert "The implementer owns review and fixes" in defaults
+    assert "adds no review by default" in defaults
+    assert "may request another when risk and complexity call for it" in defaults
+    for term in ("pane", "quota", "Astra", "advisor", "the work waits"):
+        assert term not in defaults
 
 
 def test_reviewer_packet_has_whole_functions_and_temporary_logging() -> None:

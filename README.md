@@ -186,16 +186,14 @@ desktop OAuth configuration or tokens into them.
 ## Execution defaults
 
 The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
-keys independent review on the implementer. Codex or Pixi work gets one
-fresh-context subagent review inside Codex; the coordinating lane adds no
-second review. Claude Code keeps the coordinator; implementer, reviewer and
-explorer default to Codex. Escalation is Astra via Codex, and work waits when
-Codex is at its limit. The delivery skills and sandbox persona route to that
-one policy. This is agent guidance, not a change to harness or deployed model
-settings: berek sets the sandbox default (Codex, medium); on a desktop the
-person launching sets the coordinator model. Verify the actual model rather
-than relying on prompt wording. Apply the normal post-merge refresh above;
-existing sessions may retain older guidance.
+selects the independent fresh-context reviewer by the implementer's provider:
+Claude implementations get a Claude reviewer; Codex or Pixi implementations
+get a Codex reviewer. The implementer owns review and fixes. The coordinator
+adds no review by default, but may request another when risk and complexity
+call for it. The delivery skills and sandbox persona use that policy. Verify
+the actual model and available tools; prompt wording does not change runtime
+settings. Apply the normal post-merge refresh above; existing sessions may
+retain older guidance.
 
 A kickoff names the issue and plan links, the workspace, scope in and out
 and the requested finish; it does not restate this policy or assign models
