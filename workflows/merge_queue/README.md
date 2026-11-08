@@ -48,6 +48,14 @@ side workflows (`plan-preview.yml`, `chat-template-e2e.yml`,
 pass the filter and started about 280 of the window's 381 webhook ticks; 2
 of those started a land, both teardowns of the kind above.
 
+`NON_GATING_WORKFLOWS` (`logic.py`, today only `plan-preview.yml`) names the
+workflows that don't guard main. `latest_runs` drops their runs, so they
+never decide a verdict, gate coverage or `green_completed`. Removing `hold`
+starts both a tick and a plan-preview teardown that runs for about 12 s;
+while the teardown counted, the tick read the head as `pending`, and nothing
+re-ticked when it finished (BER-1894). Any other workflow gates admission
+until it is declared here.
+
 The event check excludes `ci.yml`'s daily `schedule` run on main and any
 trigger other than the two allowed; `ci.yml` has no `push` trigger, so
 main's push runs are excluded by the path. If the rule is wrong for a head,
