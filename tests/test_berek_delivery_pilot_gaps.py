@@ -222,9 +222,13 @@ def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
         "Put the summary line in your reply.",
         "Start that reply line with `guard-summary:`.",
         "Route the image-gap comment to the platform lane.",
+        "Reuse one temp directory per job kind instead of creating a new one per job.",
+        "Do not delete files yourself; the sandbox's command review refuses `rm -rf`.",
+        "The sandbox discards `$SCRATCH` when the run ends.",
     ):
         assert sentence in text, sentence
     assert '. "$BD/run-guard"' in text
+    assert "Delete each job's temp directories" not in text
     assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in resources
 
 

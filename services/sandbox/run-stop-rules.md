@@ -25,10 +25,12 @@ Follow the persona's guard-stop rule when `chk` prints a stop.
 
 Use one scratch directory per run: `SCRATCH=/tmp/<issue-id>-scratch`.
 Put all temp directories, `RUNNER_TEMP`, moved-aside output and bulky logs
-under `$SCRATCH`. Delete each job's temp directories after you capture its
-report lines. Keep only reports and summaries in `$HOME/state`.
+under `$SCRATCH`. Reuse one temp directory per job kind instead of creating
+a new one per job. Do not delete files yourself; the sandbox's command review
+refuses `rm -rf`. Keep only reports and summaries in `$HOME/state`.
 Before a heavy step, `chk` stops the run if scratch is over `SCRATCH_CAP_GIB`.
-The default cap lives in `run-guard`.
+The default cap lives in `run-guard`. The sandbox discards `$SCRATCH` when the
+run ends.
 
 ## Start, check and end
 
