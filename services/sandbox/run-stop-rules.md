@@ -25,8 +25,10 @@ Follow the persona's guard-stop rule when `chk` prints a stop.
 
 Use one scratch directory per run: `SCRATCH=/tmp/<issue-id>-scratch`.
 Put all temp directories, `RUNNER_TEMP`, moved-aside output and bulky logs
-under `$SCRATCH`. Delete each job's temp directories after you capture its
-report lines. Keep only reports and summaries in `$HOME/state`.
+under `$SCRATCH`. Reuse one temp directory per job kind instead of creating
+a new one per job. Do not run delete commands on scratch yourself; the
+sandbox's command review refuses `rm -rf`. Cleanup that a repo's own tools or
+`run-guard` do is fine. Keep only reports and summaries in `$HOME/state`.
 Before a heavy step, `chk` stops the run if scratch is over `SCRATCH_CAP_GIB`.
 The default cap lives in `run-guard`.
 
@@ -46,6 +48,7 @@ Run the steps in the same shell that sourced the guard.
 `chk` and `GUARD` exist only in that shell. Call `chk <step-name>` before each
 heavy step (install, each gate job and each browser run).
 End with `kill "$GUARD"; psi_summary`. Put the summary line in your reply.
+Start that reply line with `guard-summary:`.
 
 ## Leases and tool preflight
 
