@@ -183,7 +183,10 @@ def test_agent_native_checks_run_cached_tasks_through_fill():
     assert "Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree `pnpm lint` yourself" in flat
     assert "`pnpm check:changed`" in section
     assert "last 40 output lines unchanged" in flat
-    assert "A failed fill is not Left-to-CI work" in flat
+    assert "publishes with a **Fill failures** list in Verification" in flat
+    assert "each failed Turbo task id and its error line" in flat
+    assert "`every Turbo task (fill failed)`" in flat
+    assert "A failed fill is not Left-to-CI work" not in flat
     assert "the branch committed" in flat
     assert "`TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN`" in flat
     assert "Fill is heavy work (browser tests, PostgreSQL) under the sandbox's memory leases" in flat

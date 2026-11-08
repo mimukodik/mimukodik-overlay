@@ -389,7 +389,8 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
                           gaps: list[str], requester: str, agent: str, fixes: bool = False,
                           partial: bool = False, preview: str = "", visual_recap: str = "",
                           fallback_reason: str | None = None, evidence_info: Evidence | None = None,
-                          gate_files: list[str] | None = None) -> str:
+                          gate_files: list[str] | None = None,
+                          fill_failures: list[tuple[str, str]] | None = None) -> str:
     evidence_info = evidence_info if evidence_info is not None else inspect_evidence(evidence)
     gate_files = gate_files or []
     gate_en, gate_hu = ci_gate_lines(gate_files)
@@ -403,8 +404,11 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
         review_hu = f"**Ellenőrzés:** {review.reviewer or '(névtelen ellenőr)'} elfogadta a `{head[:12]}` commitot; a hatókör és a megállapítások a gépi blokkban vannak."
     partial_en = "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."
     partial_hu = "Részeredmény: ez a PR nem zárja le a feladatot; lezárás előtt ellenőrizni kell a hátralévő feltételeket."
-    english = [partial_en if partial else "", brief, left_en, missing_en, review_en]
-    mirror = [gate_hu, partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
+    failure_list = "\n".join(f"- `{task}`: {error}" for task, error in fill_failures or [])
+    failures_en = "## Verification\n\n**Fill failures:**\n\n" + failure_list if failure_list else ""
+    failures_hu = "## Ellenőrzés\n\n**Sikertelen fill-feladatok:**\n\n" + failure_list if failure_list else ""
+    english = [partial_en if partial else "", brief, failures_en, left_en, missing_en, review_en]
+    mirror = [gate_hu, partial_hu if partial else "", hungarian, failures_hu, left_hu, missing_hu, review_hu]
     machine = dict(issue=issue, head=head, base=base, reviewer=review and review.reviewer,
                    model=review and review.model, effort=review and review.effort,
                    accepted_commit=review and review.accepted_commit,
@@ -431,49 +435,91 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-class FillFailure(NamedTuple):
+class FillSetupFailure(NamedTuple):
     detail: str
 
 
-def fill_cache(head: str) -> list[str] | FillFailure:
+class FillResult(NamedTuple):
+    jobs: list[str]
+    failures: list[tuple[str, str]]
+
+
+class FillOutput:
+    """Read Turbo's summaries while retaining diagnostics outside the printed tail."""
+
+    def __init__(self) -> None:
+        self.last_line = ""
+        self.task_lines: dict[str, str] = {}
+        self.task_errors: dict[str, str] = {}
+        self.failures: dict[str, str] = {}
+
+    def read(self, line: str) -> None:
+        # Strip styling only for parsing/body data; stream and tail keep the bytes.
+        clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line).rstrip("\r\n")
+        if clean.strip():
+            self.last_line = clean
+        summary = re.match(r"^\s*Failed:\s*(.+)$", clean)
+        if summary:
+            for task in summary[1].split(","):
+                task = task.strip()
+                prefix = task.replace("#", ":", 1)
+                self.failures[task] = (self.task_errors.pop(prefix, None)
+                                       or self.task_lines.get(prefix, self.last_line))
+            return
+        output = re.match(r"^(\S+): (.*)$", clean)
+        if output:
+            prefix, message = output.groups()
+            if re.match(r"^(?:ERROR: )?command finished with error", message):
+                self.task_errors[prefix] = self.task_lines.get(prefix, message)
+            else:
+                self.task_lines[prefix] = message
+
+
+def fill_cache(head: str) -> FillResult | FillSetupFailure:
     try:
         root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
                                    capture_output=True, text=True).stdout.strip())
         package = root / "package.json"
         if not package.exists():
-            return []
+            return FillResult([], [])
         data = json.loads(package.read_text(encoding="utf-8"))
         scripts = data.get("scripts", {})
         if "ci:fill" not in scripts:
-            return []
+            return FillResult([], [])
         if "KUBERNETES_SERVICE_HOST" not in os.environ:
             print("Fill skipped: not in a sandbox; CI runs every task.")
-            return ["every Turbo task (filled only in a sandbox)"]
+            return FillResult(["every Turbo task (filled only in a sandbox)"], [])
         checkout = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
                                   capture_output=True, text=True).stdout.strip()
         if checkout != head:
-            return FillFailure("FillSetupFailed: ci:fill must run on the selected head; check out that branch first")
+            return FillSetupFailure("FillSetupFailed: ci:fill must run on the selected head; check out that branch first")
         jobs = None
         tail = deque(maxlen=40)
+        output = FillOutput()
         with subprocess.Popen(["pnpm", "ci:fill"], cwd=root, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True) as process:
             for line in process.stdout:
                 tail.append(line)
                 print(line, end="", flush=True)
+                output.read(line)
                 if line.startswith("Left to CI:"):
                     value = line.removeprefix("Left to CI:").strip()
                     jobs = [] if value == "none" else [job.strip() for job in value.split(",") if job.strip()]
-            if process.wait():
+            status = process.wait()
+            if status:
                 print("".join(tail), end="", file=sys.stderr)
-                return FillFailure("")
+                failures = list(output.failures.items()) or [
+                    ("ci:fill", output.last_line or f"ci:fill exited with status {status}")]
+                return FillResult(jobs if jobs is not None else ["every Turbo task (fill failed)"], failures)
         if jobs is None:
-            return FillFailure("FillOutputInvalid: ci:fill succeeded without a Left to CI: line")
-        return jobs
+            return FillResult(["every Turbo task (fill failed)"], [
+                ("ci:fill", "FillOutputInvalid: ci:fill succeeded without a Left to CI: line")])
+        return FillResult(jobs, [])
     except (OSError, ValueError, AttributeError, TypeError, subprocess.CalledProcessError) as error:
-        return FillFailure(f"FillSetupFailed: {error}")
+        return FillSetupFailure(f"FillSetupFailed: {error}")
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure | FillFailure:
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure | FillSetupFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         if not args.pending_allowed:
@@ -482,9 +528,9 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
               "mark it ready only after an accepting verdict and pr-open --update", file=sys.stderr)
         review = None
     args.review_pending = review is None
-    fill_jobs = [] if args.dry_run else fill_cache(head)
-    if isinstance(fill_jobs, FillFailure):
-        return fill_jobs
+    fill = FillResult([], []) if args.dry_run else fill_cache(head)
+    if isinstance(fill, FillSetupFailure):
+        return fill
     gaps = []
 
     def content(path: str | None, gap: str) -> str:
@@ -515,7 +561,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
         gaps.append("review_metadata")
     context = content(args.context_file, "context")
     jobs = list(dict.fromkeys([line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines()
-                              if line.strip()] + fill_jobs))
+                              if line.strip()] + fill.jobs))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
     files = changed_files(args.repository, args.diff_base, head)
@@ -530,7 +576,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
                                  review=review, jobs=jobs, gaps=gaps, requester=args.requester,
                                  agent=args.agent, fixes=args.fixes, partial=args.partial,
                                  preview=preview, visual_recap=visual, fallback_reason=args.fallback_reason,
-                                 evidence_info=evidence_info, gate_files=gate_files)
+                                 evidence_info=evidence_info, gate_files=gate_files, fill_failures=fill.failures)
     words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
     if words > 400:
         print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
@@ -719,10 +765,9 @@ def main(argv: list[str]) -> int:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
         reviewed = reviewed_body(args, sha, base)
-        if isinstance(reviewed, FillFailure):
-            if reviewed.detail:
-                print(f"pr-open: {reviewed.detail}", file=sys.stderr)
-            print("Fix the fill error and run pr-open again.", file=sys.stderr)
+        if isinstance(reviewed, FillSetupFailure):
+            print(f"pr-open: {reviewed.detail}", file=sys.stderr)
+            print("Fix the fill setup and run pr-open again.", file=sys.stderr)
             return 2
         if isinstance(reviewed, VerdictFailure):
             return report_refusal(reviewed)
