@@ -220,6 +220,7 @@ def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
         "`heavy` wraps one command, never a shell or a multi-step script.",
         'End with `kill "$GUARD"; psi_summary`.',
         "Put the summary line in your reply.",
+        "Start that reply line with `guard-summary:`.",
         "Route the image-gap comment to the platform lane.",
     ):
         assert sentence in text, sentence

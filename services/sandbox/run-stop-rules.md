@@ -46,6 +46,7 @@ Run the steps in the same shell that sourced the guard.
 `chk` and `GUARD` exist only in that shell. Call `chk <step-name>` before each
 heavy step (install, each gate job and each browser run).
 End with `kill "$GUARD"; psi_summary`. Put the summary line in your reply.
+Start that reply line with `guard-summary:`.
 
 ## Leases and tool preflight
 
