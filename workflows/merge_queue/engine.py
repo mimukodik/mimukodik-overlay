@@ -10,6 +10,7 @@ from workflows.merge_queue.logic import (
     eligible,
     entrant,
     admission_run,
+    entry_missed,
     green_completed,
     image_wake,
     input_digest,
@@ -163,6 +164,7 @@ class Queue:
         )
         record = normalized(await self.ctx.kv_get(KEY))
         candidates = []
+        greened = {}
         settings = None
         for pull in pulls:
             if not candidate(pull):
@@ -174,6 +176,7 @@ class Queue:
                 ],
             )
             if eligible(pull, runs):
+                greened[(pull["number"], pull["head"]["sha"])] = runs
                 digest = None
                 if str(pull["number"]) in record.get("deferred", {}):
                     if settings is None:
@@ -235,7 +238,11 @@ class Queue:
                         )
                     ),
                 )
-            return {"started": False, "stopped": dead["task_id"]}
+            return {
+                "started": False,
+                "stopped": dead["task_id"],
+                "entry_workflow_missed": [],
+            }
         if holder:
             await self.step(
                 "start",
@@ -249,7 +256,14 @@ class Queue:
                     idempotency_key=land_key(holder),
                 ),
             )
-        return {"started": bool(holder)}
+        missed = [
+            miss
+            for member in members(holder or {"members": []})
+            if (miss := entry_missed(member, greened[identity(member)], now))
+        ]
+        for miss in missed:
+            self.ctx.log("merge_queue_entry_workflow_missed", **miss)
+        return {"started": bool(holder), "entry_workflow_missed": missed}
 
     def dead_stop(self, holder):
         return Disposition(

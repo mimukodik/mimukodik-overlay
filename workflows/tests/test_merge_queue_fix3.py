@@ -56,6 +56,7 @@ def test_dead_holder_stops_without_resource_writes(monkeypatch, state):
         assert asyncio.run(Queue(tick, t.gh).tick()) == {
             "started": False,
             "stopped": "dead",
+            "entry_workflow_missed": [],
         }
         assert not tick.starts
         assert any(

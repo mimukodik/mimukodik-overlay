@@ -72,6 +72,7 @@ def test_tick_run_checkpoint_projection_and_memo_size(monkeypatch):
                 "workflow_id",
                 "name",
                 "display_title",
+                "path",
                 "status",
                 "conclusion",
                 "created_at",

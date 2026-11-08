@@ -9,6 +9,8 @@ import json
 from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
 
 PASSING = {"success", "neutral", "skipped"}
+ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
+ENTRY_GRACE_SECONDS = 120
 LIGHT = " · light plan"
 MARKERS = [
     r"\[skip ci\]",
@@ -133,6 +135,7 @@ def admission_run(run):
             "workflow_id",
             "name",
             "display_title",
+            "path",
             "status",
             "conclusion",
             "created_at",
@@ -146,8 +149,22 @@ def eligible(pull, runs):
     return candidate(pull) and verdict(runs) == "green"
 
 
+def green_run(runs):
+    return max(latest_runs(runs), key=lambda r: r["updated_at"])
+
+
 def green_completed(runs):
-    return max(r["updated_at"] for r in latest_runs(runs))
+    return green_run(runs)["updated_at"]
+
+
+def entry_missed(member, runs, now):
+    run = green_run(runs)
+    path = run.get("path")
+    completed = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+    waited = now - completed.timestamp()
+    if path is None or path in ENTRY_WORKFLOWS or waited <= ENTRY_GRACE_SECONDS:
+        return None
+    return {**member, "path": path, "waited_s": round(waited)}
 
 
 def skip_markers(settings, pull, commits):
