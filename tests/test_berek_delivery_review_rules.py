@@ -31,22 +31,30 @@ def test_skill_traces_before_trusting_issue_evidence() -> None:
     ) in text
 
 
-def reviewer_row() -> list[str]:
-    rows = [
-        line
-        for line in (SKILL / "references" / "efficient-execution.md").read_text(encoding="utf-8").splitlines()
-        if line.startswith("| Independent reviewer |")
-    ]
-    assert len(rows) == 1
-    cells = [c.strip() for c in rows[0].strip("|").split("|")]
-    assert len(cells) == 3
-    return cells
+def test_independent_reviewer_follows_implementation_runtime() -> None:
+    text = squeezed(SKILL / "references" / "efficient-execution.md")
+    assert "selected by the implementer's runtime, not the coordinator's runtime" in text
+    assert "| Codex or Pixi | Codex worker: `spawn_agent` Sol / high, fresh context |" in text
+    assert (
+        "| Claude Code (exception) | May use `Agent` general-purpose, `model: opus`, fresh context, "
+        "or the `code-review` skill at high effort |"
+    ) in text
+    rows = (SKILL / "references" / "efficient-execution.md").read_text().splitlines()
+    assert not any(row.startswith("| Independent reviewer |") for row in rows)
+    assert "A Codex worker's own fresh-context subagent review is the independent review and counts" in text
+    assert "the coordinating lane adds no second review" in text
 
 
-def test_independent_reviewer_runs_sol_high() -> None:
-    _role, codex, claude = reviewer_row()
-    assert "`spawn_agent` Sol / high, fresh context" in codex and "medium" not in codex
-    assert "`Agent` general-purpose, `model: opus`, fresh context" in claude and "`code-review` skill at high effort" in claude
+def test_claude_coordinator_defaults_to_codex_workers() -> None:
+    text = squeezed(SKILL / "references" / "efficient-execution.md")
+    assert "| Implementation worker | `spawn_agent` Sol / medium, fresh context | Codex worker by default:" in text
+    assert "| Bounded lookup, log triage | `spawn_agent` Luna | Codex worker by default: Luna |" in text
+    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in text
+    assert "When Codex is at its limit, the work waits" in text
+    assert "There is no Claude fallback for a worker role" in text
+    assert "`codex exec -m gpt-6-astra -s read-only`" in text
+    assert "question, the evidence and the options, never the transcript" in text
+    assert "running sessions must not call the `advisor` tool" in text
 
 
 def test_reviewer_packet_has_whole_functions_and_temporary_logging() -> None:

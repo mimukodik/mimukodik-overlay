@@ -5,29 +5,39 @@ all required acceptance gates and keep uncertain work for review.
 
 ## Models and delegation
 
-The same roles hold in Codex and Claude Code; only the runtime names differ.
+Claude Code coordinates; implementation, bounded lookup and review default
+to a Codex worker pane, or Pixi where it fits.
 Select the model explicitly wherever the harness exposes it.
 
-| Role | Codex | Claude Code |
+| Role | Codex coordinator | Claude Code coordinator |
 | --- | --- | --- |
 | Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
-| Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
-| Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
-| Independent reviewer | `spawn_agent` Sol / high, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
-| Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
-| Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
+| Implementation worker | `spawn_agent` Sol / medium, fresh context | Codex worker by default: Sol / medium, fresh context |
+| Bounded lookup, log triage | `spawn_agent` Luna | Codex worker by default: Luna |
+| Escalation | Astra, one bounded task | Astra via a Codex pane: `codex exec -m gpt-6-astra -s read-only` |
+| Rework round | `followup_task` to the same worker | continue with the same Codex worker |
 | Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
 
-- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex;
-  `sonnet`, `opus`, `haiku`, `fable` in Claude Code. In Claude Code the
-  `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker
-  spawned without a model; pass `haiku` or `opus` explicitly. Verify that
-  the required models and tools are actually available before planning work
-  around them; prompt text, documentation or an interface label is not
+The independent reviewer is selected by the implementer's runtime, not the
+coordinator's runtime:
+
+| Implementation runtime | Independent reviewer |
+| --- | --- |
+| Codex or Pixi | Codex worker: `spawn_agent` Sol / high, fresh context |
+| Claude Code (exception) | May use `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
+
+A Codex worker's own fresh-context subagent review is the independent review
+and counts; the coordinating lane adds no second review. This replaces the
+11-05 rule that refused to count a worker's own subagent review.
+
+- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex.
+  Verify that the required models and tools are actually available before
+  planning work around them; prompt text, documentation or an interface label is not
   runtime capability. Prompt text does not switch the active model or
   configure deployed routing: in berek the coordinator harness and model
   come from the sandbox values and the bot flags (`--sonnet`, `--opus`,
-  `--haiku`, `--fable` select Claude Code for a turn; the default is Codex).
+  `--haiku`, `--fable` select the Claude Code coordinator for a turn; the
+  default is Codex).
   If the requested model is unavailable or the parent cannot switch, report
   that once and state the actual model or uncertainty; never claim a switch.
 - The session that receives the task is the coordinator. Do not spawn a
@@ -36,15 +46,17 @@ Select the model explicitly wherever the harness exposes it.
   wait or completion notification, never a sleep loop. Judge delegation by
   expected rework and coordination as well as model price; a small direct
   task needs no worker, and explicitly mechanical work uses tools directly.
-- Reserve the escalation model for consequential authorization/security or
-  architecture questions, or debugging that remains unresolved after a
-  bounded attempt. State the concrete reason and give it only the necessary
-  context. Before an escalation spawn, name the unresolved decision or failed
-  bounded attempt in the parent trace; if neither exists, use the default
-  tier. Ordinary reviews do not automatically need escalation. Do not repeat
-  failed approaches indefinitely on a cheaper model. During unattended work,
-  escalate a technical impasse and continue other eligible work. Stop only
-  when the next dependent action requires a concrete decision from the user.
+- When Codex is at its limit, the work waits. There is no Claude fallback
+  for a worker role. The harnesses share one Codex account; a fallback would
+  restore the cost this policy removes.
+- Only for a high-impact decision (a one-way door, a choice Greg acts on,
+  architecture or security), ask Astra in a Codex pane with
+  `codex exec -m gpt-6-astra -s read-only`. Give it a compact brief of the
+  question, the evidence and the options, never the transcript. Keep it rare:
+  it draws on the shared Codex quota. The Fable advisor is gone; running
+  sessions must not call the `advisor` tool. Ordinary reviews do not
+  automatically need escalation. Stop only when the next dependent action
+  requires a concrete decision from the user.
 - Route by unresolved decisions, not issue size or repository count. Keep the
   default coordinator when the contract is settled, even for substantial
   implementation. Schedule escalation before implementation only when the task
@@ -55,10 +67,9 @@ Select the model explicitly wherever the harness exposes it.
   on the default tier even when it touches those topics. Do not escalate from
   issue keywords alone.
 - Prefer a bounded design review when the consequential decision can be
-  isolated. Recommend an escalation-tier coordinator at task launch only when
-  several consequential, coupled decisions must be resolved throughout the
-  work. Once contracts are stable, delegate implementation and verification to
-  the default tier. This recommendation does not switch the active model.
+  isolated. Escalation is a worker role in Codex; the coordinator stays.
+  Once contracts are stable, delegate implementation and verification to
+  the default tier. This guidance does not switch the active model.
 - Default to one implementation worker followed by one independent reviewer.
   Add a second implementation worker only when work divides across clear
   contracts or files, independent review remains available, and the
