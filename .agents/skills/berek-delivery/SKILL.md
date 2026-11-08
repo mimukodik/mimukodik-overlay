@@ -197,6 +197,14 @@ merge. That reference defines the evidence
 fields, writing rules and review handoff. The principles review stays in
 `engineering-principles/references/review.md`.
 
+When root `package.json` defines `ci:fill`, `pr-open` runs `pnpm ci:fill`
+in the repository root before its one push, also on `--update`. It streams
+output, refuses on failure with its last 40 lines unchanged, and merges the fill's `Left to CI:` jobs with
+`--left-to-ci-file` without duplicates. Fill needs the sandbox's `TURBO_API`,
+`TURBO_TEAM` and `TURBO_TOKEN` (names only), an install, and the branch committed.
+Budget for fill as [checks](references/checks.md) describes. There is no skip flag; an already-filled head replays hits.
+`--dry-run` does not fill; repositories without `ci:fill` behave as before.
+
 `scripts/` means the directory beside this SKILL.md, not the repository's own.
 No PATH change is needed. Set `BD` once for this shell, choosing your mode:
 
