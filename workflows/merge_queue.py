@@ -1,6 +1,7 @@
 """Scheduled and webhook entry, and the naturally batched land workflow."""
 
 from workflows.merge_queue.engine import handler
+from workflows.merge_queue.logic import ENTRY_WORKFLOWS
 
 WORKFLOW_NAME = "merge_queue"
 WORKFLOW_PRINCIPAL = True
@@ -11,47 +12,58 @@ def _is(source, key, value):
     return {"source": source, "key": key, "op": "equals", "value": value}
 
 
-ENTRY_EVENTS = {
-    "all": [
-        _is("body", "repository.full_name", "mimukodik/agent-native"),
-        {
-            "any": [
-                {
-                    "all": [
-                        _is("header", "x-github-event", "workflow_run"),
-                        _is("body", "action", "completed"),
-                        {
-                            "source": "body",
-                            "key": "workflow_run.conclusion",
-                            "op": "in",
-                            "values": ["success", "neutral", "skipped"],
-                        },
-                    ]
-                },
-                {
-                    "all": [
-                        _is("header", "x-github-event", "pull_request"),
-                        _is("body", "action", "ready_for_review"),
-                    ]
-                },
-                {
-                    "all": [
-                        _is("header", "x-github-event", "pull_request"),
-                        _is("body", "action", "unlabeled"),
-                        _is("body", "label.name", "hold"),
-                    ]
-                },
-                {
-                    "all": [
-                        _is("header", "x-github-event", "pull_request"),
-                        _is("body", "action", "edited"),
-                        {"source": "body", "key": "changes.base", "op": "exists"},
-                    ]
-                },
-            ]
-        },
-    ]
-}
+def entry_events(workflows):
+    return {
+        "all": [
+            _is("body", "repository.full_name", "mimukodik/agent-native"),
+            {
+                "any": [
+                    {
+                        "all": [
+                            _is("header", "x-github-event", "workflow_run"),
+                            _is("body", "action", "completed"),
+                            {
+                                "source": "body",
+                                "key": "workflow_run.conclusion",
+                                "op": "in",
+                                "values": ["success", "neutral", "skipped"],
+                            },
+                            {
+                                "source": "body",
+                                "key": "workflow_run.path",
+                                "op": "in",
+                                "values": list(workflows),
+                            },
+                            _is("body", "workflow_run.event", "pull_request"),
+                        ]
+                    },
+                    {
+                        "all": [
+                            _is("header", "x-github-event", "pull_request"),
+                            _is("body", "action", "ready_for_review"),
+                        ]
+                    },
+                    {
+                        "all": [
+                            _is("header", "x-github-event", "pull_request"),
+                            _is("body", "action", "unlabeled"),
+                            _is("body", "label.name", "hold"),
+                        ]
+                    },
+                    {
+                        "all": [
+                            _is("header", "x-github-event", "pull_request"),
+                            _is("body", "action", "edited"),
+                            {"source": "body", "key": "changes.base", "op": "exists"},
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+
+
+ENTRY_EVENTS = entry_events(ENTRY_WORKFLOWS)
 
 WEBHOOKS = [
     {

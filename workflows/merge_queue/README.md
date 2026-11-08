@@ -21,23 +21,53 @@ pushes main. `merge-train.ts` remains the manual fallback.
 
 ## Entry events
 
-A PR newly qualifies when a workflow run on its head completes, when it is
-marked ready, when `hold` comes off, or when its base changes to main. The
-webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, matches those
-events for `mimukodik/agent-native`:
+A PR newly qualifies when the CI run that decides its verdict completes,
+when it is marked ready, when `hold` comes off, or when its base changes to
+main. The webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, matches
+those events for `mimukodik/agent-native`:
 
 - `workflow_run` `completed` with conclusion `success`, `neutral` or
-  `skipped`, whatever event started the run: the member verdict reads every
-  run on the head and passes all three (a failed run cannot admit anything);
+  `skipped`, for a workflow in `ENTRY_WORKFLOWS` (`logic.py`, today only
+  `.github/workflows/ci.yml`), started by a `pull_request` event;
 - `pull_request` `ready_for_review` (it also starts `ci.yml`, but a head
   already green from a full run needs no new run);
 - `pull_request` `unlabeled` with the label `hold`;
 - `pull_request` `edited` with a base change.
 
+`ENTRY_WORKFLOWS` names the workflows whose completion can make a PR head
+green, and `ENTRY_EVENTS` is built from it. Only `ci.yml` is in it because it
+is the run that finishes last: on all 27 heads the queue landed from
+2026-11-07 05:37Z to 2026-11-08 05:37Z, the last run to finish before the
+head went green was `ci.yml`. Where `plan-preview.yml` looked last (7 heads),
+it was a skipped teardown created 2 to 14 s before the land, next to the real
+trigger, and `ci.yml` had finished 1 to 150 minutes earlier. The side
+workflows (`plan-preview.yml`, `chat-template-e2e.yml`,
+`changeset-check.yml`) and main's `push` runs used to pass the filter and
+started about 280 of the window's 381 webhook ticks; 2 of those started a
+land, both teardowns of the kind above.
+
+If the rule is wrong for a head, because its last run is a side workflow or
+a `ci.yml` started by `workflow_dispatch` or `push`, no webhook tick fires
+for it. The next tick of any kind admits it, at worst the `*/30` backstop, so
+a miss costs up to 30 minutes of latency and never leaves a PR stuck. Each
+miss is measured: when a tick starts a land, it reads the run that made each
+member's head green (the latest-finishing selected run, the one
+`green_completed` reads). If that run's `path` is not in `ENTRY_WORKFLOWS`
+and the land starts more than 120 s after the run's `updated_at`, the tick
+logs `merge_queue_entry_workflow_missed` and adds `{pr, head_sha, path,
+waited_s}` to `entry_workflow_missed` in its output (always present, `[]`
+when nothing missed). The output lands in
+`absurd.t_centaur_workflows.completed_payload->'output'`, where the 24-hour
+count reads it. The 120 s keeps out the teardown case above. `waited_s` is
+taken on the tick's checkpointed clock, so a replay records the same value,
+and the check uses only the runs the tick already read. A head that waited
+behind a busy lane also records a miss when its last run is a side workflow,
+so a miss is an upper bound on webhook latency, not a measurement of it.
+
 Opening, reopening or pushing to a head that is already green, with no new
-run, is left to the schedule. The filter is a coarse wake: it also admits
-completions on train heads, on PRs that are still pending elsewhere, and on
-main. The tick reads the current state and does nothing when nothing
+run, is left to the schedule. The filter is still a coarse wake: it admits
+`ci.yml` completions on train heads and on PRs that are still pending
+elsewhere. The tick reads the current state and does nothing when nothing
 qualifies.
 
 api-rs evaluates the filter in-process after the signature check and answers

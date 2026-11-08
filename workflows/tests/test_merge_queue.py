@@ -57,6 +57,7 @@ def run(sha=HEAD, **changes):
         "workflow_id": 1,
         "name": "CI",
         "display_title": "CI full",
+        "path": ".github/workflows/ci.yml",
         "head_sha": sha,
         "event": "pull_request",
         "status": "completed",
@@ -669,7 +670,7 @@ def test_entry_conditions(monkeypatch, field, value):
         t.pulls[1]["state"] = "closed"
     ctx.store["value"]["holder"] = None
     result = asyncio.run(Queue(ctx, t.gh).tick())
-    assert result == {"started": False}
+    assert result == {"started": False, "entry_workflow_missed": []}
     assert not ctx.store["value"]["fifo"]
     assert not land(ctx, t).get("success")
 
