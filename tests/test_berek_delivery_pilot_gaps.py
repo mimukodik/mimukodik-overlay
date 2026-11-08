@@ -197,3 +197,93 @@ def test_opening_summary_does_not_promise_every_ci_task_locally():
     flat = " ".join(text.split())
     assert "all selected CI tasks locally" not in flat
     assert "the repository gate with its cached fill and explicit Left-to-CI work" in flat
+
+
+SANDBOX = Path(__file__).resolve().parents[1] / "services/sandbox"
+STOP_RULES_PATH = "/home/agent/github/mimukodik/mimukodik-overlay/services/sandbox/run-stop-rules.md"
+
+
+def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
+    persona = (SANDBOX / "SYSTEM_PROMPT.md").read_text()
+    resources = persona.split("[Sandbox resources]", 1)[1].split("[Porta rollout]", 1)[0]
+    assert f"Every run that runs a heavy step must read `{STOP_RULES_PATH}` before that step." in resources
+    rules = SANDBOX.parents[1] / STOP_RULES_PATH.removeprefix(
+        "/home/agent/github/mimukodik/mimukodik-overlay/"
+    )
+    assert rules.is_file(), STOP_RULES_PATH
+    text = " ".join(rules.read_text().split())
+    for sentence in (
+        "These rules apply to every run that runs a heavy step.",
+        "Source the guard before the first heavy step.",
+        "Call `chk <step-name>` before each heavy step",
+        "Run the steps in the same shell that sourced the guard.",
+        "`heavy` wraps one command, never a shell or a multi-step script.",
+        'End with `kill "$GUARD"; psi_summary`.',
+        "Put the summary line in your reply.",
+        "Route the image-gap comment to the platform lane.",
+    ):
+        assert sentence in text, sentence
+    assert '. "$BD/run-guard"' in text
+    assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in resources
+
+
+def test_stop_rules_leave_all_numeric_limits_in_run_guard() -> None:
+    text = (SANDBOX / "run-stop-rules.md").read_text()
+    assert "`run-guard` defines and enforces the numeric limits" in text
+    assert "SCRATCH_CAP_GIB" in text
+    assert_no_guard_limit_declarations(text)
+
+
+def assert_no_guard_limit_declarations(text: str) -> None:
+    number = r"(?<![\w.-])\d+(?:\.\d+)?"
+    units = r"(?:[KMGT]i?B|bytes?|s|seconds?|minutes?|hours?)\b|%"
+    declaration = r"\b(?:defaults?|caps?|limits?|thresholds?|above|below|over|under|exceeds)\b|[<>]=?"
+    assert not re.search(
+        rf"(?:{number}\s*(?:{units})|(?:{declaration})[^\n.;]*{number}(?![\w-]|\.\d))",
+        text,
+        re.IGNORECASE,
+    ), text
+    limit_variable = r"SCRATCH_CAP_GIB"
+    assert not re.search(
+        rf"(?:\b{limit_variable}=\d+(?![\w.])|\$\{{{limit_variable}:[-=]\d+\}})",
+        text,
+    ), text
+
+
+@pytest.mark.parametrize("text", (
+    "The default scratch cap is 15 GiB.",
+    "Stop when PSI full avg10 is above 20 for 60 s.",
+    "Stop when node MemAvailable is below 3 GiB.",
+    "The sample interval is 2 s.",
+    "SCRATCH_CAP_GIB defaults to 15.",
+))
+def test_stop_rules_reject_copied_guard_limit_declarations(text: str) -> None:
+    with pytest.raises(AssertionError):
+        assert_no_guard_limit_declarations(text)
+
+
+@pytest.mark.parametrize("text", (
+    "See BER-1865 for the change request.",
+    "The memory pressure metric is full avg10.",
+))
+def test_stop_rules_allow_issue_ids_and_metric_names(text: str) -> None:
+    assert_no_guard_limit_declarations(text)
+
+
+@pytest.mark.parametrize("line", (
+    "SCRATCH_CAP_GIB=15",
+    "SCRATCH_CAP_GIB=${SCRATCH_CAP_GIB:-15}",
+    "SCRATCH_CAP_GIB=${SCRATCH_CAP_GIB:=15}",
+))
+def test_main_threshold_pin_rejects_copied_shell_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str,
+) -> None:
+    text = (SANDBOX / "run-stop-rules.md").read_text()
+    source_guard = '. "$BD/run-guard"'
+    assert text.count(source_guard) == 1
+    (tmp_path / "run-stop-rules.md").write_text(
+        text.replace(source_guard, f"{line}\n{source_guard}")
+    )
+    monkeypatch.setitem(globals(), "SANDBOX", tmp_path)
+    with pytest.raises(AssertionError):
+        test_stop_rules_leave_all_numeric_limits_in_run_guard()
