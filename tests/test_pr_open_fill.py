@@ -15,7 +15,8 @@ def publication(tmp_path):
     repo = tmp_path / 'repo'
     repo.mkdir()
     env = dict(os.environ, GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
-               GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+               GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid',
+               KUBERNETES_SERVICE_HOST='10.0.0.1')
     for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX'):
         env.pop(key, None)
 
@@ -67,7 +68,9 @@ if args[:2] in (['pr', 'create'], ['pr', 'edit']):
     nested = repo / 'nested'
     nested.mkdir()
 
-    def run(*extra, output=None, code=0):
+    def run(*extra, output=None, code=0, sandbox=True):
+        if not sandbox:
+            env.pop('KUBERNETES_SERVICE_HOST', None)
         if output is not None:
             env['FIXTURE_FILL_OUTPUT'] = output
         env['FIXTURE_FILL_CODE'] = str(code)
@@ -77,6 +80,28 @@ if args[:2] in (['pr', 'create'], ['pr', 'edit']):
         return result, calls, body.read_text()
 
     return repo, args, run
+
+
+def test_laptop_skips_fill_and_leaves_every_task_to_ci(publication):
+    _, _, run = publication
+    result, calls, body = run(sandbox=False)
+    assert result.returncode == 0, result.stderr
+    assert not any(c[0] == 'pnpm' for c in calls)
+    assert [c for c in calls if c[:2] == ['git', 'push']] == [
+        ['git', 'push', '-u', 'origin', BRANCH]]
+    assert result.stdout.splitlines().count(
+        'Fill skipped: not in a sandbox; CI runs every task.') == 1
+    entry = 'every Turbo task (filled only in a sandbox)'
+    assert machine_block(body)['left_to_ci'] == [entry]
+    assert f'**Left to CI:** {entry}' in body
+
+
+def test_sandbox_presence_calls_pnpm(publication):
+    _, _, run = publication
+    result, calls, _ = run()
+    assert result.returncode == 0, result.stderr
+    assert [c for c in calls if c[0] == 'pnpm'] == [['pnpm', 'ci:fill']]
+    assert 'Fill skipped:' not in result.stdout
 
 
 @pytest.mark.parametrize('update', [False, True])
@@ -112,18 +137,20 @@ def test_fill_failure_refuses_without_push_or_body_edit(publication, update, err
 
 
 @pytest.mark.parametrize('package', [None, {'scripts': {'test': 'fixture'}}, {'scripts': {}}])
-def test_repository_without_fill_keeps_body_and_never_calls_pnpm(publication, package):
+@pytest.mark.parametrize('sandbox', [False, True])
+def test_repository_without_fill_keeps_body_and_never_calls_pnpm(publication, package, sandbox):
     repo, args, run = publication
     if package is None:
         (repo / 'package.json').unlink()
     else:
         (repo / 'package.json').write_text(json.dumps(package))
-    result, calls, body = run()
+    result, calls, body = run(sandbox=sandbox)
     assert result.returncode == 0, result.stderr
     assert not any(c[0] == 'pnpm' for c in calls)
     assert machine_block(body)['left_to_ci'] == []
     assert any(c[:2] == ['git', 'push'] for c in calls)
     assert '**Left to CI:**' not in body
+    assert 'Fill skipped:' not in result.stdout
 
 
 def test_fill_none_means_no_jobs(publication):

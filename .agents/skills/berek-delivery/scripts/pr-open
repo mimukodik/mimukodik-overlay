@@ -446,6 +446,9 @@ def fill_cache(head: str) -> list[str] | FillFailure:
         scripts = data.get("scripts", {})
         if "ci:fill" not in scripts:
             return []
+        if "KUBERNETES_SERVICE_HOST" not in os.environ:
+            print("Fill skipped: not in a sandbox; CI runs every task.")
+            return ["every Turbo task (filled only in a sandbox)"]
         checkout = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
                                   capture_output=True, text=True).stdout.strip()
         if checkout != head:

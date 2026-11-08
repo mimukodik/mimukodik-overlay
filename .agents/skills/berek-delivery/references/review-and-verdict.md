@@ -42,11 +42,13 @@ before review. A skipped check is never a pass.
 
 ## 3. Finish the work, then write for the reader
 
-Run the work CI would select in your own environment before the PR, so the
+In a sandbox pod, run the work CI would select before the PR, so the
 shared Turbo cache fills and CI replays it instead of running it again.
 For mimukodik repositories whose root `package.json` defines `ci:fill`,
 `pr-open` runs `pnpm ci:fill` in the repository root before its one push,
-including on `--update`. It streams output and refuses publication on any
+including on `--update`, only inside a sandbox pod (the
+`KUBERNETES_SERVICE_HOST` name is present). On a laptop it skips fill and
+leaves every Turbo task to CI. It streams output and refuses publication on any
 fill failure; it shows the last 40 output lines unchanged and one recovery
 sentence. Fix the Turbo failure or wrapper setup error and try again. It needs the
 sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
