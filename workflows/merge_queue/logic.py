@@ -10,6 +10,7 @@ from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_ret
 
 PASSING = {"success", "neutral", "skipped"}
 ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
+NON_GATING_WORKFLOWS = (".github/workflows/plan-preview.yml",)
 ENTRY_GRACE_SECONDS = 120
 LIGHT = " · light plan"
 MARKERS = [
@@ -35,6 +36,7 @@ def newer(run, seen):
 
 
 def latest_runs(runs):
+    runs = [run for run in runs if run.get("path") not in NON_GATING_WORKFLOWS]
     newest = {}
     for run in runs:
         if light(run) and any(

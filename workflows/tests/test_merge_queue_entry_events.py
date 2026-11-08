@@ -353,8 +353,8 @@ def head_runs(ctx, last_path, waited):
     side = b.run(
         id=2,
         workflow_id=2,
-        name="Plan preview",
-        display_title="Plan preview",
+        name="Chat template E2E",
+        display_title="Chat template E2E",
         path=last_path,
         conclusion="skipped",
         updated_at=iso(ctx.now - waited),
@@ -372,14 +372,14 @@ def admit(monkeypatch, last_path, waited):
 
 
 def test_a_head_greened_by_a_side_workflow_records_a_miss(monkeypatch):
-    ctx, result = admit(monkeypatch, PLAN_PREVIEW, 600)
-    miss = {"pr": 1, "head_sha": b.HEAD, "path": PLAN_PREVIEW, "waited_s": 600}
+    ctx, result = admit(monkeypatch, CHAT_E2E, 600)
+    miss = {"pr": 1, "head_sha": b.HEAD, "path": CHAT_E2E, "waited_s": 600}
     assert result["entry_workflow_missed"] == [miss]
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
 
 
 def test_a_teardown_seconds_before_the_land_is_not_a_miss(monkeypatch):
-    ctx, result = admit(monkeypatch, PLAN_PREVIEW, 10)
+    ctx, result = admit(monkeypatch, CHAT_E2E, 10)
     assert result["entry_workflow_missed"] == []
     assert not [
         log for log in ctx.logs if log[0] == "merge_queue_entry_workflow_missed"
@@ -392,7 +392,7 @@ def test_a_head_greened_by_ci_is_not_a_miss(monkeypatch):
 
 
 def test_the_miss_replays_on_the_tick_clock(monkeypatch):
-    ctx, result = admit(monkeypatch, PLAN_PREVIEW, 600)
+    ctx, result = admit(monkeypatch, CHAT_E2E, 600)
     ctx.now += 3600
     replay = b.Context(ctx.store, ctx.task_id)
     replay.memo = ctx.memo
@@ -431,7 +431,7 @@ def test_a_head_greened_by_a_dispatched_ci_run_is_delivered(monkeypatch):
 def test_a_run_checkpointed_without_path_records_no_miss(monkeypatch):
     ctx, t = b.setup(monkeypatch)
     ctx.store["value"] = None
-    t.member_runs = head_runs(ctx, PLAN_PREVIEW, 600)
+    t.member_runs = head_runs(ctx, CHAT_E2E, 600)
     del t.member_runs[1]["path"]
     result = asyncio.run(Queue(ctx, t.gh).tick())
     assert result == {"started": True, "entry_workflow_missed": []}
@@ -447,9 +447,9 @@ def test_every_train_member_is_checked_for_a_miss(monkeypatch):
             second,
             id=2,
             workflow_id=2,
-            name="Plan preview",
-            display_title="Plan preview",
-            path=PLAN_PREVIEW,
+            name="Chat template E2E",
+            display_title="Chat template E2E",
+            path=CHAT_E2E,
             conclusion="skipped",
             updated_at=iso(ctx.now - 600),
         )
@@ -457,7 +457,7 @@ def test_every_train_member_is_checked_for_a_miss(monkeypatch):
     result = asyncio.run(Queue(ctx, t.gh).tick())
     assert [m["pr"] for m in ctx.starts[0][0]["members"]] == [1, 2]
     assert result["entry_workflow_missed"] == [
-        {"pr": 2, "head_sha": second, "path": PLAN_PREVIEW, "waited_s": 600}
+        {"pr": 2, "head_sha": second, "path": CHAT_E2E, "waited_s": 600}
     ]
 
 
