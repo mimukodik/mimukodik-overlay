@@ -68,9 +68,11 @@ if args[:2] in (['pr', 'create'], ['pr', 'edit']):
     nested = repo / 'nested'
     nested.mkdir()
 
-    def run(*extra, output=None, code=0, sandbox=True):
+    def run(*extra, output=None, code=0, sandbox=True, pnpm_missing=False):
         if not sandbox:
             env.pop('KUBERNETES_SERVICE_HOST', None)
+        if pnpm_missing:
+            env['PATH'] = str(shims)
         if output is not None:
             env['FIXTURE_FILL_OUTPUT'] = output
         env['FIXTURE_FILL_CODE'] = str(code)
@@ -117,23 +119,100 @@ def test_fill_success_pushes_once_and_merges_jobs(publication, update):
     assert machine_block(body)['left_to_ci'] == ['future-job', 'manual check', 'lint', 'build']
     assert '**Left to CI:** future-job; manual check; lint; build' in body
     assert '**CI-ra marad:** future-job; manual check; lint; build' in body
+    assert 'Fill failures' not in body
     assert 'fill progress' in result.stdout
     assert 'fixture stderr progress' in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize('error', ['Failed: @fixture/core#test',
-    'Missing required shared-cache environment: TURBO_API, TURBO_TEAM, TURBO_TOKEN',
+# Based on vercel/turborepo v2.6.1 turborepo-tests/integration/tests/run/continue.t.
+# summary/execution.rs joins failed task ids with commas;
+# visitor/mod.rs prefixes output with package:task, and visitor/exec.rs emits
+# command finished with error (a warning under --continue).
+TURBO_FAILURES = """• Packages in scope: @fixture/core, @fixture/ui, @fixture/ok
+• Running test in 3 packages
+@fixture/core:test: cache miss, executing 0123456789abcdef
+@fixture/core:test: database connection refused
+@fixture/ui:test: browser executable missing
+@fixture/core:test:  ELIFECYCLE  Command failed with exit code 1.
+@fixture/core:test: ERROR: command finished with error: command (/repo/core) pnpm run test exited (1)
+@fixture/ui:test: command finished with error, but continuing...
+@fixture/ok:test: harmless output after the failed tasks
+ Tasks:    1 successful, 3 total
+Cached:    0 cached, 3 total
+  Time:    1.23s
+Failed:    @fixture/core#test, @fixture/ui#test
+ ERROR  run failed: command exited (1)"""
+
+
+@pytest.mark.parametrize('update', [False, True])
+@pytest.mark.parametrize('left', ['', '\nLeft to CI: lint, future-job'])
+def test_fill_failure_publishes_tasks_and_errors(publication, update, left):
+    _, args, run = publication
+    Path(args[args.index('--left-to-ci-file') + 1]).write_text('lint\nmanual check\n')
+    result, calls, body = run(*(['--update', '134'] if update else []),
+                              output=TURBO_FAILURES + left, code=1)
+    assert result.returncode == 0, result.stderr
+    assert [c for c in calls if c[0] == 'pnpm'] == [['pnpm', 'ci:fill']]
+    pushes = [c for c in calls if c[:2] == ['git', 'push']]
+    assert pushes == [['git', 'push', '-u', 'origin', BRANCH]]
+    publication_call = next(c for c in calls if c[:2] == ['gh', 'pr'])
+    assert publication_call[2] == ('edit' if update else 'create')
+    assert calls.index(['pnpm', 'ci:fill']) < calls.index(pushes[0]) < calls.index(publication_call)
+    assert 'Existing PR body' not in body
+    verification = body.split('## Verification\n', 1)[1]
+    assert '**Fill failures:**' in verification
+    assert '- `@fixture/core#test`:  ELIFECYCLE  Command failed with exit code 1.' in verification
+    assert '- `@fixture/ui#test`: browser executable missing' in verification
+    assert '`@fixture/ok#test`' not in verification
+    assert 'ERROR: command finished with error' not in verification
+    assert 'command finished with error, but continuing' not in verification
+    jobs = ['lint', 'manual check', 'future-job' if left else 'every Turbo task (fill failed)']
+    assert machine_block(body)['left_to_ci'] == jobs
+    assert TURBO_FAILURES in result.stdout
+    assert TURBO_FAILURES in result.stderr
+
+
+@pytest.mark.parametrize('update', [False, True])
+def test_fill_two_groups_publish_all_failures(publication, update):
+    _, _, run = publication
+    second = """@fixture/web:build: first diagnostic
+@fixture/web:build: compiler unavailable
+@fixture/web:build: ERROR: command finished with error: command (/repo/web) pnpm run build exited (1)
+ Tasks:    0 successful, 1 total
+Failed:    @fixture/web#build
+ ERROR  run failed: command exited (1)
+Left to CI: none"""
+    # ANSI styling must not leak into the body, but remains in streamed output.
+    output = (TURBO_FAILURES + '\n' + '\n'.join(f'group progress {i}' for i in range(50))
+              + '\n' + second.replace('Failed:', '\x1b[1mFailed:\x1b[0m'))
+    result, calls, body = run(*(['--update', '134'] if update else []), output=output, code=1)
+    assert result.returncode == 0, result.stderr
+    assert len([c for c in calls if c[:2] == ['git', 'push']]) == 1
+    assert '- `@fixture/core#test`:  ELIFECYCLE  Command failed with exit code 1.' in body
+    assert '- `@fixture/ui#test`: browser executable missing' in body
+    assert '- `@fixture/web#build`: compiler unavailable' in body
+    assert machine_block(body)['left_to_ci'] == []
+    assert 'Existing PR body' not in body
+    assert '\x1b' not in body
+    assert output in result.stdout
+
+
+@pytest.mark.parametrize('error', [
+    'MissingRemoteCacheEnvironment: TURBO_API, TURBO_TEAM, TURBO_TOKEN',
     'an arbitrary future Turbo error without a known prefix'])
 @pytest.mark.parametrize('update', [False, True])
-def test_fill_failure_refuses_without_push_or_body_edit(publication, update, error):
-    repo, args, run = publication
-    result, calls, body = run(*(['--update', '134'] if update else []), output=error, code=1)
-    assert result.returncode != 0
-    assert [c for c in calls if c[0] == 'pnpm'] == [['pnpm', 'ci:fill']]
-    assert not any(c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
-    assert body == 'Existing PR body\n'
+def test_fill_failure_before_turbo_publishes_last_line(publication, update, error):
+    _, _, run = publication
+    result, calls, body = run(*(['--update', '134'] if update else []),
+                              output='wrapper setup\n' + error, code=1)
+    assert result.returncode == 0, result.stderr
+    assert [c for c in calls if c[:2] == ['git', 'push']] == [
+        ['git', 'push', '-u', 'origin', BRANCH]]
+    assert next(c for c in calls if c[:2] == ['gh', 'pr'])[2] == ('edit' if update else 'create')
+    assert f'- `ci:fill`: {error}' in body.split('## Verification\n', 1)[1]
+    assert 'Existing PR body' not in body
+    assert machine_block(body)['left_to_ci'] == ['every Turbo task (fill failed)']
     assert error in result.stderr
-    assert 'Fix the fill error and run pr-open again.' in result.stderr
 
 
 @pytest.mark.parametrize('package', [None, {'scripts': {'test': 'fixture'}}, {'scripts': {}}])
@@ -169,13 +248,14 @@ def test_dry_run_does_not_fill(publication):
     assert body == 'Existing PR body\n'
 
 
-def test_success_without_left_to_ci_line_refuses(publication):
+def test_success_without_left_to_ci_line_publishes_unverified_fill(publication):
     _, _, run = publication
     result, calls, body = run(output='fill finished without its summary')
-    assert result.returncode != 0
-    assert 'FillOutputInvalid' in result.stderr
-    assert not any(c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
-    assert body == 'Existing PR body\n'
+    assert result.returncode == 0, result.stderr
+    assert '- `ci:fill`: FillOutputInvalid:' in body
+    assert machine_block(body)['left_to_ci'] == ['every Turbo task (fill failed)']
+    assert any(c[:2] == ['git', 'push'] for c in calls)
+    assert 'Existing PR body' not in body
 
 
 def test_selected_branch_must_be_the_checkout_being_filled(publication):
@@ -200,8 +280,23 @@ def test_failure_shows_last_forty_lines_unchanged(publication):
     _, _, run = publication
     lines = [f'output line {number}' for number in range(50)] + ['Failed: @fixture/core#test']
     result, calls, body = run(output='\n'.join(lines), code=1)
-    assert result.returncode != 0
-    assert result.stderr == '\n'.join(lines[-40:]) + '\nFix the fill error and run pr-open again.\n'
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == '\n'.join(lines[-40:]) + '\n'
     assert 'output line 0\n' in result.stdout  # Live output is streamed, too.
-    assert not any(c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
+    assert len([c for c in calls if c[:2] == ['git', 'push']]) == 1
+    assert 'Fill failures' in body
+
+
+@pytest.mark.parametrize('precondition', ['pnpm missing', 'package unreadable'])
+def test_fill_precondition_refuses(publication, precondition):
+    repo, _, run = publication
+    if precondition == 'pnpm missing':
+        shims = repo.parent / 'bin'
+        (shims / 'pnpm').unlink()
+    else:
+        (repo / 'package.json').write_text('{unreadable json')
+    result, calls, body = run(pnpm_missing=precondition == 'pnpm missing')
+    assert result.returncode != 0
+    assert 'FillSetupFailed' in result.stderr
+    assert not any(c[0] == 'pnpm' or c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
     assert body == 'Existing PR body\n'

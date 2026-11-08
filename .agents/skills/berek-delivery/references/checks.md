@@ -60,14 +60,18 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
      from a laptop against the shared cache.
    - Fill is heavy work (browser tests, PostgreSQL) under the sandbox's
      memory leases; budget for it before publication.
-   - `pr-open` streams fill output unchanged. A non-zero exit refuses the
-     push and body edit, showing the last 40 output lines unchanged and one
-     recovery sentence. Fix Turbo's failure or the wrapper setup error
-     before trying again. A failed fill is not Left-to-CI work.
-   - On success, `pr-open` copies the comma-separated `Left to CI:` jobs
-     (`none` means no jobs) into the body, merging without duplicates with
+   - `pr-open` streams fill output unchanged. On a non-zero exit it prints
+     the last 40 output lines unchanged and publishes with a **Fill failures** list
+     in Verification: each failed Turbo task id and its error line, or
+     `ci:fill` and its last output line if no Turbo summary printed.
+     CI runs the cache misses. A wrong checkout head, missing pnpm or
+     unreadable package.json still refuses publication.
+   - On success or failure, `pr-open` copies the comma-separated `Left to CI:`
+     jobs (`none` means no jobs) into the body, merging without duplicates with
      the implementer's Left-to-CI file. Job names are not checked against a
      fixed list: it includes selected jobs the fill does not cover yet.
+     If a failed fill prints no such line, it adds
+     `every Turbo task (fill failed)`.
    - `--dry-run` previews the body without running fill. There is no fill
      skip flag; sandbox publication always fills when the script exists.
 4. Optionally, the suites of the packages you changed, when they are not in

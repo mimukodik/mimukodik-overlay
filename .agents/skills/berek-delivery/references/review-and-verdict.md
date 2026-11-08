@@ -48,10 +48,12 @@ For mimukodik repositories whose root `package.json` defines `ci:fill`,
 `pr-open` runs `pnpm ci:fill` in the repository root before its one push,
 including on `--update`, only inside a sandbox pod (the
 `KUBERNETES_SERVICE_HOST` name is present). On a laptop it skips fill and
-leaves every Turbo task to CI. It streams output and refuses publication on any
-fill failure; it shows the last 40 output lines unchanged and one recovery
-sentence. Fix the Turbo failure or wrapper setup error and try again. It needs the
-sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
+leaves every Turbo task to CI. It streams output and, on fill failure, prints
+its last 40 lines unchanged and publishes with a **Fill failures** list in
+Verification: each failed Turbo task id and its error line, or `ci:fill` and
+its last output line if no Turbo summary printed. CI runs the cache misses.
+A wrong checkout head, missing pnpm or unreadable package.json still refuses
+publication. It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
 install, and the branch committed. Budget for fill as [checks](checks.md)
 describes.
 An already-filled head only replays hits, so there is no skip flag.
@@ -59,9 +61,10 @@ An already-filled head only replays hits, so there is no skip flag.
 existing checks and publication behavior. Work not covered by fill still
 runs as the repository guide or [checks](checks.md) says.
 
-On success, `pr-open` copies jobs from the fill's comma-separated
+On success or failure, `pr-open` copies jobs from the fill's comma-separated
 `Left to CI:` line into the body (`none` means no jobs), without a fixed-list
-check, and merges them without duplicates with the Left-to-CI file. That file lists
+check, and merges them without duplicates with the Left-to-CI file. If a failed
+fill prints no such line, it adds `every Turbo task (fill failed)`. That file lists
 any other check left to CI for one of two reasons only, one job per line:
 
 - the repository's guide (or, until it names its own, [checks](checks.md))

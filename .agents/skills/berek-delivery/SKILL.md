@@ -201,9 +201,13 @@ When root `package.json` defines `ci:fill`, `pr-open` runs `pnpm ci:fill`
 in the repository root before its one push, also on `--update`, only inside a
 sandbox pod (the `KUBERNETES_SERVICE_HOST` name is present). On a laptop it
 skips fill and leaves every Turbo task to CI. It streams
-output, refuses on failure with its last 40 lines unchanged, and merges the fill's `Left to CI:` jobs with
-`--left-to-ci-file` without duplicates. Fill needs the sandbox's `TURBO_API`,
-`TURBO_TEAM` and `TURBO_TOKEN` (names only), an install, and the branch committed.
+output and prints its last 40 lines unchanged on failure, then publishes with
+failed task ids and their error lines in Verification's **Fill failures** list.
+CI runs those cache misses. It merges the fill's `Left to CI:` jobs with
+`--left-to-ci-file` without duplicates; if a failed fill prints no such line,
+it adds `every Turbo task (fill failed)`. A wrong checkout head, missing pnpm
+or unreadable package.json still refuses publication. Fill needs the sandbox's
+`TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), an install, and the branch committed.
 Budget for fill as [checks](references/checks.md) describes. There is no skip flag; an already-filled head replays hits.
 `--dry-run` does not fill; repositories without `ci:fill` behave as before.
 
