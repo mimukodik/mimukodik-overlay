@@ -15,7 +15,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import deque
 from enum import Enum
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
 
@@ -429,7 +431,46 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
+class FillFailure(NamedTuple):
+    detail: str
+
+
+def fill_cache(head: str) -> list[str] | FillFailure:
+    try:
+        root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
+                                   capture_output=True, text=True).stdout.strip())
+        package = root / "package.json"
+        if not package.exists():
+            return []
+        data = json.loads(package.read_text(encoding="utf-8"))
+        scripts = data.get("scripts", {})
+        if "ci:fill" not in scripts:
+            return []
+        checkout = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        if checkout != head:
+            return FillFailure("FillSetupFailed: ci:fill must run on the selected head; check out that branch first")
+        jobs = None
+        tail = deque(maxlen=40)
+        with subprocess.Popen(["pnpm", "ci:fill"], cwd=root, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True) as process:
+            for line in process.stdout:
+                tail.append(line)
+                print(line, end="", flush=True)
+                if line.startswith("Left to CI:"):
+                    value = line.removeprefix("Left to CI:").strip()
+                    jobs = [] if value == "none" else [job.strip() for job in value.split(",") if job.strip()]
+            if process.wait():
+                print("".join(tail), end="", file=sys.stderr)
+                return FillFailure("")
+        if jobs is None:
+            return FillFailure("FillOutputInvalid: ci:fill succeeded without a Left to CI: line")
+        return jobs
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.CalledProcessError) as error:
+        return FillFailure(f"FillSetupFailed: {error}")
+
+
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure | FillFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         if not args.pending_allowed:
@@ -438,6 +479,9 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
               "mark it ready only after an accepting verdict and pr-open --update", file=sys.stderr)
         review = None
     args.review_pending = review is None
+    fill_jobs = [] if args.dry_run else fill_cache(head)
+    if isinstance(fill_jobs, FillFailure):
+        return fill_jobs
     gaps = []
 
     def content(path: str | None, gap: str) -> str:
@@ -467,7 +511,8 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     if review and (not all([review.reviewer, review.model, review.effort, review.scope]) or review.findings is None):
         gaps.append("review_metadata")
     context = content(args.context_file, "context")
-    jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
+    jobs = list(dict.fromkeys([line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines()
+                              if line.strip()] + fill_jobs))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
     files = changed_files(args.repository, args.diff_base, head)
@@ -671,6 +716,11 @@ def main(argv: list[str]) -> int:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
         reviewed = reviewed_body(args, sha, base)
+        if isinstance(reviewed, FillFailure):
+            if reviewed.detail:
+                print(f"pr-open: {reviewed.detail}", file=sys.stderr)
+            print("Fix the fill error and run pr-open again.", file=sys.stderr)
+            return 2
         if isinstance(reviewed, VerdictFailure):
             return report_refusal(reviewed)
         body, gate_files = reviewed

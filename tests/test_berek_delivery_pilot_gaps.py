@@ -174,22 +174,21 @@ def test_agent_native_checks_run_cached_tasks_through_fill():
     text = (SKILL / "references/checks.md").read_text()
     section = text.split("## agent-native\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
-    assert "CI_BASE_SHA=$(git merge-base HEAD origin/main)" in section
-    assert "scripts/ci-plan.ts create > .tmp/fingerprint-plan.json" in section
-    assert "scripts/ci-fingerprint.ts fill --plan .tmp/fingerprint-plan.json" in section
+    assert "`pr-open` runs `pnpm ci:fill` in the repository root before its one push" in flat
+    assert "including on `--update`" in flat
+    assert "scripts/ci-plan.ts create" not in section
+    assert "scripts/ci-fingerprint.ts fill" not in section
     assert "Node 26.13" in section and "pnpm 12.17" in section
     assert "Node 22" not in section and "pnpm 10" not in section
     assert "Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree `pnpm lint` yourself" in flat
     assert "`pnpm check:changed`" in section
-    assert "Copy the `Left to CI:` jobs into the PR's Left-to-CI file" in flat
-    assert "A Plan task id alone is not that proof" in flat
-    assert "a `TaskFailed` without that line is a real failure" in flat
-    assert "exception only when the task's own log shows the missing prerequisite" in flat
-    assert "`PLAN_COMMENT_TEST_DATABASE_URL must name…`" in flat
-    assert "Fill stops at the first failure: the tasks after it are not attempted." in flat
-    assert "run the same command with `check` in place of `fill`" in flat
-    assert "every `run` task is unfilled" in flat
-    assert "only on success, `Fingerprint cache check`" in flat
+    assert "last 40 output lines unchanged" in flat
+    assert "A failed fill is not Left-to-CI work" in flat
+    assert "the branch committed" in flat
+    assert "`TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN`" in flat
+    assert "Fill is heavy work (browser tests, PostgreSQL) under the sandbox's memory leases" in flat
+    assert "without duplicates" in flat and "fixed list" in flat
+    assert "`TaskFailed`" not in section
 
 
 def test_opening_summary_does_not_promise_every_ci_task_locally():

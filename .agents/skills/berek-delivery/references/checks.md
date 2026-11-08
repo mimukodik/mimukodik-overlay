@@ -47,54 +47,27 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
    round. A narrow oxlint config over the new files is not this gate: the
    first BER-153 CI run failed on five unused symbols a scripts-only lint had
    passed.
-3. The cached tasks, through fill:
-
-   ```
-   mkdir -p .tmp
-   CI_BASE_SHA=$(git merge-base HEAD origin/main) CI_HEAD_SHA=$(git rev-parse HEAD) \
-     bash scripts/with-node.sh node scripts/ci-plan.ts create > .tmp/fingerprint-plan.json
-   bash scripts/with-node.sh node scripts/ci-fingerprint.ts fill --plan .tmp/fingerprint-plan.json
-   ```
-
-   - It plans the branch the way CI's pull-request event does (the merge
-     base, not `origin/main`), then checks every registered task of the
-     selected jobs against the shared cache. A hit is replayed and runs
-     nothing. A miss runs that task's own Turbo command once with remote
-     write, so CI replays it.
-   - It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (the
-     shared-cache proxy), a real install, and the branch committed: the plan
-     names `HEAD`, and fill refuses a checkout that differs from it. Fill sets
-     the modelled CI workflow env, the plan and its hash, the runtime and the
-     cache-write settings itself; a task's own prerequisites, such as a
-     database or a browser, it does not. Never run it from a laptop against
-     the shared cache.
-   - Output: `Left to CI: <jobs>` first, then the logs of any task it runs,
-     then, only on success, `Fingerprint cache check` with one
-     `<task id>: replayed` line per task (a task filled in this run prints
-     `replayed` too). Exit 0 means every task hit or was filled. Any failure
-     prints one named error, for example `TaskFailed: <task id>` or
-     `CacheUnavailable: <task id>: …`, and exits 1 with no summary; a
-     failure after a partial write still fails.
-   - Fill stops at the first failure: the tasks after it are not attempted.
-     After any exit 1, run the same command with `check` in place of `fill`.
-     It runs nothing and prints each task as `replayed` or `run`; every `run`
-     task is unfilled, so list its job as left to CI and name it in the PR as
-     not verified here.
-   - Plan E2E 2/3 and 3/3 need PostgreSQL and a browser, which a sandbox
-     lacks, and fill does not skip them yet. A failure there is an environment
-     exception only when the task's own log shows the missing prerequisite:
-     the `PLAN_COMMENT_TEST_DATABASE_URL must name…` error, or Playwright's
-     `Executable doesn't exist` error. Quote that line in the PR, list Plan
-     E2E as left to CI, and don't retry it, set the variable or provision a
-     database. A Plan task id alone is not that proof: an assertion, a build
-     error, a cache or protocol error, or a `TaskFailed` without that line is
-     a real failure.
-   - Copy the `Left to CI:` jobs into the PR's Left-to-CI file, one per line
-     (`none` means an empty file), with any job the `check` step added. On main
-     474b449f26 the registry covers core tests 1/2 and 2/2 and Plan E2E 2/3
-     and 3/3; the fast-test lanes, Toolkit stories, lint, typecheck, guards,
-     build and scaffold join it as BER-1767, 1823, 1822 and 1821 land, with
-     no change to this command.
+3. `pr-open` runs `pnpm ci:fill` in the repository root before its one
+   push, including on `--update`, when root `package.json` defines it.
+   - Fill plans the branch against its merge base with `origin/main`, as CI's
+     pull-request event does. It runs Turbo over CI's task list,
+     replaying shared-cache hits and filling misses with remote write. An already-filled head only replays hits.
+   - It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN`
+     (names only), a real install, and the branch committed: the plan names
+     `HEAD`, and fill refuses a checkout that differs from it. Never run it
+     from a laptop against the shared cache.
+   - Fill is heavy work (browser tests, PostgreSQL) under the sandbox's
+     memory leases; budget for it before publication.
+   - `pr-open` streams fill output unchanged. A non-zero exit refuses the
+     push and body edit, showing the last 40 output lines unchanged and one
+     recovery sentence. Fix Turbo's failure or the wrapper setup error
+     before trying again. A failed fill is not Left-to-CI work.
+   - On success, `pr-open` copies the comma-separated `Left to CI:` jobs
+     (`none` means no jobs) into the body, merging without duplicates with
+     the implementer's Left-to-CI file. Job names are not checked against a
+     fixed list: it includes selected jobs the fill does not cover yet.
+   - `--dry-run` previews the body without running fill. There is no fill
+     skip flag; publication always fills when the script exists.
 4. Optionally, the suites of the packages you changed, when they are not in
    the registry yet and you need the answer before CI.
 5. A dev server for browser checks: Plan's reaches 4.2 GiB. It holds its

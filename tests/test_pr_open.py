@@ -258,6 +258,8 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
+        if cmd == ['git', 'rev-parse', '--show-toplevel']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=str(SCRIPT.parents[4]))
         if cmd[:2] == ['git', 'fetch']:
             fetched.append(fetch_code == 0)
             return subprocess.CompletedProcess(cmd, fetch_code, stdout='', stderr='')

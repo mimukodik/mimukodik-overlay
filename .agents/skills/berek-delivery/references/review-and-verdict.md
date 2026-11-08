@@ -43,16 +43,24 @@ before review. A skipped check is never a pass.
 ## 3. Finish the work, then write for the reader
 
 Run the work CI would select in your own environment before the PR, so the
-shared Turbo cache fills and CI replays it instead of running it again. Use
-the repository's own fill command where its guide or [checks](checks.md)
-names one: it replays every registered task that hits and runs each miss
-once with remote write. Work that is not a cached task yet still runs as the
-guide or checks.md says. A changed-file lint gate alone is not a cache fill. [BER-1546](https://linear.app/3px/issue/BER-1546)
-owns the shared cache path. Record missing cache access.
+shared Turbo cache fills and CI replays it instead of running it again.
+For mimukodik repositories whose root `package.json` defines `ci:fill`,
+`pr-open` runs `pnpm ci:fill` in the repository root before its one push,
+including on `--update`. It streams output and refuses publication on any
+fill failure; it shows the last 40 output lines unchanged and one recovery
+sentence. Fix the Turbo failure or wrapper setup error and try again. It needs the
+sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
+install, and the branch committed. Budget for fill as [checks](checks.md)
+describes.
+An already-filled head only replays hits, so there is no skip flag.
+`--dry-run` does not run fill. Repositories without `ci:fill` keep their
+existing checks and publication behavior. Work not covered by fill still
+runs as the repository guide or [checks](checks.md) says.
 
-The Left-to-CI file lists, one job per line, the jobs the fill command
-prints on its `Left to CI:` line and any other check left to CI for one of
-two reasons only:
+On success, `pr-open` copies jobs from the fill's comma-separated
+`Left to CI:` line into the body (`none` means no jobs), without a fixed-list
+check, and merges them without duplicates with the Left-to-CI file. That file lists
+any other check left to CI for one of two reasons only, one job per line:
 
 - the repository's guide (or, until it names its own, [checks](checks.md))
   says the check never runs in this environment;

@@ -47,7 +47,9 @@ class RemoteState:
 
     def run(self, cmd, **kwargs):
         self.calls.append(cmd)
-        if cmd[:2] == ['git', 'rev-parse']:
+        if cmd == ['git', 'rev-parse', '--show-toplevel']:
+            value = str(Path(__file__).resolve().parents[1])
+        elif cmd[:2] == ['git', 'rev-parse']:
             value = HEAD
         elif cmd[:3] == ['git', '--no-replace-objects', 'cat-file']:
             return subprocess.CompletedProcess(cmd, 0)
