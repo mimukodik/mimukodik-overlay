@@ -186,17 +186,16 @@ desktop OAuth configuration or tokens into them.
 ## Execution defaults
 
 The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
-is dual-mode: the same roles in Codex (Sol / medium coordination,
-implementation and review, Luna lookups, Astra escalation) and in Claude
-Code (Sonnet, Haiku lookups, Opus review, Fable escalation), with the
-harness primitives named per column. The delivery skills and sandbox persona
-route to that one policy. This is agent guidance, not a
-change to harness or deployed model settings: berek sets the sandbox
-default (Codex, medium) and the Claude subagent floor
-(`CLAUDE_CODE_SUBAGENT_MODEL`); on a desktop the person launching sets the
-coordinator model. Verify the actual model rather than relying on prompt
-wording. Apply the normal post-merge
-refresh above; existing sessions may retain older guidance.
+keys independent review on the implementer. Codex or Pixi work gets one
+fresh-context subagent review inside Codex; the coordinating lane adds no
+second review. Claude Code keeps the coordinator; implementer, reviewer and
+explorer default to Codex. Escalation is Astra via Codex, and work waits when
+Codex is at its limit. The delivery skills and sandbox persona route to that
+one policy. This is agent guidance, not a change to harness or deployed model
+settings: berek sets the sandbox default (Codex, medium); on a desktop the
+person launching sets the coordinator model. Verify the actual model rather
+than relying on prompt wording. Apply the normal post-merge refresh above;
+existing sessions may retain older guidance.
 
 A kickoff names the issue and plan links, the workspace, scope in and out
 and the requested finish; it does not restate this policy or assign models
