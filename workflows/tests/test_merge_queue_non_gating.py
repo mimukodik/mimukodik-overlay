@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from workflows.merge_queue import logic
 from workflows.merge_queue.engine import Queue
@@ -40,7 +41,7 @@ def test_a_red_plan_preview_does_not_refuse_a_green_head():
 def test_ci_in_flight_still_holds_a_head_back_when_plan_preview_is_done():
     runs = [
         ci(status="in_progress", conclusion=None),
-        teardown(status="completed", conclusion="skipped"),
+        teardown(status="completed", conclusion="success"),
     ]
     assert logic.verdict(runs) == "pending"
 
@@ -72,6 +73,15 @@ def test_green_at_comes_from_the_last_gating_run():
 def test_the_non_gating_workflows_are_declared_once():
     assert logic.NON_GATING_WORKFLOWS == (PLAN_PREVIEW,)
     assert not set(logic.NON_GATING_WORKFLOWS) & set(logic.ENTRY_WORKFLOWS)
+    root = Path(__file__).parents[1]
+    sources = [root / "merge_queue.py", *sorted((root / "merge_queue").glob("*.py"))]
+    hits = {
+        source.name: source.read_text().count(path)
+        for source in sources
+        for path in logic.NON_GATING_WORKFLOWS
+        if path in source.read_text()
+    }
+    assert hits == {"logic.py": 1}
 
 
 def test_a_tick_admits_a_head_whose_hold_removal_teardown_is_still_running(
