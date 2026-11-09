@@ -69,7 +69,7 @@ def test_restart_refreshes_all_merge_guards(monkeypatch, change):
     elif change == "coverage":
         t.member_runs.append(base.run(id=2, workflow_id=2, name="new gate"))
     elif change == "text":
-        t.pulls[1]["body"] = "[skip ci]"
+        t.pulls[1]["body"] = "[skip ci]\n" + base.review_body(t.pulls[1]["head"]["sha"])
     else:
         ctx.now = datetime(2026, 11, 6, 22, 59, tzinfo=timezone.utc).timestamp()
     writes_seen = []
@@ -397,13 +397,13 @@ def test_temporary_withdrawal_same_head_reenters(monkeypatch, withdrawal):
             elif withdrawal == "draft":
                 t.pulls[1]["draft"] = True
             else:
-                t.pulls[1]["body"] = "[skip ci]"
+                t.pulls[1]["body"] = "[skip ci]\n" + base.review_body(t.pulls[1]["head"]["sha"])
 
     t.hook = withdraw
     assert not base.land(ctx, t)["success"]
     assert ctx.store["value"]["finished"] == {}
     t.hook = None
-    t.pulls[1].update(labels=[], draft=False, body="clean")
+    t.pulls[1].update(labels=[], draft=False, body=base.review_body(HEAD))
     tick = base.Context(ctx.store, "new-tick")
     assert asyncio.run(Queue(tick, t.gh).tick())["started"]
     assert ctx.store["value"]["fifo"][0]["head_sha"] == HEAD
@@ -486,7 +486,7 @@ def test_status_omits_target_without_train_or_named_run(monkeypatch, withdrawal)
     elif withdrawal == "draft":
         t.pulls[1]["draft"] = True
     else:
-        t.pulls[1]["body"] = "[skip ci]"
+        t.pulls[1]["body"] = "[skip ci]\n" + base.review_body(t.pulls[1]["head"]["sha"])
     assert not base.land(ctx, t)["success"]
     status = t.writes("/statuses/" + HEAD)[-1][2]
     assert "target_url" not in status

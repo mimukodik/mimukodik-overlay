@@ -91,5 +91,5 @@ def test_a_tick_admits_a_head_whose_hold_removal_teardown_is_still_running(
     ctx.store["value"] = None
     t.member_runs = [ci(), teardown()]
     result = asyncio.run(Queue(ctx, t.gh).tick())
-    assert result == {"started": True, "entry_workflow_missed": []}
+    assert result == {"started": True, "entry_workflow_missed": [], "review_refused": []}
     assert [m["pr"] for m in ctx.starts[0][0]["members"]] == [1]

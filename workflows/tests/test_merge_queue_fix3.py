@@ -57,6 +57,7 @@ def test_dead_holder_stops_without_resource_writes(monkeypatch, state):
             "started": False,
             "stopped": "dead",
             "entry_workflow_missed": [],
+            "review_refused": [],
         }
         assert not tick.starts
         assert any(

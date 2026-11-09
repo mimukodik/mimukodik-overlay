@@ -338,12 +338,12 @@ def test_replay_before_first_squash_rechecks_every_member(monkeypatch, change):
     elif change == "hold":
         t.pulls[3]["labels"] = [{"name": "hold"}]
     elif change == "skip":
-        t.pulls[3]["body"] = "[skip ci]"
+        t.pulls[3]["body"] = "[skip ci]\n" + b.review_body(t.pulls[3]["head"]["sha"])
         hook = t.hook
 
         def messages(m, p, d, q):
             if p == "/pulls/3":
-                t.pulls[3]["body"] = "[skip ci]"
+                t.pulls[3]["body"] = "[skip ci]\n" + b.review_body(t.pulls[3]["head"]["sha"])
             if hook:
                 return hook(m, p, d, q)
 
@@ -389,7 +389,7 @@ def test_bisect_release_and_head_retirement_are_only_chained_ticks(monkeypatch):
             t.culprit = 2
         elif case == "withdrawn":
             for n in range(1, 4):
-                t.pulls[n]["body"] = "[skip ci]"
+                t.pulls[n]["body"] = "[skip ci]\n" + b.review_body(t.pulls[n]["head"]["sha"])
         else:
             t.merge_mode = 405
         land(ctx, t, params)
