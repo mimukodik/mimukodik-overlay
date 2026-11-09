@@ -261,24 +261,17 @@ Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Add `--draft` when the task opens the
 PR before its review; no `hold` label is required.
 
-**On agent-native, open ready — not a draft.** A draft there selects the light
-plan (`scripts/ci-plan.ts`: `pr.draft === true` on a non-`merge-train/` head
-gives `"light"`, and light mode then forces off every job outside `LIGHT_JOBS`
-— `lint`, `installed-static`, `discover-lanes`, `test-rest`, `test-targeted`),
-so the required jobs are skipped, and a review that checks they ran must
-reject, correctly, since a skipped task is not proof. A ready open needs its
+**On agent-native, open ready — not a draft.** The merge queue admits only
+open, non-draft PRs, so a draft needs a later flip to ready, and **a run that
+finishes without that flip leaves work that never lands.** That is the durable
+reason and it does not depend on how CI plans a draft. A ready open needs its
 accepting verdict, which is the ordinary order anyway: finish your checks, get
 the verdict on the exact head, then publish. The verdict never waits on hosted
 CI, because the review reads your local checks and the diff, and hosted CI
-proves only what a sandbox cannot run. What the order costs is exactly one
-thing: a draft had those few light jobs running *during* the review, so a red
-one surfaced before the verdict; opening ready it surfaces after, and the fix
-then needs a commit, new evidence and a new verdict on the new head. The full
-plan starts after the verdict either way — on the opening event when you open
-ready, at `gh pr ready` when you flip a draft. `--draft` is still the only way
-to publish before a verdict, because `pr-open` refuses a ready PR without one,
-so a task whose brief requires that opens a draft on agent-native too and
-reaches ready by the sequence below.
+proves only what a sandbox cannot run. `--draft` is still the only way to
+publish before a verdict, because `pr-open` refuses a ready PR without one, so
+a task whose brief requires that opens a draft on agent-native too and reaches
+ready by the sequence below.
 
 The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
 verdict and actor, and binds origin's effective push URL to that repository.
@@ -335,7 +328,11 @@ A review or CI finding on your own PR is part of this delivery, not new scope,
 so fixing it needs no further permission; a brief that says to commit or push
 once means one PR, not one round.
 Fix new failures in a normal round: commit on top, update evidence and both
-briefs, get a new accepting verdict on the new head, then:
+briefs, get a new accepting verdict on the new head, then the update below.
+**A red your change did not cause is still a normal round, not a scope
+question.** The usual case is the base having moved: merge `origin/main` in,
+re-check, get a new verdict on the new head and push again. Do not stop to ask
+whether a second push is allowed. Then:
 
 ```sh
 "$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN --update <N> \
@@ -352,9 +349,10 @@ refresh step or separate `gh pr ready` step. A draft opened before its
 review runs `gh pr ready <N>` only after this update carries the accepting
 verdict. Marking your own draft ready that way is the only readiness change
 you make: never turn a PR back into a draft. On agent-native, do not open a
-draft just to reach this path: publish ready, because a draft there runs only
-the light plan. The path itself is unchanged for a draft that must open before
-its verdict, and for one already open. A PR you find already ready was
+draft just to reach this path: publish ready, because a draft the queue will
+not admit is a PR waiting on a flip somebody has to remember. The path itself
+is unchanged for a draft that must open before its verdict, and for one already
+open. A PR you find already ready was
 made ready by its owner, not by a mistake for you to undo, and on agent-native
 a ready PR carrying `hold` is ready by design, with the label as the guard;
 leave the state alone and report anything that looks wrong instead. Move the
