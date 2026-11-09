@@ -343,3 +343,7 @@ def test_bad_arguments_exit_2():
         with pytest.raises(SystemExit) as exc:
             ci.main(argv)
         assert exc.value.code == 2
+
+
+def test_default_poll_interval_is_90_seconds():
+    assert ci.parse_args(["--repo", REPO, "7"]).interval == 90
