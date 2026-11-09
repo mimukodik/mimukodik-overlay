@@ -56,7 +56,10 @@ A wrong checkout head, missing pnpm or unreadable package.json still refuses
 publication. It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
 install, and the branch committed. Budget for fill as [checks](checks.md)
 describes.
-An already-filled head only replays hits, so there is no skip flag.
+There is no skip flag, and a repeat fill of the same head is not free: it
+replays hits for cacheable tasks only, so a task in the fill that declares
+`cache: false` costs its full time again. Do not fill before `pr-open`;
+[checks](checks.md) has the measurement.
 `--dry-run` does not run fill. Repositories without `ci:fill` keep their
 existing checks and publication behavior. Work not covered by fill still
 runs as the repository guide or [checks](checks.md) says.
