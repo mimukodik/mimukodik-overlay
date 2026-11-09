@@ -47,4 +47,4 @@ jobs:
       - name: Check skill references against readable repositories
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/skill-drift --extra-file tests/skill-drift-negative.md
+        run: python3 scripts/skill-drift

@@ -56,6 +56,45 @@ def test_whole_set_includes_nested_markdown_and_two_personas(fixture):
     assert {r.target for r in refs} == {'mimukodik/agent-native', 'mimukodik/porta'}
 
 
+@pytest.fixture
+def negative_fixture_tree(fixture):
+    root, _, mapping, write = fixture
+    write('`src/present.ts`')
+    (root / 'services/sandbox/SYSTEM_PROMPT.md').write_text('`crates/present.rs`')
+    negative = Path('tests/skill-drift-negative.md')
+    (root / negative).parent.mkdir()
+    (root / negative).write_bytes((SCRIPT.parent.parent / negative).read_bytes())
+    repos = FakeRepositories({
+        'mimukodik/agent-native': repository({'src/present.ts': ''}),
+        'mimukodik/porta': repository({'crates/present.rs': ''}),
+        drift.OVERLAY: repository({}),
+    })
+    return root, mapping, repos, negative.as_posix()
+
+
+def test_production_scan_excludes_test_tree(negative_fixture_tree):
+    root, mapping, repos, _ = negative_fixture_tree
+    failures, unreadable, references = drift.census(root, mapping, repos)
+    assert not failures
+    assert not unreadable
+    assert {r.file for r in references} == {
+        '.agents/skills/example/SKILL.md', 'services/sandbox/SYSTEM_PROMPT.md'}
+
+
+def test_negative_fixture_still_reports_unresolved_reference(negative_fixture_tree):
+    root, mapping, repos, negative = negative_fixture_tree
+    failures, unreadable, _ = drift.census(root, mapping, repos, extras=[negative])
+    assert not unreadable
+    assert [(r.file, r.line, r.reference) for r in failures] == [
+        (negative, 1, 'tests/ber-1844-deliberately-missing-reference.py')]
+
+
+def test_production_workflow_does_not_opt_in_test_inputs():
+    workflow = SCRIPT.parent.parent / '.github/workflows/tests.yml'
+    production_job = workflow.read_text().split('\n  skill-drift:\n', 1)[1]
+    assert '--extra-file' not in production_job
+
+
 def test_none_skips_entire_skill(fixture):
     root, skill, mapping, write = fixture
     mapping['skills']['example'] = None
