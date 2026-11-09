@@ -307,6 +307,9 @@ workflows, continue one bounded watch per remaining workflow within the
 original deadline and reassess each result. Report a timeout or unread CI
 without calling it green. On red, inspect the log with its printed job id:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
+A review or CI finding on your own PR is part of this delivery, not new scope,
+so fixing it needs no further permission; a brief that says to commit or push
+once means one PR, not one round.
 Fix new failures in a normal round: commit on top, update evidence and both
 briefs, get a new accepting verdict on the new head, then:
 
@@ -323,7 +326,11 @@ The update checks the verdict and target identity, pushes, verifies the
 published branch and PR head, then updates the body. A ready PR has no
 refresh step or separate `gh pr ready` step. A draft opened before its
 review runs `gh pr ready <N>` only after this update carries the accepting
-verdict. Move the
+verdict. Marking your own draft ready that way is the only readiness change
+you make: never turn a PR back into a draft. A PR you find already ready was
+made ready by its owner, not by a mistake for you to undo, and on agent-native
+a ready PR carrying `hold` is ready by design, with the label as the guard;
+leave the state alone and report anything that looks wrong instead. Move the
 issue to In Review after publication, or when a no-PR result is posted;
 never set Done without human acceptance. These instructions do not grant
 permission to publish when the task is local-only.
