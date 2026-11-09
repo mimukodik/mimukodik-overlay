@@ -182,11 +182,11 @@ The CI change line, label and Pixi request run whatever the verdict. Once
 an accepting verdict names the head, `pr-open --update <N>` replaces the
 pending line; only then mark the PR ready. Do not add a dependency on `hold`.
 On agent-native, publish ready instead of opening through this path whenever
-you can: a draft there selects the light plan, which forces off every job
-outside `LIGHT_JOBS`, so the required jobs are skipped. A task whose brief
-requires publishing before its verdict still opens a draft there — this path is
-the only one that publishes without one — and a draft already open reaches
-ready this way unchanged.
+you can: the merge queue admits only non-drafts, so a draft needs a later flip
+and a run that finishes without it leaves work that never lands. A task whose
+brief requires publishing before its verdict still opens a draft there — this
+path is the only one that publishes without one — and a draft already open
+reaches ready this way unchanged.
 
 A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red
 CI, with no code finding; the failed job has a named cause; and CI is green
@@ -227,7 +227,10 @@ means publication did not start. Neither is a body completeness rule.
 Run `ci-wait` on the PR's head. Preserve the result, including unread or
 unfinished CI; never claim it passed. On red, read its printed job logs,
 commit the fix on top, update the evidence and briefs, and get a new verdict
-on the new head. Then call `pr-open --update <PR>` with the same file inputs.
+on the new head. A red your change did not cause is still this round: when the
+base has moved, merge `origin/main` in, re-check, take a new verdict and push
+again, without asking whether a second push is allowed.
+Then call `pr-open --update <PR>` with the same file inputs.
 It checks acceptance and target identity, pushes once, verifies the published
 branch and PR head, then edits the body. No refresh step or CI
 status line is added. A ready PR has no separate ready transition. A draft
