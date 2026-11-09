@@ -179,6 +179,13 @@ The CI change line, label and Pixi request run whatever the verdict. Once
 an accepting verdict names the head, `pr-open --update <N>` replaces the
 pending line; only then mark the PR ready. Do not add a dependency on `hold`.
 
+A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red
+CI, with no code finding; the failed job has a named cause; and CI is green
+on the same sha after one rerun. Record it on the PR in one comment carrying
+the job, the cause, the green run id, and Pixi's own words that the code is
+fine. Any code finding still needs a new head and a new review. No empty
+commits as an answer to a flake.
+
 The body starts with a Linear link, then the CI change line when the diff
 touches a CI workflow or gate script, the closed Hungarian mirror (which
 starts with that line's translation), the English brief, a one-sentence

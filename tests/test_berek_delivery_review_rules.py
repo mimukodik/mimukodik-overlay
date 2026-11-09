@@ -1,6 +1,6 @@
-"""The berek-delivery skill keeps three rules: a claim in an issue is a hypothesis until it is traced, the independent
+"""The berek-delivery skill keeps these rules: a claim in an issue is a hypothesis until it is traced, the independent
 reviewer runs at high effort, and the reviewer gets whole functions and command output and proves what a comment
-claims.
+claims. A CI-only Pixi rejection can be resolved under the named conditions and record.
 
 Each test pins a rule that a later edit of the skill could lose without any other test noticing. The skill files are
 plain Markdown, so the checks read them as text with the line wrapping squeezed out.
@@ -15,6 +15,23 @@ SKILL = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "berek-deli
 
 def squeezed(path: Path) -> str:
     return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_ci_only_resolved_rejection_rule() -> None:
+    text = squeezed(SKILL / "references" / "review-and-verdict.md")
+    assert (
+        "A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red CI, with no code finding; "
+        "the failed job has a named cause; and CI is green on the same sha after one rerun."
+    ) in text
+    assert (
+        "Record it on the PR in one comment carrying the job, the cause, the green run id, "
+        "and Pixi's own words that the code is fine."
+    ) in text
+    assert "Any code finding still needs a new head and a new review." in text
+    assert "No empty commits as an answer to a flake." in text
+    assert (
+        "[CI-only resolved-rejection rule](references/review-and-verdict.md#6-compose-push-once-open)"
+    ) in squeezed(SKILL / "SKILL.md")
 
 
 def test_skill_traces_before_trusting_issue_evidence() -> None:
