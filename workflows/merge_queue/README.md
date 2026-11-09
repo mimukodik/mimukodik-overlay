@@ -394,7 +394,7 @@ grant change or new secret for this path.
 3. First check the Console's in-cluster API access with this harmless read:
 
    ```sh
-   kubectl --context berek -n berek exec deploy/berek-centaur-console -c console -- bin/rails runner 'r = CentaurApiClient.new.get_workflow_run("01a1c064-e54f-7dab-8958-a03c56af1228"); puts r["ok"].inspect; puts r["run"].slice("run_id","workflow_name","status").inspect'
+   kubectl --context berek -n berek exec deploy/berek-centaur-console -c console -- bin/rails runner 'r = CentaurApiClient.new.get_workflow_run("01a1c064-e54f-7dab-8958-a03c56af1228"); puts r.dig("ok").inspect; puts r.dig("run","run_id").inspect; puts r.dig("run","workflow_name").inspect; puts r.dig("run","status").inspect'
    ```
 
    Then start a new run with the exact dead task ID (not a run attempt ID),
@@ -403,6 +403,24 @@ grant change or new secret for this path.
    ```sh
    kubectl --context berek -n berek exec deploy/berek-centaur-console -c console -- bin/rails runner 'r = CentaurApiClient.new.create_workflow_run(workflow_name: "merge_queue", input: {"release_stop" => "<dead task_id>"}, idempotency_key: "release-stop-<dead task_id>"); puts r.inspect'
    ```
+
+   The create command prints one flat hash with `ok`, `run_id`,
+   `initial_run_id`, `task_id`, `status` and `created` (Porta
+   `services/api-rs/crates/centaur-workflows/src/lib.rs:367–374`). `created`
+   is false when the same idempotency key is repeated; use the returned
+   `run_id` to check the outcome, rather than treating creation as a release.
+4. Confirm the new run through the same client, replacing the placeholder
+   with the `run_id` from step 3:
+
+   ```sh
+   kubectl --context berek -n berek exec deploy/berek-centaur-console -c console -- bin/rails runner 'r = CentaurApiClient.new.get_workflow_run("<run_id from step 3>"); puts r.dig("run","status").inspect; puts r.dig("run","result","output").inspect'
+   ```
+
+   Expect status `"completed"` and an output hash containing `"released"`
+   with the dead task ID. The output is nested under `run.result.output`,
+   not `run.output` (`WorkflowRun.result`, Porta `lib.rs:376–390`, and the
+   live read below). A missing key prints `nil`; it does not confirm a
+   release. A refused input is a refused or failed run, not a release.
 
 There is no curl path on this install: the admin key
 (`services/api-rs/crates/centaur-api-server/src/auth.rs:150–158`) is absent
@@ -430,10 +448,30 @@ Source evidence at Porta `origin/deploy` (`500acdc043ea43ac417b46760416712cc21db
 create methods preserve input and idempotency key);
 `contrib/chart/templates/ingress.yaml:23–61`, plus the live `berek` namespace
 ingress specs and `centaur-infra-env` key-presence check.
-The harmless read above, run through the Console pod with context `berek`,
-namespace `berek`, at `2026-11-09T14:13:29Z` (UTC), returned `true` and
-`{"run_id" => "01a1c064-e54f-7dab-8958-a03c56af1228", "workflow_name" => "merge_queue", "status" => "completed"}`.
-Only the read was executed; the create/release command was not run.
+Both reads below ran through the Console pod with context `berek`, namespace
+`berek`. Each UTC time was printed by `date -u` immediately before the command.
+The harmless first read returned:
+
+```text
+2026-11-09T14:27:50Z
+true
+"01a1c064-e54f-7dab-8958-a03c56af1228"
+"merge_queue"
+"completed"
+```
+
+The confirmation command above, using run
+`01a1c0ad-dc53-7dd2-a6e0-80d670a9ef23`, returned:
+
+```text
+2026-11-09T14:28:36Z
+"completed"
+{"released" => "01a1bffc-74b9-7fb7-a39b-c3c6dfe256be"}
+```
+
+A prior read at `2026-11-09T14:27:59Z` printed `"completed"` and `nil` for
+`run.output`; inspecting the whole run located the output under `run.result`.
+Only reads were executed in this fix round; no create/release command was run.
 
 ## Proof boundary
 
