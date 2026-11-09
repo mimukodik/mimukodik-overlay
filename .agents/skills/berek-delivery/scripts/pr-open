@@ -65,6 +65,13 @@ CI_GATE_FILES: dict[str, tuple[str, ...]] = {
 }
 # Greg's list of PRs to read after landing; he removes the label when done.
 POST_MERGE_LABEL = "post-merge-review"
+# The merge guard on agent-native: a ready PR carrying it is ready by design and waits for its
+# lane. It is passed to the create call rather than added afterwards. That is not atomic and cannot
+# be: GitHub's createPullRequest mutation takes no label ids, so `gh` resolves the name and applies
+# it in a second mutation once the PR exists. What the create call buys is **failure handling** - a
+# label that cannot be applied makes `gh` exit non-zero and pr-open returns that code, so the run
+# must deal with it, whereas the CI-gate follow-up only warns and leaves the PR published.
+HOLD_LABEL = "hold"
 # githubbot starts a Pixi review when this login is requested by a bound person:
 # the run's own credential, which is the delegator's identity for Pixi runs.
 REVIEW_BOT = "pixi-mimukodik"
@@ -134,7 +141,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     relationship = parser.add_mutually_exclusive_group()
     relationship.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
     relationship.add_argument("--partial", action="store_true", help="write 'Related to' and mark the PR as a partial outcome")
-    parser.add_argument("--draft", action="store_true", help="open as a draft")
+    # --draft and --hold are exclusive: a draft selects agent-native's light plan, so a draft
+    # carrying the merge guard is the state this flag exists to prevent. Same shape as
+    # --fixes/--partial above rather than a check further down, so argparse refuses it with exit 2.
+    readiness = parser.add_mutually_exclusive_group()
+    readiness.add_argument("--draft", action="store_true", help="open as a draft")
+    readiness.add_argument("--hold", action="store_true",
+                           help="open ready, with the hold label applied by the create call")
     parser.add_argument("--dry-run", action="store_true", help="print the command and the body, create nothing")
     return parser.parse_args(argv)
 
@@ -584,7 +597,8 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
 
 
 
-def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
+def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool,
+               labels: tuple[str, ...] = ()) -> list[str]:
     cmd = [
         "gh", "pr", "create",
         "--repo", repo,
@@ -595,6 +609,12 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
     ]
     if draft:
         cmd.append("--draft")
+    # Labels go on the create call, not a follow-up edit - for the error path rather than the
+    # timing. `gh` still applies them in a second mutation after the PR exists, so there is a round
+    # trip either way; the difference is that a failure here is one the caller cannot miss. The
+    # CI-gate POST_MERGE_LABEL stays a follow-up because it is informational and only warns.
+    for label in labels:
+        cmd += ["--label", label]
     return cmd
 
 
@@ -752,6 +772,10 @@ def main(argv: list[str]) -> int:
     base = args.base or default_base(repo.full_name)
     args.diff_base = base
     args.repository = repo
+    if args.hold and args.update:
+        print("pr-open: warning: --hold does nothing with --update; labels are set by the create "
+              "call, so if one was set then it is still on the PR - otherwise add it by hand",
+              file=sys.stderr)
     args.pending_allowed = bool(args.draft) and not args.update
     args.review_pending = False
     if reviewed_repo and args.update:
@@ -800,7 +824,8 @@ def main(argv: list[str]) -> int:
     if args.update:
         cmd = ["gh", "pr", "edit", args.update, "--repo", args.repo, "--body-file", body_file]
     else:
-        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file,
+                         draft=args.draft, labels=(HOLD_LABEL,) if args.hold else ())
     push = ["git", "push", "-u", "origin", head]
     if args.dry_run:
         if reviewed_repo:

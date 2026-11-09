@@ -950,6 +950,54 @@ def test_draft_without_accepting_verdict_publishes_with_review_pending(tmp_path,
     assert 'Review pending on the draft' in capsys.readouterr().err
 
 
+def test_draft_and_hold_are_refused_together(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch)
+    with pytest.raises(SystemExit) as exit_info:
+        pr_open.main(args + ['--draft', '--hold'])
+    assert exit_info.value.code == 2
+    assert 'not allowed with argument' in capsys.readouterr().err
+    assert not calls
+
+
+def test_hold_with_update_warns_that_it_does_nothing(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--update', '134', '--hold']) == 0
+    err = capsys.readouterr().err
+    assert '--hold does nothing with --update' in err
+    assert 'otherwise add it by hand' in err
+
+
+def test_hold_puts_the_label_on_the_create_call_not_a_follow_up(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--hold']) == 0
+    create = next(c for c in calls if c[:3] == ['gh', 'pr', 'create'])
+    assert create[-2:] == ['--label', 'hold']
+    assert '--draft' not in create
+    edits = [c for c in calls if c[:3] == ['gh', 'pr', 'edit']]
+    assert not any('hold' in e for e in edits)
+
+
+def test_without_hold_no_label_is_requested(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    create = next(c for c in calls if c[:3] == ['gh', 'pr', 'create'])
+    assert '--label' not in create
+
+
+def test_hold_with_a_ci_gate_file_keeps_hold_on_create_and_the_gate_label_after(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(args + ['--hold']) == 0
+    create = next(c for c in calls if c[:3] == ['gh', 'pr', 'create'])
+    assert create[-2:] == ['--label', 'hold']
+    edits = [c for c in calls if c[:3] == ['gh', 'pr', 'edit']]
+    assert [e[-2:] for e in edits] == [['--add-label', 'post-merge-review'], ['--add-reviewer', 'pixi-mimukodik']]
+
+
 def test_pending_draft_with_a_ci_gate_file_still_gets_line_label_and_request(tmp_path, monkeypatch):
     args = delivery_args(tmp_path)
     unaccept(args, 'missing')

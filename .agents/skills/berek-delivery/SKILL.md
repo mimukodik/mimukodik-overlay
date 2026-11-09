@@ -257,6 +257,23 @@ Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Add `--draft` when the task opens the
 PR before its review; no `hold` label is required.
 
+**On agent-native, do not open a draft — open ready with `--hold`.** A draft
+there selects the light plan (`scripts/ci-plan.ts`: `pr.draft === true` on a
+non-`merge-train/` head gives `"light"`), so the required jobs are skipped, and
+a reviewer that checks they ran must reject — correctly, since a skipped task
+is not proof. `--hold` opens ready, so the full plan runs, and passes the
+`hold` label to the create call. That is not atomic — GitHub's create mutation
+takes no labels, so `gh` applies it in a second call once the PR exists — and
+what it buys is the error path rather than the timing: a label that cannot be
+applied makes the command fail, where the CI-gate label's follow-up only warns.
+`--hold` and `--draft` are mutually exclusive, since a draft carrying the merge
+guard is the state this avoids. Only use it where the label exists: among the
+mimukodik repositories that is **agent-native** alone, and `--dry-run` cannot
+tell you, because the name is resolved only when the PR is created. Marking a
+draft ready afterwards does start the full plan — `ready_for_review` is in
+agent-native's triggers — but it spends a light-plan run first, so open ready
+rather than fixing it later.
+
 The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
 verdict and actor, and binds origin's effective push URL to that repository.
 Forks are not supported. It pushes once with plain
@@ -327,7 +344,9 @@ published branch and PR head, then updates the body. A ready PR has no
 refresh step or separate `gh pr ready` step. A draft opened before its
 review runs `gh pr ready <N>` only after this update carries the accepting
 verdict. Marking your own draft ready that way is the only readiness change
-you make: never turn a PR back into a draft. A PR you find already ready was
+you make: never turn a PR back into a draft. On agent-native, do not take this
+path at all: open ready with `--hold` instead, for the reason given under
+`--draft` above — a draft there runs only the light plan. A PR you find already ready was
 made ready by its owner, not by a mistake for you to undo, and on agent-native
 a ready PR carrying `hold` is ready by design, with the label as the guard;
 leave the state alone and report anything that looks wrong instead. Move the
