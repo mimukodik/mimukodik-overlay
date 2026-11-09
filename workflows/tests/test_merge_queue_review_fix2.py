@@ -73,6 +73,7 @@ def test_tick_run_checkpoint_projection_and_memo_size(monkeypatch):
                 "name",
                 "display_title",
                 "path",
+                "event",
                 "status",
                 "conclusion",
                 "created_at",

@@ -64,7 +64,7 @@ PLAN_PREVIEW = ".github/workflows/plan-preview.yml"
 CHAT_E2E = ".github/workflows/chat-template-e2e.yml"
 
 
-def finished(conclusion="success", event="pull_request", repo=REPO, path=CI):
+def finished(conclusion="success", event="pull_request", repo=REPO, path=CI, branch="feature"):
     return {
         "action": "completed",
         "repository": repo,
@@ -72,7 +72,7 @@ def finished(conclusion="success", event="pull_request", repo=REPO, path=CI):
             "event": event,
             "conclusion": conclusion,
             "path": path,
-            "head_branch": "feature",
+            "head_branch": branch,
         },
     }
 
@@ -91,14 +91,15 @@ ADMITTING = [
     ("workflow_run", finished()),
     ("workflow_run", finished("neutral")),
     ("workflow_run", finished("skipped")),
-    ("workflow_run", finished(event="workflow_dispatch")),
     ("pull_request", unlabeled()),
-    ("pull_request", {"action": "ready_for_review", "repository": REPO}),
     ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": None}}),
     ("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": {"ref": {"from": "stack"}}}}),
 ]
 
 IGNORED = [
+    ("workflow_run", finished(event="workflow_dispatch")),
+    ("workflow_run", on_main("workflow_dispatch")),
+    ("pull_request", {"action": "ready_for_review", "repository": REPO}),
     ("workflow_run", finished(path=PLAN_PREVIEW)),
     ("workflow_run", finished("skipped", path=PLAN_PREVIEW)),
     ("workflow_run", finished(path=CHAT_E2E)),
@@ -129,6 +130,24 @@ def test_entry_events_start_a_tick(event, body):
 @pytest.mark.parametrize(("event", "body"), IGNORED)
 def test_other_events_start_nothing(event, body):
     assert not matches(workflow.ENTRY_EVENTS, {"x-github-event": event}, body)
+
+
+@pytest.mark.parametrize(
+    ("event", "body", "passes"),
+    [
+        pytest.param("workflow_run", finished(), True, id="pr-ci-pull-request"),
+        pytest.param("workflow_run", finished(branch="merge-train/q-1-abc-0"), True, id="train-ci-pull-request-limit"),
+        pytest.param("pull_request", {"action": "ready_for_review", "repository": REPO}, False, id="ready-for-review"),
+        pytest.param("pull_request", unlabeled(), True, id="hold-removed"),
+        pytest.param("workflow_run", on_main("workflow_dispatch"), False, id="main-ci-dispatched"),
+        pytest.param("workflow_run", finished(event="workflow_dispatch"), False, id="pr-ci-dispatched"),
+        pytest.param("pull_request", {"action": "edited", "repository": REPO, "changes": {"base": {"ref": {"from": "stack"}}}}, True, id="base-edited"),
+        pytest.param("workflow_run", finished("failure"), False, id="ci-failed"),
+        pytest.param("workflow_run", finished(path=PLAN_PREVIEW), False, id="plan-preview"),
+    ],
+)
+def test_events_seen_in_the_2026_11_09_window(event, body, passes):
+    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": event}, body) is passes
 
 
 def test_webhook_spec_matches_what_api_rs_accepts():
@@ -309,7 +328,6 @@ def test_train_branch_events_start_no_admission(monkeypatch, body):
     "body",
     [
         finished(),
-        {"action": "ready_for_review", "repository": REPO, "pull_request": {"head": {"ref": "feature"}}},
         {"action": "completed", "repository": REPO, "workflow_run": {"head_branch": None}},
         {"action": "unlabeled", "repository": REPO},
     ],
@@ -373,7 +391,7 @@ def admit(monkeypatch, last_path, waited):
 
 def test_a_head_greened_by_a_side_workflow_records_a_miss(monkeypatch):
     ctx, result = admit(monkeypatch, CHAT_E2E, 600)
-    miss = {"pr": 1, "head_sha": b.HEAD, "path": CHAT_E2E, "waited_s": 600}
+    miss = {"pr": 1, "head_sha": b.HEAD, "path": CHAT_E2E, "run_event": "pull_request", "waited_s": 600}
     assert result["entry_workflow_missed"] == [miss]
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
 
@@ -411,9 +429,9 @@ def test_a_tick_that_starts_nothing_reports_no_misses(monkeypatch):
     }
 
 
-def test_a_head_greened_by_a_dispatched_ci_run_is_delivered(monkeypatch):
+def test_a_dispatched_green_head_records_a_miss_on_a_later_tick(monkeypatch):
     body = finished(event="workflow_dispatch")
-    assert matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
+    assert not matches(workflow.ENTRY_EVENTS, {"x-github-event": "workflow_run"}, body)
     ctx, t = b.setup(monkeypatch)
     ctx.store["value"] = None
     full = b.run(updated_at=iso(ctx.now - 3600))
@@ -424,17 +442,39 @@ def test_a_head_greened_by_a_dispatched_ci_run_is_delivered(monkeypatch):
         updated_at=iso(ctx.now - 1500),
     )
     t.member_runs = [full, fresh]
-    result = asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}}))
-    assert result == {"started": True, "entry_workflow_missed": []}
+    result = asyncio.run(Queue(ctx, t.gh).tick())
+    miss = {"pr": 1, "head_sha": b.HEAD, "path": CI, "run_event": "workflow_dispatch", "waited_s": 1500}
+    assert result == {"started": True, "entry_workflow_missed": [miss]}
+    assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
+    assert ctx.memo["mq:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
+    assert [(method, path) for method, path, *_ in t.calls] == [
+        ("GET", "/pulls"), ("GET", "/actions/runs")
+    ]
+    replay = b.Context(ctx.store, ctx.task_id)
+    replay.memo = ctx.memo
+    replay.now = ctx.now + 3600
+    assert asyncio.run(Queue(replay, b.Transport().gh).tick()) == result
 
 
-def test_a_run_checkpointed_without_path_records_no_miss(monkeypatch):
+@pytest.mark.parametrize("waited", [10, 120])
+def test_a_dispatched_ci_completion_within_grace_is_not_a_miss(waited):
+    run = b.run(event="workflow_dispatch", updated_at=iso(10000 - waited))
+    assert logic.entry_missed({"pr": 1, "head_sha": b.HEAD}, [run], 10000) is None
+
+
+@pytest.mark.parametrize("missing", [("path",), ("event",), ("path", "event")])
+def test_an_old_checkpoint_with_unknown_entry_fields_counts_conservatively(monkeypatch, missing):
     ctx, t = b.setup(monkeypatch)
     ctx.store["value"] = None
-    t.member_runs = head_runs(ctx, CHAT_E2E, 600)
-    del t.member_runs[1]["path"]
+    run = b.run(event="workflow_dispatch", updated_at=iso(ctx.now - 600))
+    for field in missing:
+        del run[field]
+    t.member_runs = [run]
     result = asyncio.run(Queue(ctx, t.gh).tick())
-    assert result == {"started": True, "entry_workflow_missed": []}
+    assert result == {"started": True, "entry_workflow_missed": [{
+        "pr": 1, "head_sha": b.HEAD, "path": run.get("path"),
+        "run_event": run.get("event"), "waited_s": 600,
+    }]}
 
 
 def test_every_train_member_is_checked_for_a_miss(monkeypatch):
@@ -457,7 +497,7 @@ def test_every_train_member_is_checked_for_a_miss(monkeypatch):
     result = asyncio.run(Queue(ctx, t.gh).tick())
     assert [m["pr"] for m in ctx.starts[0][0]["members"]] == [1, 2]
     assert result["entry_workflow_missed"] == [
-        {"pr": 2, "head_sha": second, "path": CHAT_E2E, "waited_s": 600}
+        {"pr": 2, "head_sha": second, "path": CHAT_E2E, "run_event": "pull_request", "waited_s": 600}
     ]
 
 

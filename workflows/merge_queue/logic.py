@@ -138,6 +138,7 @@ def admission_run(run):
             "name",
             "display_title",
             "path",
+            "event",
             "status",
             "conclusion",
             "created_at",
@@ -164,9 +165,11 @@ def entry_missed(member, runs, now):
     path = run.get("path")
     completed = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
     waited = now - completed.timestamp()
-    if path is None or path in ENTRY_WORKFLOWS or waited <= ENTRY_GRACE_SECONDS:
+    if waited <= ENTRY_GRACE_SECONDS or (
+        path in ENTRY_WORKFLOWS and run.get("event") == "pull_request"
+    ):
         return None
-    return {**member, "path": path, "waited_s": round(waited)}
+    return {**member, "path": path, "run_event": run.get("event"), "waited_s": round(waited)}
 
 
 def skip_markers(settings, pull, commits):
