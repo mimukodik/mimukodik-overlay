@@ -474,9 +474,10 @@ requester credential routing and its deployed acceptance.
   not ask which to obey. The split is safe because the repository's
   `squash_merge_commit_title` is `PR_TITLE`, so a squash merge — which is how
   the merge queue lands every PR there — takes the PR title as main's commit
-  title whatever the branch commits say. The prefixed subject does still
-  appear in main's commit *body*, because `squash_merge_commit_message` is
-  `COMMIT_MESSAGES`; the rule is about titles. Before relying on the
+  title whatever the branch commits say. The prefixed subject can still reach
+  main's commit *body*, since `squash_merge_commit_message` is
+  `COMMIT_MESSAGES` — seen on multi-commit PRs, where each subject lands as a
+  body bullet; the rule is about titles. Before relying on the
   same split in another repository, check two things in order: **how that
   repository merges**, and only then its title setting. porta is merged with
   `gh pr merge --merge`, so no squash setting applies there and the branch
