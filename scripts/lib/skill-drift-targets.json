@@ -1,0 +1,37 @@
+{
+  "skills": {
+    "app-plan": null,
+    "berek-delivery": "mimukodik/mimukodik-overlay",
+    "bounded-research": null,
+    "chrome-devtools-screencast": null,
+    "design-delegation": null,
+    "docmost-authoring": null,
+    "docmost-design": null,
+    "engineering-principles": null,
+    "execution-retro": null,
+    "git-commit": null,
+    "impeccable": null,
+    "issue-to-records": null,
+    "mibolt-admin-frontend": "mimukodik/mi-bolt",
+    "mibolt-backend-code-standards": "mimukodik/mi-bolt",
+    "mibolt-commerce-backend": "mimukodik/mi-bolt",
+    "mibolt-cross-package-changes": "mimukodik/mi-bolt",
+    "mibolt-frontend-code-standards": "mimukodik/mi-bolt",
+    "mibolt-project-map": "mimukodik/mi-bolt",
+    "mibolt-shop-frontend": "mimukodik/mi-bolt",
+    "mibolt-verification": "mimukodik/mi-bolt",
+    "mibolt-workspace-ops": "mimukodik/mi-bolt",
+    "portal-delivery": "dhammaorg/identity-server",
+    "ux-verification": null
+  },
+  "personas": "mimukodik/porta",
+  "check_sections": {
+    "porta": ["mimukodik/porta"],
+    "muhely": ["mimukodik/muhely"],
+    "agent-native": ["mimukodik/agent-native"],
+    "berek": ["mimukodik/berek"],
+    "sites, compass": ["mimukodik/sites", "mimukodik/compass"],
+    "mimukodik-overlay": ["mimukodik/mimukodik-overlay"],
+    "legroom": ["mimukodik/legroom"]
+  }
+}

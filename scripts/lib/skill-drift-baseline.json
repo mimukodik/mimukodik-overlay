@@ -1,0 +1,786 @@
+[
+  {
+    "file": ".agents/skills/berek-delivery/SKILL.md",
+    "reference": ".claude/skills"
+  },
+  {
+    "file": ".agents/skills/berek-delivery/references/checks.md",
+    "reference": "ci.yml"
+  },
+  {
+    "file": ".agents/skills/berek-delivery/references/checks.md",
+    "reference": "inventory.yml"
+  },
+  {
+    "file": ".agents/skills/berek-delivery/references/checks.md",
+    "reference": "pnpm build"
+  },
+  {
+    "file": ".agents/skills/berek-delivery/references/checks.md",
+    "reference": "site.yml"
+  },
+  {
+    "file": ".agents/skills/berek-delivery/references/checks.md",
+    "reference": "test_*.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/SKILL.md",
+    "reference": "products/edit"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/SKILL.md",
+    "reference": "products/list"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/SKILL.md",
+    "reference": "projects/admin/src/app/features/products/list"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/SKILL.md",
+    "reference": "src/app/"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/references/admin-mocks.md",
+    "reference": "media/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/references/admin-mocks.md",
+    "reference": "mockServiceWorker.js"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/SKILL.md",
+    "reference": "System.out/err"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/SKILL.md",
+    "reference": "ruleset.xml"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/SKILL.md",
+    "reference": "src/test"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/references/rule-evidence.md",
+    "reference": "System.out/err"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/references/rule-evidence.md",
+    "reference": "application*.properties"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/references/rule-evidence.md",
+    "reference": "rulesets/java/quickstart.xml"
+  },
+  {
+    "file": ".agents/skills/mibolt-backend-code-standards/references/rule-evidence.md",
+    "reference": "s.java"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/SKILL.md",
+    "reference": "NNNN-topic.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/SKILL.md",
+    "reference": "build/generated/openapi/"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/SKILL.md",
+    "reference": "smoke.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "0005-orders.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "0006-idempotency-response-body.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "NNNN-kebab-topic.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "NNNN-kebab.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "backend/services/commerce/src/main/resources/db/changelog/changes/0012-"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "catalog.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "changes/0012-product-subtitle.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "check-liquibase-changelog.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "db.changelog-master.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "db/changelog/changes/0012-"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/data-and-migrations.md",
+    "reference": "db/changelog/db.changelog-master.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/security-and-sessions.md",
+    "reference": "smoke.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/testing.md",
+    "reference": "application.properties"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/testing.md",
+    "reference": "smoke.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "*/api/v1/cart"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "add-cart-item-request.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "backend/services/commerce/build/generated/openapi"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "fn/cart/get-cart"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "kommunikacio.md"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "tests/**/*.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/catalog-data.md",
+    "reference": "catalog.invalid.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/catalog-data.md",
+    "reference": "catalog.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/catalog-data.md",
+    "reference": "catalog.partial.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "admin-api.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "api.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "fn/admin-products"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "fn/cart"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "fn/demo-access"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "functions.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "gradlew"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "models.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "models/add-cart-item-request.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "openapi/openapi.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "projects/admin/src/app/api/generated"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "projects/shop-api/src/generated"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "-array.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "OrderRequest.card.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "api-root.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "demo-session.interceptor.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "problem-code-array.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "problem-code.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "response-validation.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "schema.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "sdk-transport.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/contract-change-chain.md",
+    "reference": "splash.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "e2e/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "e2e/seed.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "package.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "playwright.config.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "projects/**/*.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "projects/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "projects/admin/"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "projects/admin/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "projects/shop-mocks/src"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "security/*"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "tests/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x-page.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x.facade.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x.guard.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x.guards.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x.routes.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "x.store.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/conflict-register.md",
+    "reference": "demo-access.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/conflict-register.md",
+    "reference": "projects/**/*.html"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/conflict-register.md",
+    "reference": "projects/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/conflict-register.md",
+    "reference": "projects/admin/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/conflict-register.md",
+    "reference": "tests/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": ".angular/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "e2e/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "e2e/fixtures/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "e2e/fixtures/coverage"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "e2e/seed.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "eslint-inventory.md"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "playwright.config.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "playwright/no-focused-test"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "playwright/no-skipped-test"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "projects/**/*.html"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "projects/**/*.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "projects/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "projects/admin/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "public/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "security/*"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "sonarjs/*"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "template/prefer-control-flow"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "tests/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "tests/contract/admin-tags.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "tests/contract/sdk-split.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "tsconfig*.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/references/frontend-lint-policy.md",
+    "reference": "unicorn/*"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "mockServiceWorker.js"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "rulesets/java/quickstart.xml"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/docs-index.md",
+    "reference": "api/openapi.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": ".spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "checkout-facade.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "checkout.facade.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "mockServiceWorker.js"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "projects/storefront/src/app/features/catalog"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "public/media/"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/references/change-chains.md",
+    "reference": ".spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": ".spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": ".test.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "check-budgets.mjs"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "checkout-facade.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "checkout.facade.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "com/example/mi_bolt_backend/api/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "e2e/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "playwright.config.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "projects/storefront/src/app/features/cart/cart.facade.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "projects/storefront/src/main.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "smoke.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "src/app/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "src/builders/unit-test/runners/vitest/plugins.js"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "src/builders/unit-test/test-discovery.js"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "tests/**/*.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "tests/**/*.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/SKILL.md",
+    "reference": "vitest.config.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "build/reports/jacoco/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "build/reports/pmd/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "build/reports/tests/integrationTest/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "build/reports/tests/test/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "contracts.yml"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "dorny/paths-filter"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "smoke.yml"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/ci-mirror.md",
+    "reference": "tools.yml"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/command-matrix.md",
+    "reference": "coverage-summary.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "build/jacoco/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "build/test-results/"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "contracts.yml"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "coverage-summary.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "frontend.yml"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "jacoco/*.exec"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "package.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "smoke.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "vitest.config.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "inputs.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "package.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "test-github-deployment.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "test-preview-wait.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "test-stack.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/checkout@v7"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/download-artifact"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/setup-java"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/setup-node"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/setup-node@v7"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "actions/upload-artifact"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "compose.yaml"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "dorny/paths-filter"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "gradle/actions/setup-gradle"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "inputs.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "jdx/mise-action"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "preview_wait.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "tools/ci"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/ci-cd.md",
+    "reference": "tools/ci/**"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "catalog.json"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "check-chart.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "check-dist-free-of.mjs"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "inputs.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "nginxinc/nginx-unprivileged"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "publish.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "services/commerce"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "stable_smoke.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "test-candidate.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "test-github-deployment.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "test-preview-wait.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "test-stable-release.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "test-stack.py"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "tests/**/*.spec.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/run-modes.md",
+    "reference": "compose.sh"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/run-modes.md",
+    "reference": "environment.local-backend.ts"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/run-modes.md",
+    "reference": "stack.sh"
+  },
+  {
+    "file": "services/sandbox/SYSTEM_PROMPT.forge.md",
+    "reference": "pnpm dev"
+  },
+  {
+    "file": "services/sandbox/SYSTEM_PROMPT.forge.md",
+    "reference": "scripts/with-node.sh"
+  },
+  {
+    "file": "services/sandbox/SYSTEM_PROMPT.md",
+    "reference": "pnpm dev"
+  },
+  {
+    "file": "services/sandbox/SYSTEM_PROMPT.md",
+    "reference": "scripts/with-node.sh"
+  }
+]
