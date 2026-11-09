@@ -950,6 +950,15 @@ def test_draft_without_accepting_verdict_publishes_with_review_pending(tmp_path,
     assert 'Review pending on the draft' in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('case', ['missing', 'reject', 'stale'])
+def test_hold_still_requires_an_accepting_verdict(tmp_path, monkeypatch, case):
+    args = delivery_args(tmp_path)
+    unaccept(args, case)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--hold']) == 2
+    assert not any(c[:3] == ['gh', 'pr', 'create'] for c in calls)
+
+
 def test_draft_and_hold_are_refused_together(tmp_path, monkeypatch, capsys):
     args = delivery_args(tmp_path)
     calls = mock_publication(monkeypatch)

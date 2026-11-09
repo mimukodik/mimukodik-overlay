@@ -257,7 +257,8 @@ Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Add `--draft` when the task opens the
 PR before its review; no `hold` label is required.
 
-**On agent-native, do not open a draft — open ready with `--hold`.** A draft
+**On agent-native, do not open a draft unless the task must publish before
+its verdict — open ready with `--hold`.** A draft
 there selects the light plan (`scripts/ci-plan.ts`: `pr.draft === true` on a
 non-`merge-train/` head gives `"light"`), so the required jobs are skipped, and
 a reviewer that checks they ran must reject — correctly, since a skipped task
@@ -273,6 +274,21 @@ tell you, because the name is resolved only when the PR is created. Marking a
 draft ready afterwards does start the full plan — `ready_for_review` is in
 agent-native's triggers — but it spends a light-plan run first, so open ready
 rather than fixing it later.
+
+**A held-ready open still needs its accepting verdict**, and `--hold` does not
+relax that: `pr-open` refuses a ready PR without one. So the order on
+agent-native is the ordinary one — finish your checks, get the verdict on the
+exact head, then publish ready with `--hold`. The verdict never waits on hosted
+CI, because the review reads your local checks and the diff, and hosted CI
+proves only what a sandbox cannot run. What that order does cost is the
+overlap: a draft had hosted CI running *during* the review, and verdict-first
+starts it afterwards. That is wall-clock on exactly the jobs a sandbox cannot
+run, and it is the price of the full plan running at all. `--draft` exists for the task
+that must publish *before* its verdict, as **Review: pending**; on agent-native
+that buys the light plan only, so prefer the verdict first. If a draft is
+already open there, the existing sequence still applies — verdict, the
+`--update` publish, then `gh pr ready <N>` — and that does start the full
+plan.
 
 The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
 verdict and actor, and binds origin's effective push URL to that repository.
@@ -344,9 +360,10 @@ published branch and PR head, then updates the body. A ready PR has no
 refresh step or separate `gh pr ready` step. A draft opened before its
 review runs `gh pr ready <N>` only after this update carries the accepting
 verdict. Marking your own draft ready that way is the only readiness change
-you make: never turn a PR back into a draft. On agent-native, do not take this
-path at all: open ready with `--hold` instead, for the reason given under
-`--draft` above — a draft there runs only the light plan. A PR you find already ready was
+you make: never turn a PR back into a draft. On agent-native, do not **open**
+through this path: publish ready with `--hold` instead, because a draft there
+runs only the light plan. If a draft is already open there, this sequence is
+still how it reaches ready. A PR you find already ready was
 made ready by its owner, not by a mistake for you to undo, and on agent-native
 a ready PR carrying `hold` is ready by design, with the label as the guard;
 leave the state alone and report anything that looks wrong instead. Move the
