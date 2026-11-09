@@ -58,6 +58,13 @@ For other heavy commands, use the persona's `heavy --mem` form.
 Do not wrap a `pnpm`, `npm` or `cargo` call in `heavy`.
 `bash scripts/with-node.sh node <one script>` counts as one command.
 
+A helper's refusal is not automatically a stop. When the refusal names an
+allowed form, switch to that form and carry on: `heavy` refusing
+`node --test` and saying to call `pnpm` directly is an instruction, not a
+blocker. Stop and reply with the refusal's output only when it names no
+alternative. A brief that says to stop on any helper refusal is qualified by
+this rule.
+
 Set an expected result for each tool check. Before a step needs a tool,
 follow berek-delivery's tool preflight and Left-to-CI rules in `SKILL.md`, under "Implementation preflight".
 That procedure covers the check command, the repo's setup and re-check,
