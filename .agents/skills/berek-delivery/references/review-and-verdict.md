@@ -181,6 +181,12 @@ draft, a missing, rejecting or stale verdict becomes **Review: pending**
 The CI change line, label and Pixi request run whatever the verdict. Once
 an accepting verdict names the head, `pr-open --update <N>` replaces the
 pending line; only then mark the PR ready. Do not add a dependency on `hold`.
+On agent-native, publish ready instead of opening through this path whenever
+you can: a draft there selects the light plan, which forces off every job
+outside `LIGHT_JOBS`, so the required jobs are skipped. A task whose brief
+requires publishing before its verdict still opens a draft there — this path is
+the only one that publishes without one — and a draft already open reaches
+ready this way unchanged.
 
 A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red
 CI, with no code finding; the failed job has a named cause; and CI is green
@@ -227,7 +233,10 @@ branch and PR head, then edits the body. No refresh step or CI
 status line is added. A ready PR has no separate ready transition. A draft
 opened before its review goes: open as pending, get an accepting verdict on
 the exact head, `pr-open --update <PR>` with it, then `gh pr ready <PR>`. A
-pending update refuses once GitHub reports the PR ready.
+pending update refuses once GitHub reports the PR ready. On agent-native, do
+not open a draft just to reach this sequence: publish ready instead, as above.
+The sequence itself is unchanged for a draft that must open before its verdict,
+and for one already open.
 Do not rerun a flaky check until green. Proven baseline failures keep both
 receipts and their limits. Respect the issue's fix-round budget.
 
