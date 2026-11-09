@@ -229,7 +229,8 @@ model, effort, full accepted_commit, verdict (`ACCEPT` or `REJECT`), scope
 and findings (a list of strings). The review reference gives a writable
 example for Pixi and local review panes. An absent or non-accepting verdict
 and an accepted commit other than the selected head are the two review
-refusals for a ready PR. A draft opens before the review with
+refusals for a ready PR. See the [CI-only resolved-rejection rule](references/review-and-verdict.md#6-compose-push-once-open).
+A draft opens before the review with
 **Review: pending**; the update below with the accepting verdict replaces
 that line, and only then is the draft marked ready. A refusal means stop and ask in the thread;
 never publish another way. Missing body parts warn and appear in both languages and the
