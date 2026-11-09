@@ -53,7 +53,17 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
    it skips fill and leaves every Turbo task to CI.
    - Fill plans the branch against its merge base with `origin/main`, as CI's
      pull-request event does. It runs Turbo over CI's task list,
-     replaying shared-cache hits and filling misses with remote write. An already-filled head only replays hits.
+     replaying shared-cache hits and filling misses with remote write.
+   - **`pr-open`'s fill is the only fill.** Do not run `pnpm ci:fill` yourself
+     beforehand: a second fill of the same head replays hits only for cacheable
+     tasks, so any task fill runs that declares `cache: false` costs its full
+     time again. Measured on agent-native on 2026-11-09, where that was one
+     task, `@agent-native/core#test:audited`: a repeat fill of an unchanged head
+     cost **about 22 CPU-minutes**, and two runs that filled before `pr-open`
+     repeated roughly 45 CPU-minutes between them. Counting `cache: false` in
+     `turbo.json` does not give you that set - most of those tasks are not in a
+     fill at all, the root guards among them, because `pnpm guards` runs them
+     outside Turbo.
    - It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN`
      (names only), a real install, and the branch committed: the plan names
      `HEAD`, and fill refuses a checkout that differs from it. Never run it
