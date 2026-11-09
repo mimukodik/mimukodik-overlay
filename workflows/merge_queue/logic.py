@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import re
 import hashlib
 import json
+from typing import Literal
 
 from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
 
@@ -117,6 +118,52 @@ def candidate(pull):
     )
 
 
+ReviewResult = Literal["accepted", "no-block", "malformed", "not-accepted", "other-commit"]
+
+
+def _reject_json_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def accepted_review(pull) -> ReviewResult:
+    """Read only the first fenced json block, binding its verdict to this head."""
+    lines = iter(re.split(r"\r\n?|\n", pull.get("body") or ""))
+    for line in lines:
+        opening = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if opening is None:
+            continue
+        fence, info = opening.groups()
+        if fence[0] == "`" and "`" in info:
+            continue
+        machine = fence == "```" and info.strip() == "json"
+        closing = r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*"
+        content = []
+        # Consume the whole fence, including examples inside non-machine blocks.
+        for line in lines:
+            if re.fullmatch(closing, line):
+                break
+            if machine:
+                content.append(line)
+        else:
+            return "malformed" if machine else "no-block"
+        if machine:
+            break
+    else:
+        return "no-block"
+    try:
+        block = json.loads("\n".join(content), parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
+        return "malformed"
+    if not isinstance(block, dict):
+        return "malformed"
+    if block.get("verdict") != "ACCEPT":
+        return "not-accepted"
+    sha = pull["head"]["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or block.get("accepted_commit") != sha:
+        return "other-commit"
+    return "accepted"
+
+
 def entrant(pull):
     return {
         "number": pull["number"],
@@ -126,6 +173,7 @@ def entrant(pull):
         "base": {"ref": pull["base"]["ref"]},
         "head": {"ref": pull["head"]["ref"], "sha": pull["head"]["sha"]},
         "labels": [{"name": label["name"]} for label in pull["labels"]],
+        "review": accepted_review(pull),
     }
 
 
@@ -149,7 +197,11 @@ def admission_run(run):
 
 
 def eligible(pull, runs):
-    return candidate(pull) and verdict(runs) == "green"
+    return (
+        candidate(pull)
+        and verdict(runs) == "green"
+        and pull.get("review", accepted_review(pull)) == "accepted"
+    )
 
 
 def green_run(runs):
@@ -227,6 +279,7 @@ def input_digest(pull, settings, runs):
             "verdict": verdict(runs),
             "gates": sorted(gate_coverage(runs)),
         },
+        "review": accepted_review(pull),
         "title": pull["title"],
         "body": (pull.get("body") or "")
         if settings["squash_merge_commit_message"] == "PR_BODY"

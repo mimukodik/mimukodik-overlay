@@ -30,6 +30,12 @@ queue for these events on `mimukodik/agent-native`:
 - `pull_request` `unlabeled` with the label `hold`;
 - `pull_request` `edited` with a base change.
 
+A body-only fix, such as adding an accepted verdict to an already-green
+head, waits for the 30-minute schedule (or another entry tick). `edited`
+without a base change stays out of `ENTRY_EVENTS`: `pr-open --update` edits
+the body on every push, and waking on those edits would restore the no-op
+ticks BER-1733 removed.
+
 `ready_for_review` is dropped: drafts run CI's light plan, and marking a PR
 ready starts full `ci.yml`; that run's completion wakes the queue.
 `workflow_dispatch` completions are also dropped. In the 24 hours to
@@ -133,23 +139,41 @@ idempotency key.
 
 Each tick checkpoints only the candidate PRs, projected to the fields the
 entry rule reads, not the whole `GET /pulls` answer (93 KB for 3 open PRs on
-2026-11-07). The entry rule still runs on the checkpoint, so a checkpoint in
-the old full format replays correctly.
+2026-11-07). Inside that read step, `accepted_review` checks the body and
+`entrant` stores only its small `review` result, never the body. Legacy full
+checkpoints are checked on replay; old projections without a review result
+fail closed.
 
 An open PR enters when it is ready (not draft), targets main, is not on a
-`merge-train/*` branch, has no `hold` label and its current head has a green
-full CI verdict. Latest-run selection, light-plan handling, skip markers
+`merge-train/*` branch, has no `hold` label, its current head has a green
+full CI verdict, and its body's first fenced `json` block is an object with
+`verdict == "ACCEPT"` and `accepted_commit` equal to the current full
+40-character head SHA. Latest-run selection, light-plan handling, skip markers
 and gate coverage follow `scripts/merge-train.ts`. Success, neutral and
 skipped conclusions pass; a skipped workflow does not cover a gate that
 actually ran on the member. Green completion order uses the selected
 runs' latest `updated_at`, the completion timestamp available on Actions
 workflow-run responses. Equal times are ordered by PR number.
 
-The review gate is a convention: a PR marked ready by mistake lands once
-it is green. `hold` and draft are the guards. Stacked PRs targeting another
+This review rule fails closed, without a transition window. A missing or
+null body or absent `json` fence returns `no-block`; an unclosed fence,
+unparsable JSON (including non-JSON `NaN`/`Infinity` constants) or a
+non-object returns `malformed`; a missing verdict or
+any verdict other than `ACCEPT` returns `not-accepted`; a missing
+`accepted_commit`, abbreviated SHA or different commit returns `other-commit`.
+Only the first triple-backtick `json` block counts, including Markdown
+fences indented by up to three spaces, even if a later block accepts the head.
+Literal JSON examples inside other fenced code blocks do not count as review
+blocks.
+Each tick includes `review_refused` (always present, `[]` when empty):
+`{pr, head_sha, reason}` for each otherwise candidate and green PR refused
+by this rule. This adds no GitHub writes. `hold` remains a person's
+"don't merge" marker; exact-head review acceptance is the queue's review
+guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
-full green, at which point it re-enters at the back. Existing eligible FIFO
-entries keep their order; new entrants follow in green-completion order.
+full green and accepted, at which point it re-enters at the back. Existing
+eligible FIFO entries keep their order; new entrants follow in
+green-completion order.
 
 ## Build, test, bisect and land
 
@@ -186,7 +210,8 @@ remain, bisect is resolved so it cannot fence out new arrivals. Other new
 arrivals wait while a selectable bisect member remains.
 
 Before the first squash, fresh reads check **every** member: not merged,
-pinned head unchanged, still eligible, no squash skip markers and all gates
+pinned head unchanged, still eligible (including the same review rule on
+the fresh body), no squash skip markers and all gates
 covered by train runs. They also check the train PR's pinned head, its green
 verdict and the image window. A member failure rebuilds without it before
 anything lands. A replay or image wake rechecks all members, even if the
@@ -218,7 +243,8 @@ Withdrawn and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
 title, body when squash settings use PR_BODY, labels, base ref/SHA, head
 branch, draft/state/merged, the two squash-text settings and effective member
-CI verdict/gate coverage. Repository metadata, run identities, attempts,
+CI verdict/gate coverage and review result (even when squash text omits the
+body). Repository metadata, run identities, attempts,
 timestamps and superseded runs do not change that semantic digest. Commit
 messages are pinned by the head. Each member check evaluates one snapshot
 of pull, settings, runs and commits; the writer stores exactly its digest

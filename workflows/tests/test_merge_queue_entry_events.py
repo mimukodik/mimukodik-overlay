@@ -173,6 +173,7 @@ def test_webhook_delivery_runs_a_tick(monkeypatch):
     assert asyncio.run(Queue(ctx, t.gh).run(delivery)) == {
         "started": True,
         "entry_workflow_missed": [],
+        "review_refused": [],
     }
     assert ctx.starts[0][0]["members"][0]["pr"] == 1
 
@@ -242,6 +243,7 @@ def test_tick_checkpoints_only_candidates(monkeypatch):
                 "base": {"ref": "main"},
                 "head": {"ref": "feature-1", "sha": b.HEAD},
                 "labels": [],
+                "review": "accepted",
             }
         ]
     }
@@ -338,6 +340,7 @@ def test_member_events_still_tick(monkeypatch, body):
     assert asyncio.run(Queue(ctx, t.gh).run({"webhook": {"body": body}})) == {
         "started": True,
         "entry_workflow_missed": [],
+        "review_refused": [],
     }
 
 
@@ -426,6 +429,7 @@ def test_a_tick_that_starts_nothing_reports_no_misses(monkeypatch):
     assert asyncio.run(Queue(ctx, t.gh).tick()) == {
         "started": False,
         "entry_workflow_missed": [],
+        "review_refused": [],
     }
 
 
@@ -444,7 +448,7 @@ def test_a_dispatched_green_head_records_a_miss_on_a_later_tick(monkeypatch):
     t.member_runs = [full, fresh]
     result = asyncio.run(Queue(ctx, t.gh).tick())
     miss = {"pr": 1, "head_sha": b.HEAD, "path": CI, "run_event": "workflow_dispatch", "waited_s": 1500}
-    assert result == {"started": True, "entry_workflow_missed": [miss]}
+    assert result == {"started": True, "entry_workflow_missed": [miss], "review_refused": []}
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
     assert ctx.memo["mq:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
     assert [(method, path) for method, path, *_ in t.calls] == [
@@ -474,7 +478,7 @@ def test_an_old_checkpoint_with_unknown_entry_fields_counts_conservatively(monke
     assert result == {"started": True, "entry_workflow_missed": [{
         "pr": 1, "head_sha": b.HEAD, "path": run.get("path"),
         "run_event": run.get("event"), "waited_s": 600,
-    }]}
+    }], "review_refused": []}
 
 
 def test_every_train_member_is_checked_for_a_miss(monkeypatch):

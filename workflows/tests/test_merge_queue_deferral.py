@@ -29,6 +29,7 @@ def test_deferred_inputs_and_expiry_allow_retry(monkeypatch, change):
     assert b.land(ctx, t)["tag"] == "refused"
     if change == "head":
         t.pulls[1]["head"]["sha"] = "f" * 40
+        t.pulls[1]["body"] = b.review_body("f" * 40)
         t.train_runs = [b.run("f" * 40)]
     elif change in {"title", "body"}:
         t.pulls[1][change] += " changed"

@@ -164,6 +164,7 @@ class Queue:
         )
         record = normalized(await self.ctx.kv_get(KEY))
         candidates = []
+        review_refused = []
         greened = {}
         settings = None
         for pull in pulls:
@@ -175,6 +176,17 @@ class Queue:
                     admission_run(run) for run in self.gh.runs(pull["head"]["sha"])
                 ],
             )
+            # Re-project legacy full-pull checkpoints; old projections fail closed.
+            if "review" not in pull:
+                pull = entrant(pull)
+            if verdict(runs) == "green" and pull["review"] != "accepted":
+                review_refused.append(
+                    {
+                        "pr": pull["number"],
+                        "head_sha": pull["head"]["sha"],
+                        "reason": pull["review"],
+                    }
+                )
             if eligible(pull, runs):
                 greened[(pull["number"], pull["head"]["sha"])] = runs
                 digest = None
@@ -242,6 +254,7 @@ class Queue:
                 "started": False,
                 "stopped": dead["task_id"],
                 "entry_workflow_missed": [],
+                "review_refused": review_refused,
             }
         if holder:
             await self.step(
@@ -263,7 +276,11 @@ class Queue:
         ]
         for miss in missed:
             self.ctx.log("merge_queue_entry_workflow_missed", **miss)
-        return {"started": bool(holder), "entry_workflow_missed": missed}
+        return {
+            "started": bool(holder),
+            "entry_workflow_missed": missed,
+            "review_refused": review_refused,
+        }
 
     def dead_stop(self, holder):
         return Disposition(

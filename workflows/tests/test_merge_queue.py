@@ -69,6 +69,15 @@ def run(sha=HEAD, **changes):
     }
 
 
+def review_body(sha=HEAD, **changes):
+    machine = dict(head=sha, accepted_commit=sha, verdict="ACCEPT")
+    machine.update(changes)
+    return (
+        "Details\n\n<details>\n<summary>Evidence and context for agents</summary>\n\n"
+        + "```json\n" + json.dumps(machine, indent=2) + "\n```\n</details>\n"
+    )
+
+
 def pull(number=1, sha=HEAD):
     value = recorded("GET", "/pulls/{pull_number}")
     return {
@@ -83,7 +92,7 @@ def pull(number=1, sha=HEAD):
         "base": {**value["base"], "ref": "main"},
         "labels": [],
         "title": "Implement feature",
-        "body": "Details",
+        "body": review_body(sha),
     }
 
 
@@ -670,7 +679,7 @@ def test_entry_conditions(monkeypatch, field, value):
         t.pulls[1]["state"] = "closed"
     ctx.store["value"]["holder"] = None
     result = asyncio.run(Queue(ctx, t.gh).tick())
-    assert result == {"started": False, "entry_workflow_missed": []}
+    assert result == {"started": False, "entry_workflow_missed": [], "review_refused": []}
     assert not ctx.store["value"]["fifo"]
     assert not land(ctx, t).get("success")
 
@@ -1162,6 +1171,7 @@ def test_repush_entry_in_real_tick(monkeypatch):
     t.pulls[2] = pull(2, "f" * 40)
     t.train_runs = [run("f" * 40, updated_at="2026-11-06T02:00:00Z")]
     t.pulls[1]["head"]["sha"] = "9" * 40
+    t.pulls[1]["body"] = review_body("9" * 40)
     t.member_runs = [run("9" * 40, status="in_progress", conclusion=None)]
     t.train_runs.append(t.member_runs[0])
     asyncio.run(Queue(ctx, t.gh).tick())

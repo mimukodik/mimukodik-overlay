@@ -96,7 +96,7 @@ def test_legacy_all_deferred_bisect_is_resolved_in_selection_and_tick(monkeypatc
 
 def test_deferral_uses_settings_actually_read_by_refusing_check(monkeypatch):
     ctx, t = b.setup(monkeypatch)
-    t.pulls[1]["body"] = "[skip ci]"
+    t.pulls[1]["body"] = "[skip ci]\n" + b.review_body(t.pulls[1]["head"]["sha"])
     t.settings["squash_merge_commit_message"] = "BLANK"
     request, reads = t.gh.request, 0
 
