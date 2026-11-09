@@ -208,7 +208,11 @@ CI runs those cache misses. It merges the fill's `Left to CI:` jobs with
 it adds `every Turbo task (fill failed)`. A wrong checkout head, missing pnpm
 or unreadable package.json still refuses publication. Fill needs the sandbox's
 `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), an install, and the branch committed.
-Budget for fill as [checks](references/checks.md) describes. There is no skip flag; an already-filled head replays hits.
+Budget for fill as [checks](references/checks.md) describes. There is no skip
+flag, and a repeat fill of the same head is not free: it replays hits only for
+cacheable tasks, so any task fill runs that is `cache: false` costs its full
+time again. `pr-open`'s fill is the only fill - never run `pnpm ci:fill`
+yourself first.
 `--dry-run` does not fill; repositories without `ci:fill` behave as before.
 
 `scripts/` means the directory beside this SKILL.md, not the repository's own.
