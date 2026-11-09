@@ -292,8 +292,9 @@ if the harness backgrounds it. Use an artifact path outside tracked inputs:
 
 `ci-wait` uses Actions REST runs, not `gh pr checks`, `gh run view` or the
 GraphQL check status: a fine-grained PAT needs **Actions: Read-only** and
-cannot read Checks. It polls every 30 seconds, keeps the newest run of each
-workflow and waits at most 30 minutes (`--timeout SECONDS`). Exit codes:
+cannot read Checks. It polls every 90 seconds (`--interval SECONDS`), keeps
+the newest run of each workflow and waits at most 30 minutes
+(`--timeout SECONDS`). Exit codes:
 
 - 0: all selected workflows completed successfully (`success`, `neutral`,
   `skipped`); a skipped task is not local proof.
