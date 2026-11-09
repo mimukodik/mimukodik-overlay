@@ -369,7 +369,9 @@ def main(argv: list[str]) -> int:
                     print(f"ci-wait: workflows seen on this head: {', '.join(seen)}")
                 print(
                     "ci-wait: the CI may not have started yet (run ci-wait once more), or this change triggers no workflow "
-                    "(label-gated, path-filtered): say so in the report instead of calling it green"
+                    "(label-gated, path-filtered): say so in the report instead of calling it green. "
+                    "If the second watch still finds no run, tell the owner to have the PR's author close and reopen it: "
+                    "waiting cannot recover a missed opened event, and marking the PR ready does not trigger CI."
                 )
                 return EXIT_NO_RUNS
         else:
