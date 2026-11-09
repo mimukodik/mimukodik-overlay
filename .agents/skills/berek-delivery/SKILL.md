@@ -468,3 +468,18 @@ requester credential routing and its deployed acceptance.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
+- agent-native is legroom's inverse, and the two rules apply to different
+  places. The sandbox's commit-msg hook requires a conventional subject on
+  the branch commit; the PR title carries no prefix. Satisfy both, and do
+  not ask which to obey. The split is safe because the repository's
+  `squash_merge_commit_title` is `PR_TITLE`, so a squash merge — which is how
+  the merge queue lands every PR there — takes the PR title as main's commit
+  title whatever the branch commits say. The prefixed subject does still
+  appear in main's commit *body*, because `squash_merge_commit_message` is
+  `COMMIT_MESSAGES`; the rule is about titles. Before relying on the
+  same split in another repository, check two things in order: **how that
+  repository merges**, and only then its title setting. porta is merged with
+  `gh pr merge --merge`, so no squash setting applies there and the branch
+  commit lands in the deploy history verbatim, prefix and all; and under
+  `COMMIT_OR_PR_TITLE` a single-commit PR lands its commit subject rather
+  than the PR title.
