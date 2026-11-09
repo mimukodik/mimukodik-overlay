@@ -38,14 +38,8 @@ def entry_events(workflows):
                                 "source": "body",
                                 "key": "workflow_run.event",
                                 "op": "in",
-                                "values": ["pull_request", "workflow_dispatch"],
+                                "values": ["pull_request"],
                             },
-                        ]
-                    },
-                    {
-                        "all": [
-                            _is("header", "x-github-event", "pull_request"),
-                            _is("body", "action", "ready_for_review"),
                         ]
                     },
                     {

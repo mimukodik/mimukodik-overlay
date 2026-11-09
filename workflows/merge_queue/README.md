@@ -21,20 +21,26 @@ pushes main. `merge-train.ts` remains the manual fallback.
 
 ## Entry events
 
-A PR newly qualifies when the CI run that decides its verdict completes,
-when it is marked ready, when `hold` comes off, or when its base changes to
-main. The webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, matches
-those events for `mimukodik/agent-native`:
+The webhook's edge filter, `ENTRY_EVENTS` in `merge_queue.py`, wakes the
+queue for these events on `mimukodik/agent-native`:
 
 - `workflow_run` `completed` with conclusion `success`, `neutral` or
   `skipped`, for a workflow in `ENTRY_WORKFLOWS` (`logic.py`, today only
-  `.github/workflows/ci.yml`), started by a `pull_request` or
-  `workflow_dispatch` event (a dispatched `ci.yml` run on a PR branch is its
-  own latest-run family and can be the run that turns the head green);
-- `pull_request` `ready_for_review` (it also starts `ci.yml`, but a head
-  already green from a full run needs no new run);
+  `.github/workflows/ci.yml`), started by a `pull_request` event;
 - `pull_request` `unlabeled` with the label `hold`;
 - `pull_request` `edited` with a base change.
+
+`ready_for_review` is dropped: drafts run CI's light plan, and marking a PR
+ready starts full `ci.yml`; that run's completion wakes the queue.
+`workflow_dispatch` completions are also dropped. In the 24 hours to
+2026-11-09 06:26Z, all 22 ready events and all 4 dispatched CI completions
+(2 on main, 2 on PR branches) started nothing. The same window had 48 no-op
+PR CI completions, 33 train CI completions and 9 hold removals; PR CI and
+hold removal also started 14 and 16 lands respectively, so those entry
+classes stay. Done-when 4 is "no avoidable no-op ticks": `entry_missed` is 0,
+and every no-op class the receiver can identify from the payload is dropped,
+subject to the named filter limit below. The `*/30` schedule stays as the
+backstop.
 
 `ENTRY_WORKFLOWS` names the workflows whose completion can make a PR head
 green, and `ENTRY_EVENTS` is built from it. Only `ci.yml` is in it because
@@ -56,36 +62,48 @@ while the teardown counted, the tick read the head as `pending`, and nothing
 re-ticked when it finished (BER-1894). Any other workflow gates admission
 until it is added to `NON_GATING_WORKFLOWS`.
 
-The event check excludes `ci.yml`'s daily `schedule` run on main and any
-trigger other than the two allowed; `ci.yml` has no `push` trigger, so
-main's push runs are excluded by the path. If the rule is wrong for a head,
-because its last run is a side workflow, no webhook tick fires for it. The
-next tick of any kind admits it, at worst the `*/30` backstop, so a miss
-costs up to 30 minutes of latency and never leaves a PR stuck. Each miss is
-measured: when a tick starts a land, it reads the run that made each
-member's head green (the latest-finishing selected run, the one
-`green_completed` reads). If that run's `path` is not in `ENTRY_WORKFLOWS`
-and the land starts more than 120 s after the run's `updated_at`, the tick
-logs `merge_queue_entry_workflow_missed` and adds `{pr, head_sha, path,
-waited_s}` to `entry_workflow_missed` in its output (always present, `[]`
-when nothing missed). The output lands in
+The event check excludes `ci.yml`'s daily `schedule` run on main and every
+trigger other than `pull_request`; `ci.yml` has no `push` trigger, so main's
+push runs are excluded by the path. A head greened by a side workflow or a
+dispatched `ci.yml` run gets no entry tick from that completion. The next
+tick of any kind can admit it, at worst the `*/30` backstop, so a miss costs
+up to 30 minutes of entry latency and never leaves a PR stuck.
+
+When a tick starts a land, it reads the run that made each member's head
+green (the latest-finishing selected run, the one `green_completed` reads).
+If that run's `path` is outside `ENTRY_WORKFLOWS` **or its `event` is not
+`pull_request`**, and the land starts more than 120 s after the run's
+`updated_at`, the tick logs `merge_queue_entry_workflow_missed` and adds
+`{pr, head_sha, path, run_event, waited_s}` to `entry_workflow_missed` in its
+output (always present, `[]` when nothing missed). This includes a head
+made green by dispatched `ci.yml`. The existing Actions runs read already
+returns `event`; `admission_run` retains it in the tick checkpoint, with no
+new GitHub read. Old checkpoints missing `path` or `event` count
+conservatively when the remaining fields do not prove an entry completion;
+the unknown fields are `null` in the record (`run_event` stores the run's
+`event`).
+
+The output lands in
 `absurd.t_centaur_workflows.completed_payload->'output'`, where the 24-hour
 count reads it. The 120 s keeps out a side run that finishes just before
-the land; plan-preview teardowns no longer reach this check, because
-`latest_runs` drops them. `waited_s` is
-taken on the tick's checkpointed clock, so a replay records the same value,
-and the check uses only the runs the tick already read. A run with no
-`path`, from a checkpoint written before this field was kept, records no
-miss. With both events allowed, a head greened by `ci.yml` gets a webhook
-tick, so the record can only over-count: it is taken per land start, so a
-head that waited behind a busy lane, or that a retry or bisect starts again,
-can count, and its `waited_s` then includes lane wait.
+the land; plan-preview teardowns never reach this check, because
+`latest_runs` drops them. `waited_s` uses the tick's checkpointed clock, so
+replay records the same value. The record may over-count: it is taken per
+land start, so a head that waited behind a busy lane, or that a retry or
+bisect starts again, can count, with lane wait included in `waited_s`.
 
-Opening, reopening or pushing to a head that is already green, with no new
-run, is left to the schedule. The filter is still a coarse wake: it admits
-`ci.yml` completions on train heads and on PRs that are still pending
-elsewhere. The tick reads the current state and does nothing when nothing
-qualifies.
+An already full-green head marked ready is an **unmeasured case** bounded
+by the 30-minute backstop. The tick reads current PR state and CI runs,
+which do not identify when a ready/draft transition happened; PR
+`updated_at` also changes for unrelated edits. We add no transition-history
+read. This is rare because drafts normally have only a light plan, and
+ready starts full CI. The case to watch is a green head converted to draft
+and back without a push. Opening, reopening or pushing an already-green
+head with no new run is also left to the schedule. A zero miss record does
+not prove these unmeasured transitions never waited. The filter remains a
+coarse wake: it admits PR CI completions while other gates are pending and
+hold removals while a PR is otherwise ineligible. The tick reads current
+state and does nothing when nothing qualifies.
 
 api-rs evaluates the filter in-process after the signature check and answers
 other deliveries with `200 filtered` without creating a run, so they start
@@ -98,11 +116,16 @@ not form a release loop. Replays request the same tick key. A stale tick
 checkpoint can still reserve an already merged PR; the land run marks it
 merged outside, releases, and requests a fresh tick.
 
-Events on `merge-train/*` branches pass the filter, because the filter has
-no negation, but the handler drops them before any read: the land run waits
-for its own train's CI, so a train event never admits anything. Letting it
-in would close a loop, as a late train completion after a refused squash
-would choose the unchanged refused head again and build the next train.
+**Named filter limit:** completions on `merge-train/*` branches pass the
+filter, because Porta's filter grammar has no negation (`any`/`all` with
+`equals`, `contains`, `prefix`, `in`, `exists`). No Porta edit belongs to
+this change. The handler drops train events before any read: the land run
+waits for its own train's CI, so a train event never admits anything.
+Letting it admit would close a loop, as a late train completion after a
+refused squash would choose the unchanged refused head and build another
+train. BER-1895 step 6 restructures `ci.yml`; if train runs then complete
+under a distinct workflow, a positive workflow-path filter can drop them
+without a Porta edit.
 `X-GitHub-Delivery` is the idempotency key, so a redelivery does not start
 a second tick. Concurrent ticks are safe: the lane
 record changes only by compare-and-swap and a land start has its own
