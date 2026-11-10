@@ -393,6 +393,25 @@ def test_postfix_prohibition_governs_action_with_rationale(fixture, text):
 
 
 @pytest.mark.parametrize('text', [
+    'Running `pnpm test:fast` to avoid slow checks and long waits is forbidden.',
+    'Using Node 22 to avoid compatibility problems or extra setup is prohibited.',
+    'Running `gh pr merge 12 --admin` to avoid waiting and retries is forbidden.',
+])
+def test_coordinated_reason_objects_keep_postfix_prohibition(fixture, text):
+    _, _, _, write = fixture
+    assert write(text) == []
+
+
+@pytest.mark.parametrize('text', [
+    '`pnpm test:fast` to avoid slow checks and long waits is forbidden.',
+    'The use of Node 22 to avoid compatibility problems or extra setup is prohibited.',
+])
+def test_nominal_action_keeps_coordinated_postfix_prohibition(fixture, text):
+    _, _, _, write = fixture
+    assert write(text) == []
+
+
+@pytest.mark.parametrize('text', [
     'Run `pnpm build` because Node 22 is forbidden.',
     'Running `pnpm build` because Node 22 is forbidden.',
     'Run `pnpm build` so that we avoid Node 22, which is prohibited.',
@@ -401,6 +420,8 @@ def test_postfix_prohibition_governs_action_with_rationale(fixture, text):
     'Run `pnpm build` to avoid doing what is forbidden.',
     'Running `pnpm build` to avoid Node 22 that everyone knows is forbidden.',
     'Run `pnpm build` to avoid waiting and Node 22 is forbidden.',
+    'Running `pnpm build` to avoid waiting and Node 22 is forbidden.',
+    'Running `pnpm build` to avoid waiting and `Node 22` is forbidden.',
 ])
 def test_prohibition_inside_rationale_does_not_govern_action(fixture, text):
     _, _, _, write = fixture

@@ -141,11 +141,24 @@ def prohibited_clause(line, position, code_spans):
     postfix = re.search(
         r'\b(?:(?:is|are)\s+(?:forbidden|prohibited|never\s+allowed)|'
         r'(?:must\s+not|cannot)\s+be\s+(?:run|used|executed|invoked|recommended))\s*[.!?]?\s*$', tail, re.I)
-    if postfix and not re.search(
-        r'\b(?:because|so\s+that|and|or|which|who(?:ever|m|se)?|where(?:ver)?|when(?:ever)?|what(?:ever)?|why|that)\b|'
-        r'\bneeds\b[^:;.!?]*:\s*',
-        tail[:postfix.start()], re.I):
-        return True
+    if postfix:
+        before_predicate = tail[:postfix.start()]
+        coordination = list(re.finditer(r'\b(?:and|or)\b', before_predicate, re.I))
+        coordinate_clause = bool(coordination)
+        prefix = prose[start:position]
+        action_subject = not prefix.strip() or re.search(r'^\s*\w+ing\b|\bof\s*$', prefix, re.I)
+        if coordination and action_subject:
+            # In "Running X to avoid A and B is forbidden", A and B are
+            # objects of "avoid". A later reference can instead own the ban.
+            subject_start = position + coordination[-1].end()
+            subject_end = position + postfix.start()
+            coordinate_clause = bool(VERSION.search(prose[subject_start:subject_end])) or any(
+                subject_start <= span_start and span_end <= subject_end
+                for span_start, span_end in code_spans)
+        if not coordinate_clause and not re.search(
+            r'\b(?:because|so\s+that|which|who(?:ever|m|se)?|where(?:ver)?|when(?:ever)?|what(?:ever)?|why|that)\b|'
+            r'\bneeds\b[^:;.!?]*:\s*', before_predicate, re.I):
+            return True
     # A trailing reason does not prohibit the recommendation it explains.
     # Keep leading reasons intact: "to avoid Node 22" still prohibits Node 22.
     rationales = list(re.finditer(
