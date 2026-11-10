@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""Check concrete skill references against repository snapshots; see README-skill-drift.md."""
+import argparse
+import base64
+from collections import Counter
+from dataclasses import dataclass
+import fnmatch
+import json
+import posixpath
+import tomllib
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import io
+
+OVERLAY = 'mimukodik/mimukodik-overlay'
+BASELINE = 'scripts/lib/skill-drift-baseline.json'
+MARKER = 'scripts/skill-drift'
+MAPPING = 'scripts/lib/skill-drift-targets.json'
+
+
+@dataclass(frozen=True)
+class Reference:
+    file: str
+    line: int
+    reference: str
+    kind: str
+    value: str
+    target: str | None
+
+    @property
+    def key(self):
+        return (self.file, self.reference)
+
+
+class Unreadable(Exception):
+    pass
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+
+class Repository:
+    def __init__(self, paths, read):
+        self.paths = set(paths)
+        self.read = read
+
+    def exists(self, value):
+        return any(p == value.rstrip('/') or p.startswith(value.rstrip('/') + '/')
+                   or fnmatch.fnmatchcase(p, value) for p in self.paths)
+
+
+class Repositories:
+    """One GitHub tree per target, pinned to its returned commit, with lazy blob reads."""
+    def __init__(self, root):
+        self.root = Path(root)
+        self.cache = {}
+        self.snapshots = {}
+
+    def api(self, endpoint):
+        result = subprocess.run(['gh', 'api', endpoint], text=True, capture_output=True)
+        if result.returncode:
+            if re.search(r'HTTP (403|404)\b', result.stderr):
+                raise Unreadable(endpoint.split('/git/')[0].removeprefix('repos/'))
+            raise RuntimeError(result.stderr.strip())
+        return json.loads(result.stdout)
+
+    def get(self, target):
+        if target in self.cache:
+            result = self.cache[target]
+            if isinstance(result, Exception):
+                raise result
+            return result
+        try:
+            if target == OVERLAY:
+                files = git(self.root, 'ls-files', '--cached', '--others', '--exclude-standard').splitlines()
+                result = Repository(files, lambda path: (self.root / path).read_text())
+            else:
+                tree = self.api(f'repos/{target}/git/trees/{"deploy" if target == "mimukodik/porta" else "master" if target == "dhammaorg/identity-server" else "main"}?recursive=1')
+                if tree.get('truncated'):
+                    raise RuntimeError(f'target tree truncated: {target}')
+                self.snapshots[target] = tree['sha']
+                blobs = {p['path']: p['sha'] for p in tree['tree'] if p['type'] == 'blob'}
+                contents = {}
+                def read(path):
+                    if path not in contents:
+                        contents[path] = base64.b64decode(self.api(
+                            f'repos/{target}/git/blobs/{blobs[path]}')['content']).decode()
+                    return contents[path]
+                result = Repository(blobs, read)
+            self.cache[target] = result
+            return result
+        except Unreadable:
+            self.cache[target] = Unreadable(target)
+            raise self.cache[target]
+
+
+# Paths are extracted from actual Markdown text, never a maintained reference inventory.
+PATH = re.compile(r'(?<![\w:/~$])(?:\.?\.?/)?[.\w@*-]+(?:/[.\w@*?+-]+)+/?')
+# Recognized bare filenames; slash paths and Markdown destinations need no suffix list.
+FILE_EXTENSIONS = (
+    r'md|mdx|rst|txt|adoc|json|jsonc|jsonl|ya?ml|toml|ini|conf|config|properties|env|'
+    r'py|pyi|[cm]?js|jsx|tsx?|vue|svelte|astro|sh|bash|zsh|fish|ps1|bat|cmd|'
+    r'java|kt|kts|gradle|groovy|scala|rs|go|c|h|cc|cpp|cxx|hpp|cs|fs|rb|php|swift|'
+    r'sql|graphql|gql|proto|xml|html?|xhtml|css|scss|sass|less|styl|'
+    r'svg|png|jpe?g|gif|webp|avif|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|'
+    r'csv|tsv|lock|log|patch|diff|map|wasm|zip|tar|gz|bz2|xz|7z|mp[34]|webm|ogg|wav'
+)
+EXTENSIONLESS = r'(?:Dockerfile|Containerfile|Makefile|GNUmakefile|Justfile|justfile|Procfile|Gemfile|Rakefile|Vagrantfile|Brewfile|CMakeLists\.txt|LICENSE|LICENCE|COPYING|NOTICE|README)(?:[.-][.\w*?-]+)?'
+DOT_CONFIG = r'\.(?:[\w-]*(?:rc|ignore|attributes|config)(?:\.[\w-]+)?|env(?:\.[\w*?-]+)*|[\w-]+-versions?|gitmodules|gitkeep|nvmrc)'
+ROOT_DIRECTORY = re.compile(r'(?<![\w:/~$])[.\w@*-]+/(?![.\w@*?+-])')
+ROOT_FILE = re.compile(r'(?<![\w/.@*?+-])(?:[.\w*?-]+\.(?:' + FILE_EXTENSIONS + r')|' + EXTENSIONLESS + '|' + DOT_CONFIG + r')(?:[*?][.\w*?-]*)?(?![\w/.+*?-])', re.I)
+VERSION = re.compile(r'\b(Node(?:\.js)?|pnpm)(?:\s+version|\s+v|@|\s+)(\d+(?:\.\d+){0,2})(?![\w-]|\.\d)', re.I)
+PNPM = re.compile(r'(?<![\w/-])pnpm\s+(?:(?:--dir|-C)\s+([.\w/-]+)\s+)?(?:run\s+)?([\w][\w:-]*)(?![\w:-])')
+BUILTINS = {'install', 'i', 'add', 'remove', 'exec', 'dlx', 'run', 'update', 'up', 'why', 'list', 'version', 'config', 'store', 'fetch', 'deploy', 'publish', 'pack', 'patch', 'rebuild', 'dedupe', 'import', 'setup', 'env', 'help'}
+NEGATIVE = re.compile(r"\b(?:never|don't|do not|must not|forbidden|prohibited|avoid|cannot|rather than)\b", re.I)
+
+
+def prohibited_clause(line, position, code_spans):
+    """Only prose in the reference's clause can prohibit a recommendation."""
+    prose = list(line)
+    for start, end in code_spans:
+        prose[start:end] = ' ' * (end - start)
+    prose = ''.join(prose)
+    boundaries = list(re.finditer(r'[;.!?]\s+|,?\s+\b(?:but|instead|then)\b\s+', prose))
+    start = max((m.end() for m in boundaries if m.end() <= position), default=0)
+    end = min((m.start() for m in boundaries if m.start() > position), default=len(line))
+    return bool(NEGATIVE.search(prose[start:end]))
+
+
+def extract(root, mapping, extras=()):
+    root = Path(root)
+    skills = root / '.agents/skills'
+    actual = {p.name for p in skills.iterdir() if p.is_dir()}
+    if actual != set(mapping['skills']):
+        raise ValueError(f'skill target mapping differs: {sorted(actual ^ set(mapping["skills"]))}')
+    sources = sorted(skills.rglob('*.md')) + sorted((root / 'services/sandbox').glob('SYSTEM_PROMPT*.md'))
+    sources += [root / path for path in extras]
+    extra_names = set(extras)
+    repositories_named = {repo for repo in mapping['skills'].values() if repo} | {mapping['personas']} | {repo for repos in mapping['check_sections'].values() for repo in repos}
+    organizations = {repo.split('/')[0] for repo in repositories_named}
+    def named_repositories(line):
+        def mentioned(name):
+            return re.search(r'(?<![\w/.-])' + re.escape(name) + r"(?![\w/'’-])", line)
+        full = sorted(repo for repo in repositories_named if mentioned(repo))
+        return full or sorted(repo for repo in repositories_named if mentioned(repo.split('/')[-1]))
+    for source in sources:
+        file = source.relative_to(root).as_posix()
+        skill = source.relative_to(skills).parts[0] if source.is_relative_to(skills) else None
+        target = OVERLAY if file in extra_names else mapping['skills'][skill] if skill else mapping['personas']
+        targets = [target]
+        berek_generic = skill == 'berek-delivery' and not file.endswith('/references/checks.md')
+        if berek_generic:
+            targets = []
+        if target is None and file != '.agents/skills/berek-delivery/references/checks.md':
+            continue
+        fenced = False
+        for number, line in enumerate(source.read_text().splitlines(), 1):
+            if line.lstrip().startswith(('```', '~~~')):
+                fenced = not fenced
+                continue
+            if file == '.agents/skills/berek-delivery/references/checks.md' and line.startswith('## '):
+                heading = line[3:].strip()
+                if heading not in mapping['check_sections']:
+                    raise ValueError(f'unmapped checks section: {heading}')
+                targets = mapping['check_sections'][heading]
+            if berek_generic:
+                if not line.strip():
+                    targets = []
+                named = named_repositories(line)
+                if named:
+                    targets = named
+            # Strip URLs and machine paths, retaining labels and ordinary code spans.
+            clean = re.sub(r'https?://[^\s)<>`]+|(?:~/|/home/|/tmp/|\$[A-Z_]+/)[^\s`<>]+', '', line)
+            span_matches = list(re.finditer(r'`([^`]+)`', clean))
+            spans = [m.group(1) for m in span_matches]
+            code_segments = [(clean, 0)] if fenced else [(m.group(1), m.start(1)) for m in span_matches]
+            code_ranges = [(0, len(clean))] if fenced else [(m.start(), m.end()) for m in span_matches]
+            links = [m.group(1).split('#')[0].split('?')[0] for m in re.finditer(r'\]\(([^ )]+)', clean)]
+            links = [link for link in links if link and not re.match(r'[A-Za-z][\w+.-]*:', link)
+                     and not link.startswith(('/', '~/', '$')) and not any(c in link for c in '<>{}$')]
+            code = clean if fenced else ' ; '.join(spans)
+            path_text = code
+            def concrete_path(match):
+                # Template prefixes and dictionary keys do not assert repository paths.
+                before, after = path_text[:match.start()], path_text[match.end():]
+                return not (after.startswith('<') or re.search(r'''\[["']$''', before))
+            paths = [m.group() for m in PATH.finditer(path_text) if concrete_path(m)]
+            paths += [m.group() for m in ROOT_DIRECTORY.finditer(path_text)
+                      if m.group() not in {'./', '../'} and concrete_path(m)]
+            version_ranges = [m.span() for m in VERSION.finditer(path_text)]
+            paths += [m.group() for m in ROOT_FILE.finditer(path_text)
+                      if not (m.group().lower() == 'node.js' and any(
+                          start == m.start() and m.end() <= end for start, end in version_ranges))]
+            paths += links
+            for value in dict.fromkeys(paths):
+                if '<' in clean[max(0, clean.find(value)-1):clean.find(value)] or value.startswith(('node_modules/', 'dist/', 'coverage/', 'origin/', 'upstream/', '@', 'application/problem', 'text/', 'image/')) or re.fullmatch(r'\d+(?:/\d+)+', value):
+                    continue
+                value = value.removeprefix('./').rstrip('.')
+                if value.count('/') == 1 and value.split('/')[0] in organizations:
+                    continue
+                local = None
+                if skill and value in links and not value.startswith(('/', '#')):
+                    local = source.parent / value
+                elif skill and file != '.agents/skills/berek-delivery/references/checks.md' and (value.startswith(('references/', 'assets/', 'agents/')) or not (berek_generic and targets and targets != [OVERLAY])) and value.startswith(('scripts/', 'references/', 'assets/', 'agents/')):
+                    local = (source.parent / value) if value.startswith('../') else skills / skill / value
+                    # Inline references in nested docs are normally skill-root relative.
+                elif skill and value == 'SKILL.md':
+                    local = skills / skill / value
+                elif value.split('/')[0] in mapping['skills']:
+                    local = skills / value
+                if local:
+                    normalized = posixpath.normpath(local.relative_to(root).as_posix())
+                    yield Reference(file, number, value, 'path', normalized, OVERLAY)
+                elif not value.startswith(('../', '/')):
+                    for repo in targets:
+                        if repo:
+                            yield Reference(file, number, value, 'path', value, repo)
+            for match in VERSION.finditer(clean):
+                if prohibited_clause(clean, match.start(), code_ranges):
+                    continue
+                for repo in targets:
+                    if repo:
+                        yield Reference(file, number, match.group(), match[1].lower().split('.')[0], match[2], repo)
+            for segment, offset in code_segments:
+                for match in PNPM.finditer(segment):
+                    if prohibited_clause(clean, offset + match.start(), code_ranges):
+                        continue
+                    directory, command = match.groups()
+                    if command in BUILTINS or command.isdigit():
+                        continue
+                    for repo in targets:
+                        if repo:
+                            yield Reference(file, number, match.group(), 'script', f'{directory or "."}|{command}', repo)
+                # Narrow regressions only; general shell-command validation is deferred.
+                for pattern in (r'(?<![\w/-])gh\s+pr\s+merge(?![\w-])[^`\n]*?\s--admin(?![\w-])', r'(?<![\w/-])pnpm\s+(?:run\s+)?test:fast(?![\w:-])'):
+                    for match in re.finditer(pattern, segment):
+                        if prohibited_clause(clean, offset + match.start(), code_ranges):
+                            continue
+                        if 'mimukodik/agent-native' in targets or match.group().startswith('gh'):
+                            yield Reference(file, number, match.group(), 'policy', match.group(), OVERLAY)
+
+
+
+def resolve(reference, repositories):
+    repository = repositories.get(reference.target)
+    if reference.kind == 'policy':
+        return False
+    if reference.kind == 'path':
+        return repository.exists(reference.value)
+    if reference.kind == 'script':
+        directory, command = reference.value.split('|')
+        manifests = [f'{directory}/package.json'.removeprefix('./')]
+        return any(command in json.loads(repository.read(path)).get('scripts', {})
+                   for path in manifests if path in repository.paths)
+    if reference.kind == 'node':
+        versions = [repository.read(p).strip().lstrip('v') for p in ('.node-version', '.nvmrc') if p in repository.paths]
+        if not versions and 'mise.toml' in repository.paths:
+            node = tomllib.loads(repository.read('mise.toml')).get('tools', {}).get('node')
+            versions = [node] if isinstance(node, str) else []
+        if not versions and 'package.json' in repository.paths:
+            versions = [json.loads(repository.read('package.json')).get('engines', {}).get('node', '')]
+    else:
+        versions = [json.loads(repository.read('package.json')).get('packageManager', '').removeprefix('pnpm@').split('+')[0]] if 'package.json' in repository.paths else []
+    expected = reference.value.split('.')
+    return any(re.findall(r'\d+', version)[:len(expected)] == expected for version in versions)
+
+
+def census(root, mapping, repositories, extras=()):
+    unresolved, unreadable = [], set()
+    references = list(extract(root, mapping, extras))
+    for reference in references:
+        try:
+            if not resolve(reference, repositories):
+                unresolved.append(reference)
+        except Unreadable:
+            unreadable.add(reference.target)
+            if hasattr(repositories, 'cache'):
+                repositories.cache[reference.target] = Unreadable(reference.target)
+    return [r for r in unresolved if r.target not in unreadable], unreadable, references
+
+
+def entries(references):
+    return [{'file': file, 'reference': ref} for file, ref in sorted({r.key for r in references})]
+
+
+def encode(value):
+    return json.dumps(value, indent=2, ensure_ascii=False) + '\n'
+
+
+def validate_baseline(value):
+    if not isinstance(value, list) or any(not isinstance(item, dict) or set(item) != {'file', 'reference'}
+            or not all(isinstance(v, str) and v for v in item.values()) for item in value):
+        raise ValueError('baseline must contain only file/reference string pairs')
+    keys = [(item['file'], item['reference']) for item in value]
+    if keys != sorted(set(keys)):
+        raise ValueError('baseline must be sorted and unique')
+    return set(keys)
+
+
+def trusted_baseline(root, merge_base, mapping, repositories):
+    """Port of agent-native module-entry-baseline.mjs (#676), pinned in README."""
+    names = git(root, 'ls-tree', '-r', '--name-only', merge_base).splitlines()
+    if BASELINE in names:
+        return validate_baseline(json.loads(git(root, 'show', f'{merge_base}:{BASELINE}')))
+    if MARKER in names:
+        raise ValueError(f'trusted {merge_base} is missing {BASELINE}')
+    with tempfile.TemporaryDirectory(prefix='skill-drift-base-') as temporary:
+        archive = subprocess.check_output(['git', '-C', str(root), 'archive', merge_base])
+        with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+            bundle.extractall(temporary, filter='data')
+        # Same pinned remote trees; overlay references use the trusted snapshot.
+        local = repositories.cache.pop(OVERLAY, None)
+        original = repositories.root
+        try:
+            repositories.root = Path(temporary)
+            subprocess.run(['git', 'init', '-q', temporary], check=True)
+            subprocess.run(['git', '-C', temporary, 'add', '.'], check=True)
+            failures, _, _ = census(temporary, mapping, repositories)
+            return {r.key for r in failures}
+        finally:
+            repositories.root = original
+            repositories.cache.pop(OVERLAY, None)
+            if local is not None:
+                repositories.cache[OVERLAY] = local
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--merge-base', help='trusted comparison commit (defaults to merge-base with origin/main)')
+    parser.add_argument('--write-baseline', action='store_true', help='generate the exact current unresolved inventory; review before committing')
+    parser.add_argument('--extra-file', action='append', default=[], help='additional root-relative Markdown proof fixture, targeting this overlay')
+    args = parser.parse_args(argv)
+    try:
+        root = args.root.resolve()
+        mapping = json.loads((root / MAPPING).read_text())
+        repositories = Repositories(root)
+        skill_dirs = [p for p in (root / '.agents/skills').iterdir() if p.is_dir()]
+        personas = list((root / 'services/sandbox').glob('SYSTEM_PROMPT*.md'))
+        source_count = len(list((root / '.agents/skills').rglob('*.md'))) + len(personas) + len(args.extra_file)
+        print(f'sources: {len(skill_dirs)} skills; {len(personas)} personas; {source_count} Markdown files')
+        failures, unreadable, references = census(root, mapping, repositories, args.extra_file)
+        for repo, revision in sorted(repositories.snapshots.items()):
+            print(f'target snapshot: {repo} tree {revision}')
+        for skill, target in sorted(mapping['skills'].items()):
+            if target is None:
+                print(f'target: none: {skill} (skipped: repository guidance has no code target)')
+        observed = {(r.key, r.target) for r in references}
+        missing = {(r.key, r.target) for r in failures}
+        inaccessible = {item for item in observed if item[1] in unreadable}
+        print(f'resolved: {len(observed - missing - inaccessible)}; unresolved: {len(missing)}; target-unreadable: {len(inaccessible)}')
+        for repo in sorted(unreadable):
+            print(f'target unreadable: {repo}')
+            for skill, target in sorted(mapping['skills'].items()):
+                if target == repo:
+                    print(f'{skill}: target unreadable: {repo}')
+        keys = {r.key for r in failures}
+        for r in failures:
+            print(f'{r.file}:{r.line}: unresolved {r.reference} [{r.target}]')
+        if len(keys) > 200:
+            print('STOP: more than 200 known hits; per-skill counts:')
+            for skill, count in sorted(Counter(r.file.split('/')[2] if r.file.startswith('.agents/skills/') else 'persona' for r in {r.key: r for r in failures}.values()).items()):
+                print(f'{skill}: {count}')
+            return 1
+        if args.write_baseline:
+            (root / BASELINE).write_text(encode(entries(failures)))
+            print(f'baseline generated: {len(keys)} unresolved')
+            return 0
+        baseline_text = (root / BASELINE).read_text()
+        baseline = validate_baseline(json.loads(baseline_text))
+        if baseline_text != encode([{'file': f, 'reference': r} for f, r in sorted(baseline)]):
+            raise ValueError('baseline is not byte-equal to generator output')
+        merge_base = args.merge_base or git(root, 'merge-base', 'HEAD', 'origin/main')
+        trusted = trusted_baseline(root, merge_base, mapping, repositories)
+        def unavailable_key(key):
+            file, value = key
+            candidates = {r.target for r in references if r.key == key}
+            if not candidates:
+                if file.startswith('.agents/skills/'):
+                    skill = file.split('/')[2]
+                    target = mapping['skills'].get(skill)
+                    candidates = {OVERLAY if value.startswith(('scripts/', 'references/', 'assets/', 'agents/')) else target}
+                else:
+                    candidates = {mapping['personas']}
+            return bool(candidates) and candidates <= unreadable
+        inaccessible_baseline = {key for key in baseline if unavailable_key(key)}
+        adopted = bool(git(root, 'ls-tree', '--name-only', merge_base, '--', BASELINE))
+        additions = baseline - trusted - (set() if adopted else inaccessible_baseline)
+        if additions:
+            raise ValueError(f'baseline may only shrink; hand additions: {sorted(additions)}')
+        # A credential gap is neither resolved nor stale, including existing baseline keys.
+        unreadable_keys = {r.key for r in references if r.target in unreadable}
+        new = keys - baseline
+        stale = baseline - keys - unreadable_keys - inaccessible_baseline
+        print(f'new: {len(new)}; known: {len(keys & baseline)}; stale: {len(stale)}')
+        for file, ref in sorted(stale):
+            print(f'{file}: stale {ref}')
+        return int(bool(new or stale))
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f'skill-drift: {error}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
