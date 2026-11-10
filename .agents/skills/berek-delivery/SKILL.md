@@ -324,6 +324,13 @@ workflows, continue one bounded watch per remaining workflow within the
 original deadline and reassess each result. Report a timeout or unread CI
 without calling it green. On red, inspect the log with its printed job id:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
+Only when every failure is in a spec file and the set of failing spec paths
+is disjoint from the paths in your diff, search Linear for each spec's filename.
+If an open issue covers the failure, report red with that issue's title and id
+as its named owner instead of calling that failure's baseline unproven; for
+any failure with no matching open issue, report red and baseline unproven.
+If any failure is in a changed file or outside a spec file, do not use this
+lookup. A named flake is not a pass or permission to merge; do not rerun to green.
 A review or CI finding on your own PR is part of this delivery, not new scope,
 so fixing it needs no further permission; a brief that says to commit or push
 once means one PR, not one round.
