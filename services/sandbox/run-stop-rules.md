@@ -53,7 +53,9 @@ Start that reply line with `guard-summary:`.
 ## Leases and tool preflight
 
 Call `pnpm`, `npm` and `cargo` directly. Their shims take a lease per command.
-For other heavy commands, use the persona's `heavy --mem` form.
+For other heavy commands, use `heavy -- <command>`. `--mem <GiB>` is optional:
+leave it out unless an exit-75 message asks for a smaller lease or the command
+is known to need more than the default.
 `heavy` wraps one command, never a shell or a multi-step script.
 Do not wrap a `pnpm`, `npm` or `cargo` call in `heavy`.
 `bash scripts/with-node.sh node <one script>` counts as one command.
