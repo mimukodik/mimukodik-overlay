@@ -148,11 +148,28 @@ After reading the task and repository guide, before substantial edits:
    - The base is the head's merge-base with the default branch, not the default
      branch's current tip. Run the gate's own command at that base in its own
      baseline worktree, after its own install.
-   - Put it outside the checkout, beside the clone. In a sandbox:
-     `git -C <checkout> worktree add --detach ~/branches/<org>/<repo>-<slug>-base <merge-base-sha>`.
+   - In a sandbox with `git-baseline`, use
+     `git-baseline create <org>/<repo> <merge-base-sha>`. It prints the baseline
+     path, checks every published compatibility input and relocates supported
+     pnpm metadata into a private secondary overlay. It keeps the primary
+     checkout and immutable install lower separate from baseline writes.
+     An unavailable helper, unsupported install layout or input mismatch prints
+     the reason and uses an isolated frozen install through normal resource
+     accounting. That is a fallback, never evidence of shared-install reuse.
+   - Run baseline checks through
+     `git-baseline run <org>/<repo> -- <command> <args>` so root and nested pnpm
+     commands keep that baseline's private store and cache, even when strict
+     task runners filter environment variables. Wait for creation to succeed;
+     a failed install or timed-out helper request is not a usable baseline.
+     Stop baseline commands, then remove with `git-baseline remove <org>/<repo>`.
+     It preserves dirty work unless explicitly removed with `--force`, and a
+     busy mount retains its private state and generation pin for a later retry.
+   - Without `git-baseline`, put the baseline outside the checkout, beside the
+     clone: `git -C <checkout> worktree add --detach ~/branches/<org>/<repo>-<slug>-base <merge-base-sha>`.
      This is relative to `~/branches`, even if the checkout is under `~/work/<repo>`.
+     Install its own frozen dependencies. Remove it with `git worktree remove` at the end.
      Locally too, never inside the checkout or under its `.tmp/`.
-     Remove it with `git worktree remove` at the end.
+     Never symlink to another checkout's writable install or mount as an agent.
    - Run baseline commands with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`
      and `GIT_PREFIX` unset, never from inside a rebase or exec hook; fixture
      tests otherwise write into the shared repository config.
