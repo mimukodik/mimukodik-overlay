@@ -117,54 +117,40 @@ ROOT_FILE = re.compile(r'(?<![\w/.@*?+-])(?:[.\w*?-]+\.(?:' + FILE_EXTENSIONS + 
 VERSION = re.compile(r'\b(Node(?:\.js)?|pnpm)(?:\s+version|\s+v|@|\s+)(\d+(?:\.\d+){0,2})(?![\w-]|\.\d)', re.I)
 PNPM = re.compile(r'(?<![\w/-])pnpm\s+(?:(?:--dir|-C)\s+([.\w/-]+)\s+)?(?:run\s+)?([\w][\w:-]*)(?![\w:-])')
 BUILTINS = {'install', 'i', 'add', 'remove', 'exec', 'dlx', 'run', 'update', 'up', 'why', 'list', 'version', 'config', 'store', 'fetch', 'deploy', 'publish', 'pack', 'patch', 'rebuild', 'dedupe', 'import', 'setup', 'env', 'help'}
-NEGATIVE = re.compile(r"\b(?:never|don't|do not|must not|forbidden|prohibited|avoid|cannot|rather than)\b", re.I)
 
 
 def prohibited_clause(line, position, code_spans):
-    """Only prose in the reference's clause can prohibit a recommendation."""
-    prose = list(line)
+    """Suppress only complete, simple bans whose objects are references.
+
+    This is an allowlist of unambiguous forms, not a prose parser. Extra
+    clauses, predicates, reasons or unknown subjects keep the reference.
+    """
+    token = '\ufff0'
+    if token in line:
+        return False
+    references = []
     for start, end in code_spans:
-        prose[start:end] = ' ' * (end - start)
-    prose = ''.join(prose)
-    reason = r'\b(?:to\s+avoid|in\s+order\s+to|because|so\s+that)\b'
-    # An aside can explain the reference before its governing predicate resumes.
-    # Mask only later asides: a reference inside "to avoid Node 22" is prohibited.
-    for match in re.finditer(r',(?=[^,]*' + reason + r')[^,]*,|\((?=[^)]*' + reason + r')[^)]*\)', prose, re.I):
-        if match.start() > position:
-            prose = prose[:match.start()] + ' ' * (match.end() - match.start()) + prose[match.end():]
-    boundaries = list(re.finditer(r'[;.!?]\s+|,?\s+\b(?:but|instead|then)\b\s+', prose))
-    start = max((m.end() for m in boundaries if m.end() <= position), default=0)
-    end = min((m.start() for m in boundaries if m.start() > position), default=len(line))
-    # A main predicate can follow an infinitive reason: "Running X to avoid Y
-    # is forbidden". A finite reason/relative clause can own the ban instead.
-    tail = prose[position:end]
-    postfix = re.search(
-        r'\b(?:(?:is|are)\s+(?:forbidden|prohibited|never\s+allowed)|'
-        r'(?:must\s+not|cannot)\s+be\s+(?:run|used|executed|invoked|recommended))\s*[.!?]?\s*$', tail, re.I)
-    if postfix:
-        before_predicate = tail[:postfix.start()]
-        coordination = list(re.finditer(r'\b(?:and|or)\b', before_predicate, re.I))
-        coordinate_clause = bool(coordination)
-        prefix = prose[start:position]
-        action_subject = not prefix.strip() or re.search(r'^\s*\w+ing\b|\bof\s*$', prefix, re.I)
-        if coordination and action_subject:
-            # In "Running X to avoid A and B is forbidden", A and B are
-            # objects of "avoid". A later reference can instead own the ban.
-            subject_start = position + coordination[-1].end()
-            subject_end = position + postfix.start()
-            coordinate_clause = bool(VERSION.search(prose[subject_start:subject_end])) or any(
-                subject_start <= span_start and span_end <= subject_end
-                for span_start, span_end in code_spans)
-        if not coordinate_clause and not re.search(
-            r'\b(?:because|so\s+that|which|who(?:ever|m|se)?|where(?:ver)?|when(?:ever)?|what(?:ever)?|why|that)\b|'
-            r'\bneeds\b[^:;.!?]*:\s*', before_predicate, re.I):
-            return True
-    # A trailing reason does not prohibit the recommendation it explains.
-    # Keep leading reasons intact: "to avoid Node 22" still prohibits Node 22.
-    rationales = list(re.finditer(
-        r'\bneeds\b[^:;.!?]*:\s+|' + reason, prose, re.I))
-    end = min((m.start() for m in rationales if position < m.start() < end), default=end)
-    return bool(NEGATIVE.search(prose[start:end]))
+        value = line[start:end].strip('`')
+        if (VERSION.fullmatch(value) or PNPM.fullmatch(value)
+                or re.fullmatch(r'gh\s+pr\s+merge(?:\s+\d+)?\s+--admin', value)):
+            references.append((start, end))
+        else:
+            # An unknown code span can contain another predicate or subject.
+            return False
+    for match in VERSION.finditer(line):
+        if not any(start <= match.start() < end for start, end in code_spans):
+            references.append(match.span())
+    if not any(start <= position < end for start, end in references):
+        return False
+    text = line
+    for start, end in sorted(references, reverse=True):
+        text = text[:start] + token + text[end:]
+    objects = token + r'(?:\s*(?:,|and\b|or\b)\s*' + token + r')*'
+    return bool(re.fullmatch(
+        r"\s*(?:(?:never|do not|don't|must not)\s+(?:run|use|invoke|execute)\s+"
+        + objects + r'|avoid\s+' + objects + r'|'
+        + objects + r'\s+(?:is|are)\s+(?:forbidden|prohibited))\s*[.!]?\s*',
+        text, re.I))
 
 
 def extract(root, mapping, extras=()):

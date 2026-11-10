@@ -40,15 +40,18 @@ job. This overlay-only deliverable is explicitly accepted in BER-1844's
 2026-11-10 scope decision; the checker still scans the whole configured set.
 Follow-up trackers are [BER-2012](https://linear.app/3px/issue/BER-2012)
 (cross-repository CI credentials), [BER-2013](https://linear.app/3px/issue/BER-2013)
-(MiBolt skill drift), and [BER-2014](https://linear.app/3px/issue/BER-2014)
-(references skipped inside “to avoid…” and “cannot…” sentences). The BER-2014
-parser should-fix is deferred to that issue and is not changed in this slice.
+(MiBolt skill drift). [BER-2014](https://linear.app/3px/issue/BER-2014) makes
+prohibition handling conservative: a doubtful reference stays in the scan.
 
 Generated/installed directories and machine paths are outside this check. Headings,
 frontmatter and general code-block command correctness are deferred. Two narrow
 command regressions are checked: recommending raw `pnpm test:fast` for agent-native,
-and recommending `gh pr merge --admin`. Existing negative prohibitions are not
-recommendations. Node 22/pnpm 10 claims fail when the target pins newer versions;
+and recommending `gh pr merge --admin`. Only complete, simple bans suppress
+references: for example, `Never run` followed only by recognized references,
+or a reference followed directly by `is forbidden`. Reasons, other subjects,
+unknown code spans and additional clauses or predicates keep the references.
+This can report extra checks for prohibited commands; silent omissions are worse.
+Node 22/pnpm 10 claims fail when the target pins newer versions;
 lookalike words and legitimate path segments retain their ordinary meaning.
 
 Output reports skill/persona/Markdown source counts and the three evidence outcomes:
