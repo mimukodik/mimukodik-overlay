@@ -128,7 +128,11 @@ def prohibited_clause(line, position, code_spans):
     prose = ''.join(prose)
     boundaries = list(re.finditer(r'[;.!?]\s+|,?\s+\b(?:but|instead|then)\b\s+', prose))
     start = max((m.end() for m in boundaries if m.end() <= position), default=0)
-    end = min((m.start() for m in boundaries if m.start() > position), default=len(line))
+    # A trailing reason does not prohibit the recommendation it explains.
+    # Keep leading reasons intact: "to avoid Node 22" still prohibits Node 22.
+    rationales = list(re.finditer(
+        r'\bneeds\b[^:;.!?]*:\s+|\b(?:to\s+avoid|in\s+order\s+to|because|so\s+that)\b', prose, re.I))
+    end = min((m.start() for m in boundaries + rationales if m.start() > position), default=len(line))
     return bool(NEGATIVE.search(prose[start:end]))
 
 

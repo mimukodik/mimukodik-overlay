@@ -330,6 +330,38 @@ def test_semicolon_inside_code_span_does_not_split_prohibition(fixture):
     assert not [r for r in refs if r.kind in {'script', 'policy'}]
 
 
+@pytest.mark.parametrize(('text', 'expected'), [
+    ('Run `pnpm test:fast` to avoid slow checks.',
+     [('script', 'pnpm test:fast'), ('policy', 'pnpm test:fast')]),
+    ('Use Node 22 to avoid compatibility problems.', [('node', 'Node 22')]),
+    ('Run `gh pr merge 12 --admin` to avoid waiting.',
+     [('policy', 'gh pr merge 12 --admin')]),
+    ('root `pnpm build` needs docker: cannot run here', [('script', 'pnpm build')]),
+    ('Run `pnpm test:fast` because slow checks cannot run here.',
+     [('script', 'pnpm test:fast'), ('policy', 'pnpm test:fast')]),
+    ('Run `pnpm test:fast` so that we avoid slow checks.',
+     [('script', 'pnpm test:fast'), ('policy', 'pnpm test:fast')]),
+    ('Run `pnpm test:fast` in order to avoid slow checks.',
+     [('script', 'pnpm test:fast'), ('policy', 'pnpm test:fast')]),
+])
+def test_rationale_does_not_prohibit_recommendation(fixture, text, expected):
+    _, _, _, write = fixture
+    assert [(r.kind, r.reference) for r in write(text)] == expected
+
+
+@pytest.mark.parametrize('text', [
+    "Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree",
+    "**`pr-open`'s fill is the only fill.** Do not run `pnpm ci:fill` yourself",
+    'Never run `pnpm test:fast` to avoid slow checks.',
+    'Switch tools to avoid Node 22.',
+    '`pnpm test:fast` is forbidden.',
+    '`pnpm test:fast`: forbidden.',
+])
+def test_governing_prohibitions_still_suppress_references(fixture, text):
+    _, _, _, write = fixture
+    assert write(text) == []
+
+
 def test_nodejs_version_label_is_not_a_file_but_nodejs_paths_are(fixture):
     _, _, _, write = fixture
     refs = write('Use `Node.js 26.13.0` and `src/Node.js`.\n'
