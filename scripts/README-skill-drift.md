@@ -16,8 +16,19 @@ the same line, and paragraph context carries to the following command.
 Portal uses `dhammaorg/identity-server`, as named in its skill; no organization search
 or credential expansion happens.
 
-The scope is concrete Markdown code spans, fenced examples and link destinations
-naming paths; pnpm package scripts; and Node/pnpm version claims. Repository trees
+The path syntax boundary is explicit: code spans and fenced examples recognize
+slash-separated paths, root directories with a trailing slash, common source,
+style, asset, data and build/config filename extensions, and conventional
+extensionless configuration names (such as Dockerfile, Makefile and README).
+Bare hidden configuration names use common rc/ignore/attributes/config/env/version
+forms; a bare property such as `.length` or `foo.bar` is not a filename assertion.
+Any relative Markdown link destination is a path regardless of extension, so
+`[config](my-config)` and `[hidden](.arbitrary-hidden)` are checked too. URI
+schemes, anchors, absolute/home paths and template destinations are excluded.
+Dictionary keys and incomplete template prefixes do not assert repository paths.
+This is a syntax contract, not arbitrary prose or code-symbol interpretation.
+
+The remaining scope is pnpm package scripts; and Node/pnpm version claims. Repository trees
 and blobs come from GitHub, pinned to the printed tree revision; this overlay uses the
 current checkout. Commands are never executed. GitHub 403/404 prints
 `target unreadable: <repo>` and excludes that target's references from unresolved
@@ -37,10 +48,13 @@ Output reports skill/persona/Markdown source counts and the three evidence outco
 file, line and reference. Separate baseline counts are `new`, `known`, `stale`. Either new or stale entries fails. Keys are only
 `(file, reference)`, so moving a line does not churn the baseline. More than 200
 unique unresolved entries stops the run and prints per-skill counts for a scope
-decision. Do not edit pinned skill distributions to satisfy this checker. The initial
-baseline includes abbreviated filenames, area-relative paths and generated files
-that do not exist at the documented repository-root location. These remain
-unresolved; the checker does not guess a working directory or run a generator.
+decision. Do not edit pinned skill distributions to satisfy this checker.
+The initial baseline is empty: the enforcing CI credential can currently read only
+this overlay, whose references have no pre-existing hits. Unreadable targets are
+never baseline entries. The checker still scans the whole configured set; only
+readable targets can fail the PR. Cross-repository enforcement needs a credential
+that can read those repositories, a separate access decision for Greg.
+The checker does not guess a working directory or run a generator.
 A root pnpm script resolves only in the root manifest; `--dir`/`-C` explicitly
 selects another manifest.
 
@@ -58,8 +72,8 @@ This ports the trust/bootstrap/shrink contract from
 For a reversible CI negative control, add a Markdown fixture under `tests/` with a
 nonexistent overlay path, then invoke the same checker with
 `--extra-file tests/<fixture>.md`. Extra files target the local overlay and never
-enter the production source set by default. Remove the fixture and invocation to
-restore the normal gate.
+enter the production source set by default. Remove the extra invocation to restore
+the normal gate; the retained fixture stays isolated for regression tests.
 
 The whole-set checker contract follows the **Scripts** guidance in
 [codebase-skill-builder writing.md](https://github.com/mimukodik/mi-skill-codebase-skill-builder/blob/main/skills/codebase-skill-builder/references/writing.md):

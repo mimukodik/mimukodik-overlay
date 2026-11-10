@@ -101,11 +101,35 @@ class Repositories:
 
 # Paths are extracted from actual Markdown text, never a maintained reference inventory.
 PATH = re.compile(r'(?<![\w:/~$])(?:\.?\.?/)?[.\w@*-]+(?:/[.\w@*?+-]+)+/?')
-ROOT_FILE = re.compile(r'(?<![\w/.@*?+-])(?:[.\w*-]+\.(?:md|json|ya?ml|toml|properties|py|[cm]?js|tsx?|sh|xml|java|rs|sql)|\.node-version|\.nvmrc)(?![\w/])')
+# Recognized bare filenames; slash paths and Markdown destinations need no suffix list.
+FILE_EXTENSIONS = (
+    r'md|mdx|rst|txt|adoc|json|jsonc|jsonl|ya?ml|toml|ini|conf|config|properties|env|'
+    r'py|pyi|[cm]?js|jsx|tsx?|vue|svelte|astro|sh|bash|zsh|fish|ps1|bat|cmd|'
+    r'java|kt|kts|gradle|groovy|scala|rs|go|c|h|cc|cpp|cxx|hpp|cs|fs|rb|php|swift|'
+    r'sql|graphql|gql|proto|xml|html?|xhtml|css|scss|sass|less|styl|'
+    r'svg|png|jpe?g|gif|webp|avif|ico|bmp|tiff?|pdf|woff2?|ttf|otf|eot|'
+    r'csv|tsv|lock|log|patch|diff|map|wasm|zip|tar|gz|bz2|xz|7z|mp[34]|webm|ogg|wav'
+)
+EXTENSIONLESS = r'(?:Dockerfile|Containerfile|Makefile|GNUmakefile|Justfile|justfile|Procfile|Gemfile|Rakefile|Vagrantfile|Brewfile|CMakeLists\.txt|LICENSE|LICENCE|COPYING|NOTICE|README)(?:[.-][.\w*?-]+)?'
+DOT_CONFIG = r'\.(?:[\w-]*(?:rc|ignore|attributes|config)(?:\.[\w-]+)?|env(?:\.[\w*?-]+)*|[\w-]+-versions?|gitmodules|gitkeep|nvmrc)'
+ROOT_DIRECTORY = re.compile(r'(?<![\w:/~$])[.\w@*-]+/(?![.\w@*?+-])')
+ROOT_FILE = re.compile(r'(?<![\w/.@*?+-])(?:[.\w*?-]+\.(?:' + FILE_EXTENSIONS + r')|' + EXTENSIONLESS + '|' + DOT_CONFIG + r')(?:[*?][.\w*?-]*)?(?![\w/.+*?-])', re.I)
 VERSION = re.compile(r'\b(Node(?:\.js)?|pnpm)(?:\s+version|\s+v|@|\s+)(\d+(?:\.\d+){0,2})(?![\w-]|\.\d)', re.I)
 PNPM = re.compile(r'(?<![\w/-])pnpm\s+(?:(?:--dir|-C)\s+([.\w/-]+)\s+)?(?:run\s+)?([\w][\w:-]*)(?![\w:-])')
 BUILTINS = {'install', 'i', 'add', 'remove', 'exec', 'dlx', 'run', 'update', 'up', 'why', 'list', 'version', 'config', 'store', 'fetch', 'deploy', 'publish', 'pack', 'patch', 'rebuild', 'dedupe', 'import', 'setup', 'env', 'help'}
 NEGATIVE = re.compile(r"\b(?:never|don't|do not|must not|forbidden|prohibited|avoid|cannot|rather than)\b", re.I)
+
+
+def prohibited_clause(line, position, code_spans):
+    """Only prose in the reference's clause can prohibit a recommendation."""
+    prose = list(line)
+    for start, end in code_spans:
+        prose[start:end] = ' ' * (end - start)
+    prose = ''.join(prose)
+    boundaries = list(re.finditer(r'[;.!?]\s+|,?\s+\b(?:but|instead|then)\b\s+', prose))
+    start = max((m.end() for m in boundaries if m.end() <= position), default=0)
+    end = min((m.start() for m in boundaries if m.start() > position), default=len(line))
+    return bool(NEGATIVE.search(prose[start:end]))
 
 
 def extract(root, mapping, extras=()):
@@ -152,14 +176,27 @@ def extract(root, mapping, extras=()):
                     targets = named
             # Strip URLs and machine paths, retaining labels and ordinary code spans.
             clean = re.sub(r'https?://[^\s)<>`]+|(?:~/|/home/|/tmp/|\$[A-Z_]+/)[^\s`<>]+', '', line)
-            spans = [m.group(1) for m in re.finditer(r'`([^`]+)`', clean)]
-            links = [m.group(1).split('#')[0] for m in re.finditer(r'\]\(([^ )]+)', clean)]
+            span_matches = list(re.finditer(r'`([^`]+)`', clean))
+            spans = [m.group(1) for m in span_matches]
+            code_segments = [(clean, 0)] if fenced else [(m.group(1), m.start(1)) for m in span_matches]
+            code_ranges = [(0, len(clean))] if fenced else [(m.start(), m.end()) for m in span_matches]
+            links = [m.group(1).split('#')[0].split('?')[0] for m in re.finditer(r'\]\(([^ )]+)', clean)]
+            links = [link for link in links if link and not re.match(r'[A-Za-z][\w+.-]*:', link)
+                     and not link.startswith(('/', '~/', '$')) and not any(c in link for c in '<>{}$')]
             code = clean if fenced else ' ; '.join(spans)
             path_text = code
-            paths = [m.group() for m in PATH.finditer(path_text)]
-            paths += [m.group() for m in ROOT_FILE.finditer(path_text)]
-            paths += [link for link in links if not any(c in link for c in '<>$') and (
-                '/' in link or ROOT_FILE.fullmatch(link))]
+            def concrete_path(match):
+                # Template prefixes and dictionary keys do not assert repository paths.
+                before, after = path_text[:match.start()], path_text[match.end():]
+                return not (after.startswith('<') or re.search(r'''\[["']$''', before))
+            paths = [m.group() for m in PATH.finditer(path_text) if concrete_path(m)]
+            paths += [m.group() for m in ROOT_DIRECTORY.finditer(path_text)
+                      if m.group() not in {'./', '../'} and concrete_path(m)]
+            version_ranges = [m.span() for m in VERSION.finditer(path_text)]
+            paths += [m.group() for m in ROOT_FILE.finditer(path_text)
+                      if not (m.group().lower() == 'node.js' and any(
+                          start == m.start() and m.end() <= end for start, end in version_ranges))]
+            paths += links
             for value in dict.fromkeys(paths):
                 if '<' in clean[max(0, clean.find(value)-1):clean.find(value)] or value.startswith(('node_modules/', 'dist/', 'coverage/', 'origin/', 'upstream/', '@', 'application/problem', 'text/', 'image/')) or re.fullmatch(r'\d+(?:/\d+)+', value):
                     continue
@@ -183,24 +220,30 @@ def extract(root, mapping, extras=()):
                     for repo in targets:
                         if repo:
                             yield Reference(file, number, value, 'path', value, repo)
-            if NEGATIVE.search(line):
-                continue
             for match in VERSION.finditer(clean):
-                for repo in targets:
-                    if repo:
-                        yield Reference(file, number, match.group(), match[1].lower().split('.')[0], match[2], repo)
-            for match in PNPM.finditer(code):
-                directory, command = match.groups()
-                if command in BUILTINS or command.isdigit():
+                if prohibited_clause(clean, match.start(), code_ranges):
                     continue
                 for repo in targets:
                     if repo:
-                        yield Reference(file, number, match.group(), 'script', f'{directory or "."}|{command}', repo)
-            # Narrow regressions only; general shell-command validation is deferred.
-            for pattern in (r'(?<![\w/-])gh\s+pr\s+merge(?![\w-])[^`\n]*?\s--admin(?![\w-])', r'(?<![\w/-])pnpm\s+(?:run\s+)?test:fast(?![\w:-])'):
-                for match in re.finditer(pattern, code):
-                    if 'mimukodik/agent-native' in targets or match.group().startswith('gh'):
-                        yield Reference(file, number, match.group(), 'policy', match.group(), OVERLAY)
+                        yield Reference(file, number, match.group(), match[1].lower().split('.')[0], match[2], repo)
+            for segment, offset in code_segments:
+                for match in PNPM.finditer(segment):
+                    if prohibited_clause(clean, offset + match.start(), code_ranges):
+                        continue
+                    directory, command = match.groups()
+                    if command in BUILTINS or command.isdigit():
+                        continue
+                    for repo in targets:
+                        if repo:
+                            yield Reference(file, number, match.group(), 'script', f'{directory or "."}|{command}', repo)
+                # Narrow regressions only; general shell-command validation is deferred.
+                for pattern in (r'(?<![\w/-])gh\s+pr\s+merge(?![\w-])[^`\n]*?\s--admin(?![\w-])', r'(?<![\w/-])pnpm\s+(?:run\s+)?test:fast(?![\w:-])'):
+                    for match in re.finditer(pattern, segment):
+                        if prohibited_clause(clean, offset + match.start(), code_ranges):
+                            continue
+                        if 'mimukodik/agent-native' in targets or match.group().startswith('gh'):
+                            yield Reference(file, number, match.group(), 'policy', match.group(), OVERLAY)
+
 
 
 def resolve(reference, repositories):

@@ -307,3 +307,120 @@ def test_root_pnpm_script_cannot_resolve_in_another_workspace(fixture):
         'package.json': '{"scripts":{}}',
         'frontend/package.json': '{"scripts":{"frontend:only":"true"}}'})})
     assert [drift.resolve(r, repos) for r in refs] == [False, True]
+
+
+def test_prohibition_does_not_hide_positive_commands_in_other_clauses(fixture):
+    _, _, _, write = fixture
+    refs = write('Never skip review; then run `pnpm test:fast` and `gh pr merge --admin`.\n'
+                 'Never skip review. Use Node 22 and pnpm 10.\n'
+                 'Never run `pnpm test:fast` or `gh pr merge --admin`.\n'
+                 'Do not run `pnpm test:fast`, but run `gh pr merge --admin`.\n'
+                 'Avoid Node 22; use pnpm 10.\n'
+                 '`src/never/file.ts` and Node 22.\n')
+    recommendations = {(r.line, r.reference) for r in refs if r.kind in {'node', 'pnpm', 'policy'}}
+    assert recommendations == {
+        (1, 'pnpm test:fast'), (1, 'gh pr merge --admin'),
+        (2, 'Node 22'), (2, 'pnpm 10'), (4, 'gh pr merge --admin'),
+        (5, 'pnpm 10'), (6, 'Node 22')}
+
+
+def test_semicolon_inside_code_span_does_not_split_prohibition(fixture):
+    _, _, _, write = fixture
+    refs = write('Never run `pnpm test:fast; gh pr merge --admin`.')
+    assert not [r for r in refs if r.kind in {'script', 'policy'}]
+
+
+def test_nodejs_version_label_is_not_a_file_but_nodejs_paths_are(fixture):
+    _, _, _, write = fixture
+    refs = write('Use `Node.js 26.13.0` and `src/Node.js`.\n'
+                 'Use `Node.js 22`.\n'
+                 'Read `Node.js`.')
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        '.node-version': '26.13.0', 'src/Node.js': '', 'Node.js': ''})})
+    assert [(r.kind, r.reference) for r in refs] == [
+        ('path', 'src/Node.js'), ('node', 'Node.js 26.13.0'),
+        ('node', 'Node.js 22'), ('path', 'Node.js')]
+    assert [r.reference for r in refs if not drift.resolve(r, repos)] == ['Node.js 22']
+
+
+@pytest.mark.parametrize('filename', [
+    'missing.css', 'missing.scss', 'missing.less', 'missing.html', 'missing.mdx',
+    'missing.svg', 'missing.png', 'missing.jpg', 'missing.txt', 'missing.csv',
+    'missing.lock', 'missing.kt', 'missing.kts', 'missing.gradle', 'missing.go',
+    'missing.c', 'missing.hpp', 'missing.woff2', 'missing.proto', 'missing.yaml',
+    'Dockerfile', 'Containerfile', 'Makefile', 'Justfile', 'Procfile', 'Gemfile',
+    'LICENSE', 'README', '.gitignore', '.npmrc', '.dockerignore', '.env.local',
+    '.editorconfig', '.python-version', '.tool-versions', '.gitmodules',
+])
+def test_bare_filename_classes_are_checked(fixture, filename):
+    _, _, _, write = fixture
+    refs = write(f'Read `{filename}`.')
+    assert [(r.kind, r.reference) for r in refs] == [('path', filename)]
+    repos = FakeRepositories({'mimukodik/agent-native': repository({})})
+    assert not drift.resolve(refs[0], repos)
+    repos.values['mimukodik/agent-native'] = repository({filename: ''})
+    assert drift.resolve(refs[0], repos)
+
+
+@pytest.mark.parametrize('filename', ['missing.css', 'missing.html', 'Dockerfile',
+    'my-config', '.arbitrary-hidden', 'unknown.customsuffix'])
+def test_markdown_destination_is_a_path_without_filename_heuristics(fixture, filename):
+    _, _, _, write = fixture
+    refs = write(f'[required]({filename})')
+    assert [(r.reference, r.value, r.target) for r in refs] == [
+        (filename, f'.agents/skills/example/{filename}', drift.OVERLAY)]
+    repos = FakeRepositories({drift.OVERLAY: repository({})})
+    assert not drift.resolve(refs[0], repos)
+    repos.values[drift.OVERLAY] = repository({f'.agents/skills/example/{filename}': ''})
+    assert drift.resolve(refs[0], repos)
+
+
+def test_nonfile_symbols_uris_anchors_and_link_templates_are_skipped(fixture):
+    _, _, _, write = fixture
+    refs = write('`foo.bar` `.length` `object.property` `React.Component` `.NET`\n'
+                 '[web](https://example.test/absent.css) [secure](ssh://example.test/x)\n'
+                 '[email](mailto:person@example.test) [data](data:text/plain,hello)\n'
+                 '[section](#missing.css) [local](file:///tmp/missing.css)\n'
+                 '[machine](/tmp/missing.css) [home](~/missing.css)\n'
+                 '[template](<filename>) [template](${FILE}) [template]({filename})\n')
+    assert refs == []
+
+
+def test_extra_file_markdown_root_destination_is_checked(fixture):
+    root, _, mapping, write = fixture
+    write('')
+    extra = root / 'proof.md'
+    extra.write_text('[required](my-config) [style](missing.css)')
+    refs = list(drift.extract(root, mapping, ['proof.md']))
+    assert [(r.reference, r.value, r.target) for r in refs] == [
+        ('my-config', 'my-config', drift.OVERLAY),
+        ('missing.css', 'missing.css', drift.OVERLAY)]
+
+
+def test_root_directory_trailing_slash_is_checked(fixture):
+    _, _, _, write = fixture
+    refs = write('Inspect `missing-directory/` and `existing-root/`.')
+    assert [r.reference for r in refs] == ['missing-directory/', 'existing-root/']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'existing-root/file.css': ''})})
+    assert [drift.resolve(r, repos) for r in refs] == [False, True]
+
+
+@pytest.mark.parametrize('pattern,expected', [
+    ('Dockerfile.*', True), ('Dockerfile.missing*', False),
+    ('.env*', True), ('.env.missing*', False),
+    ('missing*.css', False), ('style?.css', True),
+])
+def test_bare_filename_globs_preserve_whole_token(fixture, pattern, expected):
+    _, _, _, write = fixture
+    refs = write(f'Check `{pattern}`.')
+    assert [r.reference for r in refs] == [pattern]
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'Dockerfile.prod': '', '.env.example': '', 'style1.css': ''})})
+    assert drift.resolve(refs[0], repos) is expected
+
+
+def test_payload_keys_and_template_prefixes_do_not_assert_repository_paths(fixture):
+    _, _, _, write = fixture
+    refs = write('`mdx["assets/"]` and `assets/<file>` are payload examples.\n'
+                 'Read `assets/actual.png` and `actual-directory/`.')
+    assert [r.reference for r in refs] == ['assets/actual.png', 'actual-directory/']
