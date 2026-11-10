@@ -32,9 +32,17 @@ The remaining scope is pnpm package scripts; and Node/pnpm version claims. Repos
 and blobs come from GitHub, pinned to the printed tree revision; this overlay uses the
 current checkout. Commands are never executed. GitHub 403/404 prints
 `target unreadable: <repo>` and excludes that target's references from unresolved
-and stale counts. Other API failures stop the check. The standard Actions token
-can read fewer repositories than a local authorized credential; green CI therefore
-proves only readable targets and local resources, not access to private targets.
+and stale counts. Other API failures stop the check.
+
+Hosted CI resolves overlay references only: its token cannot read external target
+repositories. External targets report as `target-unreadable` without failing the
+job. This overlay-only deliverable is explicitly accepted in BER-1844's
+2026-11-10 scope decision; the checker still scans the whole configured set.
+Follow-up trackers are [BER-2012](https://linear.app/3px/issue/BER-2012)
+(cross-repository CI credentials), [BER-2013](https://linear.app/3px/issue/BER-2013)
+(MiBolt skill drift), and [BER-2014](https://linear.app/3px/issue/BER-2014)
+(references skipped inside “to avoid…” and “cannot…” sentences). The BER-2014
+parser should-fix is deferred to that issue and is not changed in this slice.
 
 Generated/installed directories and machine paths are outside this check. Headings,
 frontmatter and general code-block command correctness are deferred. Two narrow
