@@ -430,6 +430,61 @@ def test_wrong_actor_prevents_push_and_creation(tmp_path, monkeypatch):
     assert writes(calls) == []
 
 
+@pytest.mark.parametrize('code,stdout,stderr', [
+    (1, '', 'gh: API rate limit exceeded for user ID 7690112. (HTTP 403)\nsecond diagnostic'),
+    (1, 'greg0x\n', 'gh: unable to reach GitHub\nsecond diagnostic'),
+    (0, ' \n', ''),
+])
+def test_failed_actor_check_reports_probe_failure_without_credential_advice(tmp_path, monkeypatch, capsys, code, stdout, stderr):
+    calls = mock_publication(monkeypatch)
+    fake_run = pr_open.subprocess.run
+
+    def actor_failure(cmd, **kwargs):
+        if cmd[:3] == ['gh', 'api', 'user']:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, code, stdout=stdout, stderr=stderr)
+        return fake_run(cmd, **kwargs)
+
+    monkeypatch.setattr(pr_open.subprocess, 'run', actor_failure)
+    assert pr_open.main(delivery_args(tmp_path)) == 2
+    assert writes(calls) == []
+    err = capsys.readouterr().err
+    assert 'actor check failed; no PR created' in err
+    assert 'rate limit' in err and 'reset window' in err
+    assert 'unauthenticated or unable to reach GitHub' in err
+    assert 'Fix the credential' not in err
+    assert 'authenticated GitHub actor is not' not in err
+    if stderr:
+        assert stderr.splitlines()[0] in err
+    assert 'second diagnostic' not in err
+
+
+def test_wrong_actor_keeps_existing_message(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, actor='someone-else')
+    assert pr_open.main(delivery_args(tmp_path)) == 2
+    assert writes(calls) == []
+    assert capsys.readouterr().err == (
+        "pr-open: authenticated GitHub actor is not 'greg0x'; no PR created. Fix the credential, not commit metadata.\n"
+    )
+
+
+def test_dry_run_gap_labels_name_files_and_evidence_shape(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--brief-file', 'A brief without its proof line.')
+    write_arg(args, '--evidence-file', '**Proof:** proof in the wrong file.')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args + ['--dry-run']) == 0
+    assert writes(calls) == []
+    output = capsys.readouterr().out
+    assert '**Missing:** Proof line in the English brief (--brief-file)' in output
+    assert '**Hiányzik:** Proof sor az angol összefoglalóban (--brief-file)' in output
+    for label in pr_open.GAPS['evidence']:
+        assert label in output
+        assert '--evidence-file' in label and '## Done when <N>' in label
+        assert all(field + ':' in label for field in pr_open.EVIDENCE_FIELDS)
+    assert machine_block(output)['missing'] == ['proof', 'evidence']
+
+
 def test_dry_run_prints_body_and_plain_push_without_effects(tmp_path, monkeypatch, capsys):
     calls = mock_publication(monkeypatch)
     assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
