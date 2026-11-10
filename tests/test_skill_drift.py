@@ -362,6 +362,20 @@ def test_governing_prohibitions_still_suppress_references(fixture, text):
     assert write(text) == []
 
 
+@pytest.mark.parametrize(('text', 'expected'), [
+    ('`pnpm test:fast`, because it skips required checks, is forbidden.', []),
+    ('Node 22, because it is unsupported, is prohibited.', []),
+    ('`pnpm test:fast` (because it skips required checks) is forbidden.', []),
+    ('Use `pnpm test:fast`, because slow checks cannot run here, for quick feedback.',
+     [('script', 'pnpm test:fast'), ('policy', 'pnpm test:fast')]),
+    ('Use Node 22 (to avoid compatibility problems) for this.', [('node', 'Node 22')]),
+    ('Run `pnpm build` (to avoid Node 22).', [('script', 'pnpm build')]),
+])
+def test_parenthetical_rationale_preserves_governing_clause(fixture, text, expected):
+    _, _, _, write = fixture
+    assert [(r.kind, r.reference) for r in write(text)] == expected
+
+
 def test_nodejs_version_label_is_not_a_file_but_nodejs_paths_are(fixture):
     _, _, _, write = fixture
     refs = write('Use `Node.js 26.13.0` and `src/Node.js`.\n'
