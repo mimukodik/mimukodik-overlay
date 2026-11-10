@@ -4,7 +4,8 @@ The forge's agent turns run with the delivery skill switched off, so their
 system prompt is services/sandbox/SYSTEM_PROMPT.md with the text that points
 at that skill taken out or reworded. The forge brings its own procedure, so
 the line pointing at the engineering-principles skill is taken out too. The
-replacements below are the whole
+replacements below, including the main-only memory guidance from BER-2028,
+are the whole
 difference between the two files: when the main prompt changes, the forge
 prompt has to change the same way, and this test says which file to update.
 """
@@ -18,6 +19,15 @@ MAIN_PROMPT = SANDBOX / "SYSTEM_PROMPT.md"
 FORGE_PROMPT = SANDBOX / "SYSTEM_PROMPT.forge.md"
 
 REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    # BER-2028 changes the main guidance only; the Forge prompt stays unchanged.
+    (
+        (
+            "as `heavy -- <command>`. `--mem <GiB>` is optional: leave it out unless "
+            "an exit-75 message asks for a smaller lease or the command is known "
+            "to need more than the default."
+        ),
+        "as `heavy --mem <GiB> -- <command>`.",
+    ),
     (
         "is quoted verbatim where the delivery procedure asks for it;",
         "is quoted verbatim where the task uses it;",
