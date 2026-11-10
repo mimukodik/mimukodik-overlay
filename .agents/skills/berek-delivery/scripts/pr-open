@@ -244,9 +244,10 @@ def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
 GAPS = {
     "brief": ("English brief", "angol összefoglaló"),
     "hungarian": ("Hungarian mirror", "magyar fordítás"),
-    "proof": ("Proof line", "Bizonyíték sor"),
+    "proof": ("Proof line in the English brief (--brief-file)", "Proof sor az angol összefoglalóban (--brief-file)"),
     "hungarian_labels": ("Hungarian labels (an English label left in the mirror)", "magyar címkék (angol címke maradt a fordításban)"),
-    "evidence": ("empty or thin evidence entry", "üres vagy hiányos bizonyíték"),
+    "evidence": ("evidence file (--evidence-file) entries headed `## Done when <N>`, each with Claim:, Command:, Without:, With:, Where: and Limits:",
+                 "a bizonyítékfájlban (--evidence-file) `## Done when <N>` című bejegyzések, mindegyikben Claim:, Command:, Without:, With:, Where: és Limits: sorokkal"),
     "branch": ("issue identifier in branch name", "feladatazonosító az ág nevében"),
     "review_metadata": ("reviewer, model, effort, scope or findings", "ellenőr, modell, erőfeszítés, hatókör vagy megállapítások"),
     "left_to_ci": ("unreadable Left-to-CI file", "nem olvasható CI-feladatlista"),
@@ -814,7 +815,14 @@ def main(argv: list[str]) -> int:
     expected_actor = args.expected_actor
     if expected_actor:
         actor = subprocess.run(["gh", "api", "user", "--jq", ".login", "--hostname", repo.host], capture_output=True, text=True)
-        if actor.returncode or actor.stdout.strip() != expected_actor:
+        if actor.returncode or not actor.stdout.strip():
+            print("pr-open: GitHub actor check failed; no PR created. "
+                  "A rate limit (HTTP 403 with 'rate limit exceeded') means wait for the reset window named in the error; "
+                  "otherwise gh may be unauthenticated or unable to reach GitHub.", file=sys.stderr)
+            if actor.stderr.strip():
+                print(actor.stderr.strip().splitlines()[0], file=sys.stderr)
+            return 2
+        if actor.stdout.strip() != expected_actor:
             print(f"pr-open: authenticated GitHub actor is not {expected_actor!r}; no PR created. Fix the credential, not commit metadata.", file=sys.stderr)
             return 2
     if reviewed_repo:
