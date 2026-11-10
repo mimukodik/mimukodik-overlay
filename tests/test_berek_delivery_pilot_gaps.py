@@ -234,7 +234,7 @@ def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
     assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in resources
 
 
-def test_stop_rules_leave_all_numeric_limits_in_run_guard() -> None:
+def test_stop_rules_leave_resource_numeric_limits_in_run_guard() -> None:
     text = (SANDBOX / "run-stop-rules.md").read_text()
     assert "`run-guard` defines and enforces the numeric limits" in text
     assert "SCRATCH_CAP_GIB" in text
@@ -242,6 +242,14 @@ def test_stop_rules_leave_all_numeric_limits_in_run_guard() -> None:
 
 
 def assert_no_guard_limit_declarations(text: str) -> None:
+    # Turn budgets are data owned by the monitor, and pushes are a human
+    # checkpoint rule. Neither is a resource threshold owned by run-guard.
+    text = re.sub(r"(?m)^Budget: [0-9]+ min, [0-9]+M? tokens$", "", text)
+    text = re.sub(r"\b[0-9]+ minutes and [0-9]+M? tokens\b", "turn budget", text)
+    text = re.sub(
+        r"(?<=push intentional work at least every )[0-9]+ minutes\b",
+        "checkpoint interval", text,
+    )
     number = r"(?<![\w.-])\d+(?:\.\d+)?"
     units = r"(?:[KMGT]i?B|bytes?|s|seconds?|minutes?|hours?)\b|%"
     declaration = r"\b(?:defaults?|caps?|limits?|thresholds?|above|below|over|under|exceeds)\b|[<>]=?"
@@ -263,6 +271,7 @@ def assert_no_guard_limit_declarations(text: str) -> None:
     "Stop when node MemAvailable is below 3 GiB.",
     "The sample interval is 2 s.",
     "SCRATCH_CAP_GIB defaults to 15.",
+    "Budget: 120 min, 60M tokens\nStop when node MemAvailable is below 3 GiB.",
 ))
 def test_stop_rules_reject_copied_guard_limit_declarations(text: str) -> None:
     with pytest.raises(AssertionError):
@@ -272,6 +281,9 @@ def test_stop_rules_reject_copied_guard_limit_declarations(text: str) -> None:
 @pytest.mark.parametrize("text", (
     "See BER-1865 for the change request.",
     "The memory pressure metric is full avg10.",
+    "Budget: 120 min, 60M tokens",
+    "A brief without a budget uses 120 minutes and 60M tokens.",
+    "Commit and push intentional work at least every 30 minutes.",
 ))
 def test_stop_rules_allow_issue_ids_and_metric_names(text: str) -> None:
     assert_no_guard_limit_declarations(text)
@@ -293,4 +305,4 @@ def test_main_threshold_pin_rejects_copied_shell_limits(
     )
     monkeypatch.setitem(globals(), "SANDBOX", tmp_path)
     with pytest.raises(AssertionError):
-        test_stop_rules_leave_all_numeric_limits_in_run_guard()
+        test_stop_rules_leave_resource_numeric_limits_in_run_guard()
