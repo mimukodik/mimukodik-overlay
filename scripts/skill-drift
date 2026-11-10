@@ -129,16 +129,28 @@ def prohibited_clause(line, position, code_spans):
     reason = r'\b(?:to\s+avoid|in\s+order\s+to|because|so\s+that)\b'
     # An aside can explain the reference before its governing predicate resumes.
     # Mask only later asides: a reference inside "to avoid Node 22" is prohibited.
-    for match in re.finditer(r',\s*' + reason + r'[^,]*,|\(\s*' + reason + r'[^)]*\)', prose, re.I):
+    for match in re.finditer(r',(?=[^,]*' + reason + r')[^,]*,|\((?=[^)]*' + reason + r')[^)]*\)', prose, re.I):
         if match.start() > position:
             prose = prose[:match.start()] + ' ' * (match.end() - match.start()) + prose[match.end():]
     boundaries = list(re.finditer(r'[;.!?]\s+|,?\s+\b(?:but|instead|then)\b\s+', prose))
     start = max((m.end() for m in boundaries if m.end() <= position), default=0)
+    end = min((m.start() for m in boundaries if m.start() > position), default=len(line))
+    # A main predicate can follow an infinitive reason: "Running X to avoid Y
+    # is forbidden". A finite reason/relative clause can own the ban instead.
+    tail = prose[position:end]
+    postfix = re.search(
+        r'\b(?:(?:is|are)\s+(?:forbidden|prohibited|never\s+allowed)|'
+        r'(?:must\s+not|cannot)\s+be\s+(?:run|used|executed|invoked|recommended))\s*[.!?]?\s*$', tail, re.I)
+    if postfix and not re.search(
+        r'\b(?:because|so\s+that|and|or|which|who(?:ever|m|se)?|where(?:ver)?|when(?:ever)?|what(?:ever)?|why|that)\b|'
+        r'\bneeds\b[^:;.!?]*:\s*',
+        tail[:postfix.start()], re.I):
+        return True
     # A trailing reason does not prohibit the recommendation it explains.
     # Keep leading reasons intact: "to avoid Node 22" still prohibits Node 22.
     rationales = list(re.finditer(
         r'\bneeds\b[^:;.!?]*:\s+|' + reason, prose, re.I))
-    end = min((m.start() for m in boundaries + rationales if m.start() > position), default=len(line))
+    end = min((m.start() for m in rationales if position < m.start() < end), default=end)
     return bool(NEGATIVE.search(prose[start:end]))
 
 

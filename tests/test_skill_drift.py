@@ -376,6 +376,37 @@ def test_parenthetical_rationale_preserves_governing_clause(fixture, text, expec
     assert [(r.kind, r.reference) for r in write(text)] == expected
 
 
+@pytest.mark.parametrize('text', [
+    'Running `pnpm test:fast` to avoid slow checks is forbidden.',
+    'Using Node 22 to avoid compatibility problems is prohibited.',
+    'Running `gh pr merge 12 --admin` to avoid waiting is forbidden.',
+    '`pnpm test:fast`, even to avoid slow checks, is forbidden.',
+    'Node 22 (only because it is unsupported) is prohibited.',
+    'The use of Node 22 in order to avoid compatibility problems is prohibited.',
+    'Running `pnpm test:fast` to avoid slow checks must not be run.',
+    'Using Node 22 to avoid compatibility problems cannot be recommended.',
+    'Invoking `gh pr merge 12 --admin` in order to avoid waiting is never allowed.',
+])
+def test_postfix_prohibition_governs_action_with_rationale(fixture, text):
+    _, _, _, write = fixture
+    assert write(text) == []
+
+
+@pytest.mark.parametrize('text', [
+    'Run `pnpm build` because Node 22 is forbidden.',
+    'Running `pnpm build` because Node 22 is forbidden.',
+    'Run `pnpm build` so that we avoid Node 22, which is prohibited.',
+    'Running `pnpm build` to avoid Node 22 which is forbidden.',
+    'root `pnpm build` needs docker: cannot be run.',
+    'Run `pnpm build` to avoid doing what is forbidden.',
+    'Running `pnpm build` to avoid Node 22 that everyone knows is forbidden.',
+    'Run `pnpm build` to avoid waiting and Node 22 is forbidden.',
+])
+def test_prohibition_inside_rationale_does_not_govern_action(fixture, text):
+    _, _, _, write = fixture
+    assert [(r.kind, r.reference) for r in write(text)] == [('script', 'pnpm build')]
+
+
 def test_nodejs_version_label_is_not_a_file_but_nodejs_paths_are(fixture):
     _, _, _, write = fixture
     refs = write('Use `Node.js 26.13.0` and `src/Node.js`.\n'
