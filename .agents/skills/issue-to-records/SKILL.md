@@ -65,6 +65,21 @@ may need a few sentences, not a compulsory template or design document.
   exists; do not disguise an unresolved design choice as an implementation
   instruction or accept a material product-scope change on the requester's
   behalf. Leave routine choices to the implementer.
+- Separate the brief's stop conditions into two kinds:
+  - **Hard stops — ask in the thread and wait:** a public export or API
+    disappears; a fenced or other-lane path changes; runtime behavior changes
+    beyond the brief's design; an allowlist or baseline gains a row; identity,
+    secrets or migration semantics change; a file owned by another running
+    slice is needed; or a product decision is needed. Add issue-specific hard
+    stops when needed.
+  - **Judgment calls — decide, record, carry on:** where a symbol belongs,
+    module restructuring covered by the brief's principles, or mechanical work
+    exceeding a size estimate when one rule fully defines it. These remain
+    within scope and subject to the hard stops. Pixi records each decision and
+    its reason in the PR's decision table, posts a one-line FYI in the thread,
+    and keeps going; review catches a wrong call.
+  Size caps estimate scope creep; they are not stops for work one rule fully
+  defines.
 - Before wholesale deferral or removal, trace dependencies and distinguish
   existing callers from behavior the intended retained product must support.
   Include source changes needed for a coherent migration when they fit the
@@ -98,6 +113,18 @@ may need a few sentences, not a compulsory template or design document.
   edits on its own, so record a correction in the issue and also send it as
   a reply in its session. Model choice is secondary to a bounded task and
   available checks.
+
+For example, a brief fragment for a mechanical import migration:
+
+```text
+Hard stops — ask in the thread and wait: a public export must disappear,
+or the migration needs auth/ (owned by another running slice).
+Judgment calls — decide, record, carry on: choose symbol homes and restructure
+modules by the ownership principles above, within this slice's paths. The
+80-file estimate may be exceeded for imports covered by the same rewrite rule.
+Record each choice and reason in the PR's decision table; post a one-line FYI
+in the thread and continue. All hard stops still apply.
+```
 
 Keep a technical execution brief with commands and source references as a
 versioned repository document when the work needs that detail. Linear keeps a
