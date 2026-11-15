@@ -465,3 +465,10 @@ def test_shell_interpolation_does_not_assert_partial_paths(fixture):
                  'cat "src/${name}.java" "$name/settings.json"\n```\n'
                  'Read `src/actual.java`.')
     assert [r.reference for r in refs] == ['src/actual.java']
+
+
+@pytest.mark.parametrize('operator', ['>', '<', '|', '&&', '||'])
+def test_shell_operator_keeps_neighboring_concrete_path(fixture, operator):
+    _, _, _, write = fixture
+    refs = write(f'```bash\ncat src/concrete.ts{operator}$variable\n```')
+    assert [r.reference for r in refs] == ['src/concrete.ts']

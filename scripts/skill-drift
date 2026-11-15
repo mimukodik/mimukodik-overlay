@@ -188,12 +188,12 @@ def extract(root, mapping, extras=()):
             # Keep Markdown destinations separate: an explicit link still asserts a path.
             path_text = re.sub(r'(?<![\w/.-])W/"[^"\n]*"', '', code)
             path_text = re.sub(r'(?<![\w/.-])System\.out/err(?![\w/.-])', '', path_text)
-            path_text = re.sub(r'''[^\s"'`;]*\$(?:[A-Za-z_]\w*|\{[^}\n]+\})[^\s"'`;]*''', '', path_text)
+            path_text = re.sub(r'''[^\s"'`;|&<>()]*\$(?:[A-Za-z_]\w*|\{[^}\n]+\})[^\s"'`;|&<>()]*''', '', path_text)
             path_text = re.sub(r'\bcut\s+-d/(?=\s|$)', 'cut ', path_text)
             def concrete_path(match):
                 # Template prefixes and dictionary keys do not assert repository paths.
                 before, after = path_text[:match.start()], path_text[match.end():]
-                return not (after.startswith('<') or re.search(r'''\[["']$''', before))
+                return not (re.match(r'<[^<>\n]+>', after) or re.search(r'''\[["']$''', before))
             paths = [m.group() for m in PATH.finditer(path_text) if concrete_path(m)]
             paths += [m.group() for m in ROOT_DIRECTORY.finditer(path_text)
                       if m.group() not in {'./', '../', '*/', '**/'} and concrete_path(m)]
