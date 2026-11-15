@@ -493,3 +493,28 @@ def test_weak_etag_filter_does_not_remove_parts_of_other_tokens(fixture, code, e
     _, _, _, write = fixture
     refs = write(f'Read `{code}`.')
     assert [r.reference for r in refs] == [expected]
+
+
+@pytest.mark.parametrize('finding', json.loads(
+    (Path(__file__).parent / 'fixtures/skill-drift-hyphen-fragments.json').read_text()),
+    ids=lambda finding: f'{finding["file"]}:{finding["reference"]}')
+def test_hyphenated_census_tokens_do_not_assert_directory_suffixes(fixture, finding):
+    _, _, _, write = fixture
+    refs = write(finding['text'])
+    assert finding['reference'] not in {r.reference for r in refs}
+
+
+@pytest.mark.parametrize('path', [
+    'image-upload/', 'frontend/shared/image-upload/',
+    'frontend/**/image-upload/', 'missing-directory/', '-d/',
+])
+def test_hyphenated_directory_boundary_keeps_complete_path_assertions(fixture, path):
+    _, _, _, write = fixture
+    refs = write(f'Read `{path}`.')
+    assert [r.reference for r in refs] == [path]
+    repos = FakeRepositories({'mimukodik/agent-native': repository({}),
+                              drift.OVERLAY: repository({})})
+    assert drift.resolve(refs[0], repos) is False
+    links = write(f'Read [directory]({path}).')
+    assert [r.reference for r in links] == [path]
+    assert drift.resolve(links[0], repos) is False

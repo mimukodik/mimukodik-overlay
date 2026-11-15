@@ -112,7 +112,7 @@ FILE_EXTENSIONS = (
 )
 EXTENSIONLESS = r'(?:Dockerfile|Containerfile|Makefile|GNUmakefile|Justfile|justfile|Procfile|Gemfile|Rakefile|Vagrantfile|Brewfile|CMakeLists\.txt|LICENSE|LICENCE|COPYING|NOTICE|README)(?:[.-][.\w*?-]+)?'
 DOT_CONFIG = r'\.(?:[\w-]*(?:rc|ignore|attributes|config)(?:\.[\w-]+)?|env(?:\.[\w*?-]+)*|[\w-]+-versions?|gitmodules|gitkeep|nvmrc)'
-ROOT_DIRECTORY = re.compile(r'(?<![\w:/~$])[.\w@*-]+/(?![.\w@*?+-])')
+ROOT_DIRECTORY = re.compile(r'(?<![\w:/~$-])[.\w@*-]+/(?![.\w@*?+-])')
 ROOT_FILE = re.compile(r'(?<![\w/.@*?+-])(?:[.\w*?-]+\.(?:' + FILE_EXTENSIONS + r')|' + EXTENSIONLESS + '|' + DOT_CONFIG + r')(?:[*?][.\w*?-]*)?(?![\w/.+*?-])', re.I)
 VERSION = re.compile(r'\b(Node(?:\.js)?|pnpm)(?:\s+version|\s+v|@|\s+)(\d+(?:\.\d+){0,2})(?![\w-]|\.\d)', re.I)
 PNPM = re.compile(r'(?<![\w/-])pnpm\s+(?:(?:--dir|-C)\s+([.\w/-]+)\s+)?(?:run\s+)?([\w][\w:-]*)(?![\w:-])')

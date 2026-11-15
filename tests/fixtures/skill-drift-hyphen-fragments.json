@@ -1,0 +1,162 @@
+[
+  {
+    "file": ".agents/skills/mibolt-admin-frontend/SKILL.md",
+    "reference": "upload/",
+    "text": "- Image upload: `frontend/projects/admin/src/app/shared/image-upload/`; confirm dialog:"
+  },
+  {
+    "file": ".agents/skills/mibolt-commerce-backend/references/invariants-index.md",
+    "reference": "intents/",
+    "text": "    `POST /payment-intents/{id}/outcome` with 200"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "api/",
+    "text": "- `frontend/projects/core-api/`, the library all three apps share."
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/SKILL.md",
+    "reference": "import/",
+    "text": "- `data/catalog/`, `tools/catalog-import/`,"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/catalog-data.md",
+    "reference": "import/",
+    "text": "  `tools/catalog-import/`, an npm workspace of `tools/package.json` (\"workspaces\"): the"
+  },
+  {
+    "file": ".agents/skills/mibolt-cross-package-changes/references/codegen.md",
+    "reference": "api/",
+    "text": "- The shop SDK is a library, `frontend/projects/shop-api/`, whose only"
+  },
+  {
+    "file": ".agents/skills/mibolt-frontend-code-standards/SKILL.md",
+    "reference": "fizetes/",
+    "text": "- **UI copy and user-facing route paths are Hungarian in all three apps, the admin included, and everything else is English** (written: `frontend/docs/spec/execution-rules.md`, \"Public demo UI stays Hungarian; everything else committed to this repository is English\"; observed for the admin and demo-payment: their templates carry Hungarian copy, and `frontend/projects/admin/src/app/app.config.ts` (\"provide: LOCALE_ID\") sets `LOCALE_ID` to `hu-HU`). Route paths are observed rather than written, and `mibolt-project-map` (\"Routes are Hungarian\") lists them. The base hrefs follow suit: demo-payment's is `/demo-fizetes/` (`frontend/angular.json`, \"baseHref\"), and the admin's, `/admin/` (`frontend/angular.json`, \"baseHref\"), is the stem of its own Hungarian route `adminok` (`frontend/projects/admin/src/app/app.routes.ts`, \"adminok\"). The storefront's one English path, `primitives`, sits under \"Internal routes\" (`frontend/projects/storefront/src/app/app.routes.ts`, \"Internal routes\"). The copy is hard-coded in templates and components, with no `@angular/localize` or `i18n` markup in the tree (observed). API `title` and `detail` are English diagnostics that are never shown; the UI composes its text from the `code` (written: `contracts/commerce/openapi.yaml`, \"Error text: responses carry machine-readable codes\"), as `frontend/projects/storefront/src/app/features/checkout/checkout.routes.ts` (\"is an English developer diagnostic\") describes."
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/SKILL.md",
+    "reference": "payment/",
+    "text": "| `frontend/projects/demo-payment/` | the simulated card-payment page the checkout hands off to | `mibolt-shop-frontend` |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/SKILL.md",
+    "reference": "mocks/",
+    "text": "| `frontend/projects/shop-mocks/` | the in-page MSW mock backend of the storefront and the payment app | `mibolt-shop-frontend` |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/SKILL.md",
+    "reference": "api/",
+    "text": "| `frontend/projects/shop-api/`, `frontend/projects/core-api/` | the generated shop SDK; the API-root, demo-session and splash helpers the apps share | `mibolt-cross-package-changes` |\n| `contracts/commerce/openapi.yaml`, a new or changed endpoint, field, enum or error code, `mise run api:generate`, a red `mise run api:drift`, `frontend/projects/core-api/`, the contract tests, `data/catalog/` | `mibolt-cross-package-changes` |\n`frontend/projects/core-api/`, the contract tests, `data/catalog/` or its image"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/SKILL.md",
+    "reference": "fizetes/",
+    "text": "  three from one web container on 4200, at `/`, `/admin/` and `/demo-fizetes/`.\n  Demo payment: `/demo-fizetes/:paymentIntentId`. Admin, under `/admin/`"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/SKILL.md",
+    "reference": "server/",
+    "text": "| a mise task, run mode, port or environment variable, compose, a Dockerfile, nginx, a workflow or path filter, the Helm chart, `tools/dev-server/`, a second stack beside the first | `mibolt-workspace-ops` |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "access/",
+    "text": "| `frontend/projects/storefront/src/main.ts`, `frontend/projects/storefront/src/core/bootstrap-demo.ts`, `frontend/projects/storefront/src/app/app.config.ts`, `frontend/projects/storefront/src/app/app.routes.ts`, `frontend/projects/storefront/src/app/core/demo-access/`, and the `catalog`, `cart`, `checkout` and `product` folders of `frontend/projects/storefront/src/app/features/` | bootstrap, routing, the demo-access gate, pages, facades, guards | `mibolt-shop-frontend` | full for facades and routes; sub-components sampled | `frontend/projects/storefront/src/app/features/cart/cart-mutation-queue.ts` (\"export type FailedDispatch =\") onward, `frontend/projects/storefront/src/app/features/product/variant-selection.ts`, `frontend/projects/storefront/src/app/features/checkout/checkout-form.model.ts`, `frontend/projects/storefront/src/app/features/checkout/order-submission.ts`, `frontend/projects/storefront/src/app/features/checkout/review-page.ts`, the delivery and payment step files |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "api/",
+    "text": "| `frontend/projects/shop-api/` | the generated shop SDK, reached as `@mi-bolt/api/*` | `mibolt-cross-package-changes` | sampled | \u2014 (generated; never edited by hand) |\n| `frontend/projects/core-api/` | API root, demo-session interceptor and splash shared by the apps, reached as `@mi-bolt/core-api/*` | `mibolt-cross-package-changes` | full | \u2014 |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "mocks/",
+    "text": "| `frontend/projects/shop-mocks/` | the shop MSW mock backend, reached as `@mi-bolt/mocks/*` | `mibolt-shop-frontend` | 3 files full | the cart, checkout, orders, payment and demo handler internals |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "payment/",
+    "text": "| `frontend/projects/demo-payment/` | the demo payment page | `mibolt-shop-frontend` | every `.ts` source full | the template, stylesheet and spec beside `frontend/projects/demo-payment/src/app/payment-page.ts` |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "import/",
+    "text": "| `tools/catalog-import/` | the yettel.hu catalogue scraper | `mibolt-cross-package-changes` | header | the body of `tools/catalog-import/src/import.ts` |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "bolt/",
+    "text": "| `deploy/compose.yaml`, `deploy/compose.sh`, `deploy/stack.sh`, `deploy/.env.example`, `deploy/helm/mi-bolt/`, `deploy/candidate/`, `deploy/tests/` | the container stack, the per-worktree stack, the Helm chart, candidate build and release | `mibolt-workspace-ops` | documents and compose full | the Helm templates, `deploy/helm/mi-bolt/values.schema.json`, the Python bodies under `deploy/candidate/` and `deploy/tests/`, `deploy/stack.sh` beyond its header |"
+  },
+  {
+    "file": ".agents/skills/mibolt-project-map/references/coverage-register.md",
+    "reference": "server/",
+    "text": "| `tools/dev-server/`, `tools/mise.toml`, `tools/package.json`, `tools/package-lock.json`, `tools/tsconfig.json` | the dev-server helper and its test, and the tools workspace, which installs the dependencies of that test and of the catalogue importer, typechecks both and runs that test; the importer has no tests | `mibolt-workspace-ops`, the manifest, lockfile and tsconfig as files | full / partial | \u2014 |"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "payment/",
+    "text": "(`frontend/projects/demo-payment/`), the shop mock backend\n  write `dist/storefront/` and `dist/demo-payment/` in `frontend/`;"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "mocks/",
+    "text": "(`frontend/projects/shop-mocks/`), the unit MSW harness"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "api/",
+    "text": "  `frontend/projects/core-api/`, or a new"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/SKILL.md",
+    "reference": "fizetes/",
+    "text": "- **demo-payment** (prefix `pay`, base href `/demo-fizetes/`) is one page,"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/references/demo-payment.md",
+    "reference": "payment/",
+    "text": "The demo payment app at `frontend/projects/demo-payment/` and both legs of\n  `dist/demo-payment/` in `frontend/` (`frontend/angular.json`, \"dist/demo-payment\");"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/references/demo-payment.md",
+    "reference": "fizetes/",
+    "text": "  under `/demo-fizetes/` (`frontend/scripts/check-app-boot.mjs`, \"service-worker script is served at"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/references/shop-mocks.md",
+    "reference": "intents/",
+    "text": "| `frontend/projects/shop-mocks/src/payment/` | `POST /payment-intents`, `GET /payment-intents/{id}`, `POST /payment-intents/{id}/outcome` | the `OrderStore` the checkout domain publishes |"
+  },
+  {
+    "file": ".agents/skills/mibolt-shop-frontend/references/shop-mocks.md",
+    "reference": "fizetes/",
+    "text": "  works under the payment app's `/demo-fizetes/` base. The script itself is"
+  },
+  {
+    "file": ".agents/skills/mibolt-verification/references/commands.md",
+    "reference": "results/",
+    "text": "  and the JUnit XML under `build/test-results/` in"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "server/",
+    "text": "`tools/dev-server/`, `frontend/scripts/serve-static.mjs` and\n`tools/dev-server/` among the directories. The test is whether a reader who\n- **A `tools/dev-server/` change:** `mise run //tools:lint` and\n`frontend/tests/scripts/`; `tools/dev-server/`,"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/SKILL.md",
+    "reference": "bolt/",
+    "text": "- **Deploy.** `deploy/helm/mi-bolt/` is the chart for the preview and stable"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "fizetes/",
+    "text": "  `/admin/` and the payment app at `/demo-fizetes/`, plus the NGINX template,\n- `/admin/`, `/demo-fizetes/` and `/` each fall back to their own `index.html`"
+  },
+  {
+    "file": ".agents/skills/mibolt-workspace-ops/references/deploy.md",
+    "reference": "bolt/",
+    "text": "**`deploy/helm/mi-bolt/` installs the two apps into a namespace the preview"
+  }
+]
