@@ -472,3 +472,24 @@ def test_shell_operator_keeps_neighboring_concrete_path(fixture, operator):
     _, _, _, write = fixture
     refs = write(f'```bash\ncat src/concrete.ts{operator}$variable\n```')
     assert [r.reference for r in refs] == ['src/concrete.ts']
+
+
+@pytest.mark.parametrize('path', [
+    'System.out/err*.log', 'System.out/err?.log', 'System.out/err+notes.txt',
+    'System.out/err@backup', '*System.out/err',
+])
+def test_java_shorthand_filter_keeps_concrete_filename_tokens(fixture, path):
+    _, _, _, write = fixture
+    refs = write(f'Read `{path}`.')
+    assert [r.reference for r in refs] == [path]
+
+
+@pytest.mark.parametrize('code,expected', [
+    ('x@W/"opaque"', 'x@W/'),
+    ('W/"opaque"+notes.txt', 'W/'),
+    ('W/"opaque"/actual.txt', 'W/'),
+])
+def test_weak_etag_filter_does_not_remove_parts_of_other_tokens(fixture, code, expected):
+    _, _, _, write = fixture
+    refs = write(f'Read `{code}`.')
+    assert [r.reference for r in refs] == [expected]

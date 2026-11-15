@@ -186,8 +186,8 @@ def extract(root, mapping, extras=()):
             code = clean if fenced else ' ; '.join(spans)
             # These code tokens describe values or syntax, not checked-in paths.
             # Keep Markdown destinations separate: an explicit link still asserts a path.
-            path_text = re.sub(r'(?<![\w/.-])W/"[^"\n]*"', '', code)
-            path_text = re.sub(r'(?<![\w/.-])System\.out/err(?![\w/.-])', '', path_text)
+            path_text = re.sub(r'(?<!\S)W/"[^"\n]*"(?!\S)', '', code)
+            path_text = re.sub(r'(?<!\S)System\.out/err(?!\S)', '', path_text)
             path_text = re.sub(r'''[^\s"'`;|&<>()]*\$(?:[A-Za-z_]\w*|\{[^}\n]+\})[^\s"'`;|&<>()]*''', '', path_text)
             path_text = re.sub(r'\bcut\s+-d/(?=\s|$)', 'cut ', path_text)
             def concrete_path(match):
