@@ -96,6 +96,12 @@ may need a few sentences, not a compulsory template or design document.
   a command cannot produce the required artifact until final review. Link the
   repository's runtime entry point instead of copying machine-specific setup
   into every issue. Small changes need no evidence matrix.
+- Give the brief a proof budget: use checks that run anyway (guards,
+  regenerated baseline diff, the full gate once on the final head, and CI)
+  and keep only their last output lines. Use spot checks rather than per-item
+  reruns. Put row-level accounting in generated files; keep the PR body to
+  decisions. Require one red-without proof per new behavior test, none for
+  moved code.
 - Keep a project repository independent of the environment that runs it:
   put the environment's internal checks, such as what it trusts before
   accepting a run, in the issue, not in the project's code, tests or docs.
