@@ -424,3 +424,44 @@ def test_payload_keys_and_template_prefixes_do_not_assert_repository_paths(fixtu
     refs = write('`mdx["assets/"]` and `assets/<file>` are payload examples.\n'
                  'Read `assets/actual.png` and `actual-directory/`.')
     assert [r.reference for r in refs] == ['assets/actual.png', 'actual-directory/']
+
+
+def test_weak_etag_is_not_a_directory(fixture):
+    _, _, _, write = fixture
+    refs = write('Cloudflare weakens an `ETag` to `W/"<version>"`.\n'
+                 'Read `W/actual.txt` and [directory](W/).')
+    assert [r.reference for r in refs] == ['W/actual.txt', 'W/']
+
+
+def test_java_standard_stream_shorthand_is_not_a_path(fixture):
+    _, _, _, write = fixture
+    refs = write('Do not log through `System.out/err`.\n'
+                 'Read `src/System.out/err` and [file](System.out/err).')
+    assert [r.reference for r in refs] == ['src/System.out/err', 'System.out/err']
+
+
+def test_comment_terminator_is_not_a_directory(fixture):
+    _, _, _, write = fixture
+    refs = write('```ts\n/* eslint-disable */\n```\nRead `src/actual.ts`.')
+    assert [r.reference for r in refs] == ['src/actual.ts']
+
+
+def test_recursive_glob_prefix_is_not_a_directory_assertion(fixture):
+    _, _, _, write = fixture
+    refs = write('Use a quoted glob starting with `**/`, such as `src/**/*.ts`.')
+    assert [r.reference for r in refs] == ['src/**/*.ts']
+
+
+def test_cut_delimiter_is_not_a_directory(fixture):
+    _, _, _, write = fixture
+    refs = write('```bash\ngit ls-files src/ | cut -d/ -f10\n```\n'
+                 'Read `-d/actual.ts`, `-d/`, and [directory](-d/).')
+    assert [r.reference for r in refs] == ['src/', '-d/actual.ts', '-d/']
+
+
+def test_shell_interpolation_does_not_assert_partial_paths(fixture):
+    _, _, _, write = fixture
+    refs = write('```bash\nfor s in Controller Service; do git ls-files "src/*$s.java"; done\n'
+                 'cat "src/${name}.java" "$name/settings.json"\n```\n'
+                 'Read `src/actual.java`.')
+    assert [r.reference for r in refs] == ['src/actual.java']
