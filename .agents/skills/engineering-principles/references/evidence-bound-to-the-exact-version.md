@@ -4,11 +4,11 @@
 
 `evidence-bound-to-the-exact-version` · 🧾 3. A change comes with evidence, not a stamp
 
-Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A verdict on another version does not count, and a skipped test is not a success. A check that turns green on a rerun is not evidence either: a flaky check is fixed, or taken out of the pre-merge checks with a named owner until it is fixed, and it is never rerun until it turns green.
+Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A review verdict covers its patch, and a new head gets review sized by what changed since the verdict. New behavior, a redesign or a large new diff gets a full review of the whole change again. A small fix or a conflict resolution gets a review of the difference. A rebase that leaves the patch unchanged, or wording outside the deliverable, needs no new review. A skipped test is not a success. A check that turns green on a rerun is not evidence either: a flaky check is fixed, or taken out of the pre-merge checks with a named owner until it is fixed, and it is never rerun until it turns green.
 
 ## Why
 
-Local evidence is enough if it is bound to the merged commit and the report shows where it ran. After that, CI runs on main, and a red result means an automatic revert. The merge is not the end, because a bug has turned up in production even after a green check. A flaky check teaches everyone to ignore red, so even the automatic revert of a red main turns into noise, and since machines run the checks, every rerun costs the fleet time and machines.
+A verdict judges the change, not the commit id, so a rebase with the same patch changes nothing it judged, while a new review of it costs a full review round. Local evidence is enough if it is bound to the merged commit and the report shows where it ran. After that, CI runs on main, and a red result means an automatic revert. The merge is not the end, because a bug has turned up in production even after a green check. A flaky check teaches everyone to ignore red, so even the automatic revert of a red main turns into noise, and since machines run the checks, every rerun costs the fleet time and machines.
 
 ## Violated when
 
@@ -17,3 +17,4 @@ Local evidence is enough if it is bound to the merged commit and the report show
 - A task marked done at the moment of merge, before the run on main and the production signal
 - An image not built from a commit verified on main
 - A flaky check rerun until it turns green, or switched off without an owner
+- A verdict kept on a head whose changes since the review got less review than their size calls for

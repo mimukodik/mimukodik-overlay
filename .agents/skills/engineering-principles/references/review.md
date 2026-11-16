@@ -20,8 +20,9 @@ runs in a scratch copy or is removed afterwards, and is never committed.
    and line, and the evidence (command output or the code itself). A real
    defect that no principle names is reported too.
 5. **Give the verdict:** passed, or changes requested with the findings. Name
-   the exact version reviewed (the commit), because the verdict holds for
-   that version only.
+   the exact version reviewed (the commit). The verdict holds for that
+   commit's patch only; a later head needs the review that
+   `evidence-bound-to-the-exact-version` sets for what changed.
 
 This review is part of the independent review that a change needs before it
 is merged. It does not replace the rest of that review, and it does not
