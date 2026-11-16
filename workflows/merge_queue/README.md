@@ -226,6 +226,48 @@ to each PR, across replay and rebuilds. After the last verification, main's
 tree equals the train tree. If main moves outside the queue after a squash,
 landing stops and the rest stay queued for a fresh train from current main.
 
+### GitHub native stacks
+
+When the synchronous merge endpoint refuses a native stack with
+`Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead.`,
+the same journal intent uses `PUT /pulls/{pr}/merge-async`. Before dispatch,
+a fresh PR read must still have the pinned head and
+`pull.base.ref == pull.stack.base.ref == main`. GitHub defines this as the
+lowest unmerged layer; the original stack position need not be 1. Upper
+layers stay outside admission until GitHub moves their base to main, then
+need green full CI and an accepted review for their current head as usual.
+
+The request pins the head, selects `squash` and `direct_merge`, and leaves
+rule bypass disabled. The queue App's existing Contents write permission
+covers both asynchronous submission and result reads. The `/pulls` permission
+family already covers these paths; no new permission is needed. See GitHub's
+[asynchronous merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously)
+and [lowest unmerged layer definition](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/optimizing-ci-for-stacked-pull-requests).
+
+An accepted request is not a landed PR. The journal records the attempt
+before dispatch and saves its UUID before polling. A compatible 409 follows
+the existing request instead of submitting another. Polling waits up to
+five minutes. Every merged result passes the same exact parent and prefix
+tree verification above, before the next member can land. An explicit failed
+result is a refusal. Pending results, unreadable or expired results, an
+unexpected `enqueued` result, or a lost response with no UUID keep the lane
+held as uncertain; they never authorize another squash or train cleanup.
+Replay reconciles the saved request or a freshly observed merged PR.
+
+If the holder dies, `release_stop` also checks asynchronous intents. It
+refuses release while an attempt remains pending or unknown. Once GitHub
+reports failure, or a landed commit passes the pinned parent/tree proof,
+release can proceed. If a response was lost before its UUID was saved and
+the PR remains unmerged, an owner must investigate the outstanding operation;
+an open PR or a 404 is not proof that it cannot still merge. Do not erase
+the holder to bypass this check. GitHub retains result UUIDs for 24 hours
+after their last update.
+
+The API pins the head, not the target branch or stack topology. External
+changes during execution can therefore cause the same wrong-parent/tree
+STOP as a concurrent main update on the synchronous path. No success status
+is published for such an untested landing.
+
 A later refusal (4xx or exhausted per-member attempts) stops the batch;
 the refused member is deferred and the remaining suffix stays queued.
 A verified wrong-parent/tree STOP also ends landing, cleans resources and

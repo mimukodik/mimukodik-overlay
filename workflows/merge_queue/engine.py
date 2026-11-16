@@ -15,6 +15,7 @@ from workflows.merge_queue.logic import (
     image_wake,
     input_digest,
     latest_runs,
+    landed_matches,
     normalized,
     refresh,
     select,
@@ -294,6 +295,20 @@ class Queue:
                 raise Stop("release refused: task is not the current STOPped holder")
             if (await self.ctx.run_status(task_id))["active"]:
                 raise Stop("release refused: holder is still active")
+            for intent in holder.get("intents", {}).values():
+                if intent.get("async_requested") and not intent.get("async_failed"):
+                    state, value = self.journal.resolution(intent)
+                    if state == "landed":
+                        pins = intent["pins"]
+                        commit = self.lookup("/git/commits/" + value)
+                        if not commit or not landed_matches(
+                            commit, pins["base"], pins["tree"]
+                        ):
+                            raise Stop("release refused: asynchronous landing is untested")
+                    elif state != "failed":
+                        raise Stop(
+                            "release refused: asynchronous merge pending or unknown; reconcile it first"
+                        )
             old["holder"] = None
             return old, {"released": task_id}
 
