@@ -4,7 +4,7 @@
 
 `rigor-scales-with-reversibility` · 🧾 3. A change comes with evidence, not a stamp
 
-How much evidence a change needs is set by its full blast radius and its reversibility. Before a one-way door, the full evidence comes first. When the risk is small, a reversible step may also prove itself in production, if the way back is ready. Every step is planned by weighing its blast radius, consciously rather than out of fear: if steps with a small blast radius are not significantly more work than one big, risky change, we choose the small steps.
+How much evidence a change needs is set by its full blast radius and its reversibility. Before a one-way door, the full evidence comes first. When the risk is small, a reversible step may also prove itself in production, if the way back is ready. The same holds for a new head after a verdict: new behavior, a redesign or a large new diff gets a full review again, a small fix or a conflict resolution gets a review of the difference only, and a wording change in text that is not itself the deliverable gets none. Every step is planned by weighing its blast radius, consciously rather than out of fear: if steps with a small blast radius are not significantly more work than one big, risky change, we choose the small steps.
 
 ## Why
 
@@ -17,3 +17,5 @@ When the risk is small or the blast radius is justified, and while there is no r
 - Based on the directory name, lighter evidence than the full impact of the diff calls for
 - One big, risky change where steps with a small blast radius would have cost little more
 - Safety steps that multiply the work although the risk was small
+- A full re-review of a small fix, a conflict resolution or a rebase that left the patch unchanged
+- New behavior or a redesign after the verdict, reviewed only as a small fix

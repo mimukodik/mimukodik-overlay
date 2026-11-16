@@ -18,3 +18,5 @@ A "decision" written down by another session misled us until we checked the orig
 - A bug ticket without a reproduction
 - An estimate stated as fact
 - The requested solution built without objection, although the evidence is against it
+- A worker's progress judged from its status text instead of what it pushed
+- A measured number reported without its run count, its spread and what limits it

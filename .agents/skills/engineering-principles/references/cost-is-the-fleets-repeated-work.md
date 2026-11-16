@@ -16,3 +16,4 @@ What matters is not how many of us work, but the machine time of a great many ag
 - Every run doing a cold install and a full build
 - A full workspace for a read-only run
 - A swap based on a number from a talk, without our own measurement
+- A coordinator that polls a worker, or messages it to check on it, instead of waking on its events

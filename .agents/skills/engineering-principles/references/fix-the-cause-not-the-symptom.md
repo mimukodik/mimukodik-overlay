@@ -4,16 +4,16 @@
 
 `fix-the-cause-not-the-symptom` · 🧾 3. A change comes with evidence, not a stamp
 
-We fix a bug at the earliest wrong decision, not where it became visible. A check built in where the symptom shows is a fix only if the system can legitimately reach the state the check handles. If fixes built on the same assumption fail again, we check the assumption itself first, and only then write another fix.
+We fix a bug at the earliest wrong decision, not where it became visible. A check built in where the symptom shows is a fix only if the system can legitimately reach the state the check handles. Once two fixes built on the same assumption have failed, we write the assumption down and test it directly, and only then write another fix.
 
 ## Why
 
-A fix made where the symptom shows hides the evidence. The bug surfaces again somewhere else, and the code carries a workaround for an unnamed bug. The next agent takes that workaround as a pattern. Every failed fix is evidence against the cause it assumed. So another fix written on the same assumption looks where the evidence says the cause is not.
+A fix made where the symptom shows hides the evidence. The bug surfaces again somewhere else, and the code carries a workaround for an unnamed bug. The next agent takes that workaround as a pattern. Every failed fix is evidence against the cause it assumed. So another fix written on the same assumption looks where the evidence says the cause is not. Without a number, each round reads as the first one, and the loop runs on.
 
 ## Violated when
 
 - A fix without reproducing the bug
 - A check for a disallowed state, placed where the symptom shows, instead of a fix to the code that produces that state
 - One occurrence fixed, while the other occurrences of the same bug are not even looked for
-- Another fix on an assumption that has already failed several times, without checking it
+- A third fix on an assumption that two fixes have already failed on, before the assumption is written down and tested
 - A workaround that can only be defended with a long explanation
