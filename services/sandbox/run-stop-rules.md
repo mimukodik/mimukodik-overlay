@@ -70,10 +70,10 @@ Keep everything the run needs after a stop in `$HOME/state/<issue-id>/`, with
 the identifier as Linear prints it (`$HOME/state/BER-1981/`). That covers the
 PR files (both briefs, evidence, verdict, the left-to-CI list, the CI log),
 review probes and receipts. It is the `<artifacts>` directory that
-berek-delivery names. A budget stop or a sandbox restart keeps `$HOME/state`
-and the workspace but empties `/tmp`, so a file kept only under `$SCRATCH` is
-gone afterwards. Keep bulky output that a rerun can regenerate in `$SCRATCH`,
-so the state volume does not fill.
+berek-delivery names. A sandbox restart, such as after a turn is stopped,
+keeps `$HOME/state` and the workspace but empties `/tmp`, so a file kept only
+under `$SCRATCH` is gone afterwards. Keep bulky output that a rerun can
+regenerate in `$SCRATCH`, so the state volume does not fill.
 
 Before a heavy step, `chk` stops the run if scratch is over `SCRATCH_CAP_GIB`.
 The default cap lives in `run-guard`.

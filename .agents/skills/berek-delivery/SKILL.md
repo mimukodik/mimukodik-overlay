@@ -240,6 +240,9 @@ that line, and only then is the draft marked ready. A refusal means stop and ask
 never publish another way. Missing body parts warn and appear in both languages and the
 machine block. A long visible part only warns; about 120/250/400 words are
 targets. The reviewer judges whether a gap matters for the risk.
+`<artifacts>` is a directory outside tracked inputs; in a sandbox it is
+`$HOME/state/<issue-id>/`, which a stop does not wipe
+(`services/sandbox/run-stop-rules.md`).
 
 ```sh
 "$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN \
@@ -296,9 +299,7 @@ mirror their links and captions in Hungarian. Follow
 and published rendering checks; the mimukodik body uses the new folds.
 
 Then wait for CI, one bounded watch per PR. Wait for the command to exit even
-if the harness backgrounds it. Use an artifact path outside tracked inputs; in
-a sandbox that is `$HOME/state/<issue-id>/`, which a stop does not wipe
-(`services/sandbox/run-stop-rules.md`):
+if the harness backgrounds it. Use an artifact path outside tracked inputs:
 
 ```sh
 "$BD/ci-wait" --repo mimukodik/<repo> <N> > <artifacts>/ci.log 2>&1
@@ -340,12 +341,27 @@ Fix new failures in a normal round: commit on top, update evidence and both
 briefs, get a new accepting verdict on the new head, then the update below.
 **A red your change did not cause is still a normal round, not a scope
 question.** Do not stop to ask whether a second push is allowed.
-**Main moving alone triggers nothing.** CI and the merge train test your head
-merged with the current main, so when another PR lands, do not merge
-`origin/main` in, re-run the gate or take a new verdict. Merge `origin/main`
-in, re-check, get a new verdict on the new head and push again only for a real
-conflict (GitHub reports the PR `CONFLICTING`) or a red merge train. A red that
-main itself causes follows the red-baseline rule in step 5. Then:
+**The default branch moving triggers nothing by itself.** When another PR
+lands, do not merge the default branch in, re-run the gate or take a new
+verdict. Merge `origin/<default>` in, re-check, get a new verdict on the new
+head and push again only when:
+
+- GitHub reports the PR `CONFLICTING`;
+- the merge queue rejects it (agent-native, where the queue tests the head
+  merged with the current default branch before it lands); or
+- the PR's CI is red and the default branch's own CI on its current tip is
+  green for that job, so the failure comes from your change meeting the new
+  base.
+
+When the tip's own CI shows the same failure, the default branch itself is
+red: report the failure with both run links as pre-existing, as step 5 does
+for a red baseline, and do not merge the default branch in to chase it.
+Other repositories have no merge queue. Their PR CI tests the merge with the
+default branch as it was when that CI run started, and nothing re-tests it
+later. Before such a PR merges after the default branch has moved, whoever
+merges re-runs its CI on the current base. Re-running the old run reuses its
+old merge commit; instead, close and reopen the PR once GitHub's merge commit
+for it has the new base as a parent. Then:
 
 ```sh
 "$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN --update <N> \
