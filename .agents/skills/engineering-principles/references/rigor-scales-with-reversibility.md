@@ -18,4 +18,3 @@ When the risk is small or the blast radius is justified, and while there is no r
 - One big, risky change where steps with a small blast radius would have cost little more
 - Safety steps that multiply the work although the risk was small
 - A full re-review of a small fix, a conflict resolution or a rebase that left the patch unchanged
-- New behavior or a redesign after the verdict, reviewed only as a small fix
