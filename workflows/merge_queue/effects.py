@@ -3,6 +3,7 @@
 from copy import deepcopy
 import hashlib
 import json
+from uuid import UUID
 
 from workflows.merge_queue.domain import (
     Effect,
@@ -20,6 +21,8 @@ from workflows.merge_queue.logic import landed_matches, members, squash_pins
 KEY = "slots:agent-native"
 READ_ATTEMPTS = 3
 DISPATCH_LIMIT = 3
+STACK_REFUSAL = "Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead."
+ASYNC_POLLS = 60
 
 
 class Journal:
@@ -190,9 +193,24 @@ class Journal:
             )
         if kind is Effect.SQUASH:
             pull = self.gh.pull(pins["pr"])
-            if not pull.get("merged") or not pull.get("merge_commit_sha"):
-                return "absent", None
-            return "landed", pull["merge_commit_sha"]
+            if pull.get("merged") and pull.get("merge_commit_sha"):
+                return "landed", pull["merge_commit_sha"]
+            if intent.get("async_requested") and not intent.get("async_failed"):
+                uuid = intent.get("async_uuid")
+                if uuid:
+                    result = self.gh.request(
+                        "GET",
+                        f"{ROOT}/pulls/{pins['pr']}/merge-async/{uuid}",
+                        headers={"X-GitHub-Api-Version": "2026-03-10"},
+                    )
+                    if result.get("status") == "merged":
+                        return "landed", result["details"]["sha"]
+                    if result.get("status") == "failed":
+                        return "failed", result.get("details", {}).get(
+                            "message", "async merge failed"
+                        )
+                return "pending", None
+            return "absent", None
         if kind is Effect.STATUS:
             statuses = self.gh.pages(
                 intent["path"].replace("/statuses/", "/commits/") + "/statuses"
@@ -256,6 +274,13 @@ class Journal:
         state, value = await self.bounded_read(
             key, lambda: self.resolution(intent), squash=squash
         )
+        if state == "pending":
+            raise PendingVerification(
+                f"STOP: asynchronous squash {key} pending or unknown; keep lane held"
+            )
+        if state == "failed":
+            await self.save(key, state="absent", async_failed=True)
+            return "failed", {"merged": False, "status": 405, "message": value}
         if state == "landed":
             return "done", await self.verify(key, value, intent["pins"])
         if state == "done":
@@ -263,6 +288,81 @@ class Journal:
         elif state == "absent" and squash:
             await self.save(key, state="absent")
         return state, value
+
+    async def async_merge(self, intent):
+        key, pins = intent["key"], intent["pins"]
+        pull = self.gh.pull(pins["pr"])
+        if (
+            pull["base"]["ref"] != "main"
+            or pull["head"]["sha"] != pins["head"]
+            or (pull.get("stack") or {}).get("base", {}).get("ref") != "main"
+        ):
+            return {
+                "merged": False,
+                "status": 405,
+                "message": "stack merge requires the bottom PR on main at the tested head",
+            }
+        # Persist before dispatch: an unmerged PR cannot resolve an async write.
+        intent = await self.save(key, async_requested=True, state="unresolved")
+        try:
+            result = self.gh.request(
+                "PUT",
+                f"{ROOT}/pulls/{pins['pr']}/merge-async",
+                json={
+                    **intent["payload"],
+                    "merge_action": "direct_merge",
+                    "bypass_rules": False,
+                },
+                headers={"X-GitHub-Api-Version": "2026-03-10"},
+            )
+        except GitHubError as exc:
+            if exc.status == 409:
+                try:
+                    result = json.loads(str(exc))
+                except (ValueError, TypeError):
+                    raise PendingVerification(
+                        "STOP: async merge conflict without readable request"
+                    ) from exc
+            elif exc.status and exc.status < 500:
+                await self.save(key, async_failed=True, state="absent")
+                return {"merged": False, "status": exc.status, "message": str(exc)}
+            else:
+                # Reconcile only; never resubmit an unknown asynchronous write.
+                _, value = await self.reconcile(intent)
+                return value
+        if result.get("status") == "merged":
+            return await self.verify(key, result["details"]["sha"], pins)
+        details = result.get("details") or {}
+        uuid = details.get("uuid")
+        try:
+            valid_uuid = isinstance(uuid, str) and str(UUID(uuid)) == uuid
+        except ValueError:
+            valid_uuid = False
+        if result.get("status") != "pending" or not valid_uuid:
+            raise PendingVerification(
+                "STOP: async merge returned no pending request; keep lane held"
+            )
+        intent = await self.save(key, async_uuid=uuid)
+        if (
+            details.get("expected_head_sha") != pins["head"]
+            or details.get("merge_method") != "squash"
+            or details.get("merge_action") != "direct_merge"
+            or details.get("bypass_rules") is not False
+        ):
+            raise PendingVerification(
+                "STOP: async merge options differ from pinned request; keep lane held"
+            )
+        for poll in range(ASYNC_POLLS):
+            state, value = await self.bounded_read(
+                key, lambda: self.resolution(intent), squash=True
+            )
+            if state == "landed":
+                return await self.verify(key, value, pins)
+            if state == "failed":
+                await self.save(key, async_failed=True, state="absent")
+                return {"merged": False, "status": 405, "message": value}
+            await self.ctx.sleep(f"mq:async:{key}:{poll}", 5)
+        raise PendingVerification(f"STOP: async merge {uuid} still pending; keep lane held")
 
     async def execute(self, plan):
         if self.stopped_task and plan.effect is not Effect.STATUS:
@@ -327,6 +427,8 @@ class Journal:
             if plan.effect is Effect.RERUN and (not exc.status or exc.status >= 500):
                 return {"uncertain": True}
             if plan.effect is Effect.SQUASH:
+                if STACK_REFUSAL in str(exc):
+                    return await self.async_merge(intent)
                 return {"merged": False, "message": str(exc), "status": exc.status}
             raise
         if plan.effect is Effect.SQUASH:
