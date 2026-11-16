@@ -115,4 +115,4 @@ peaks (BER-907); a fill with only hits takes none.
 ## legroom
 
 - `mise trust` in a fresh worktree, then `mise install` and the steps in its
-  `ci.yml` (unmeasured); the git hooks run taplo, cargo fmt and typos
+  `mimukodik/legroom`’s `.github/workflows/ci.yml` (unmeasured); the git hooks run taplo, cargo fmt and typos
