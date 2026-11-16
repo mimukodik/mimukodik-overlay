@@ -745,6 +745,14 @@ def extract(root, mapping, extras=()):
             continue
         fenced = False
         context = PathContext(source.read_text())
+        # Explicit qualified names remain usable as labels even when their
+        # vendored skill target is disabled. Never guess an unknown owner.
+        qualified = set(re.findall(
+            r'(?<![\w/.-])(?:' + '|'.join(map(re.escape, sorted(organizations))) +
+            r')/[A-Za-z0-9_][A-Za-z0-9_.-]*', '\n'.join(context.lines)))
+        label_repositories = repositories_named | {repo.rstrip('.') for repo in qualified}
+        label_targets, label_indent = None, None
+        repo_name = r'[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)?'
         for number, line in enumerate(context.lines, 1):
             if line.lstrip().startswith(('```', '~~~')):
                 fenced = not fenced
@@ -755,11 +763,26 @@ def extract(root, mapping, extras=()):
                     raise ValueError(f'unmapped checks section: {heading}')
                 targets = mapping['check_sections'][heading]
             if generic:
-                if not line.strip():
-                    targets = []
-                named = named_repositories(line)
-                if named:
-                    targets = named
+                indent = len(line) - len(line.lstrip())
+                if label_targets is not None and line.strip() and indent <= label_indent:
+                    label_targets, label_indent, targets = None, None, []
+                label = re.match(r'^(\s*)(?:[-+*]|\d+[.)])\s+(' + repo_name +
+                                 r'(?: and ' + repo_name + r')?):(?:\s|$)', line)
+                if label:
+                    choices = [{repo for repo in label_repositories
+                                if name in (repo, repo.split('/')[-1])}
+                               for name in label[2].split(' and ')]
+                    if all(len(choice) == 1 for choice in choices):
+                        label_targets = sorted(set().union(*choices))
+                        label_indent = len(label[1])
+                if label_targets is not None:
+                    targets = label_targets
+                else:
+                    if not line.strip():
+                        targets = []
+                    named = named_repositories(line)
+                    if named:
+                        targets = named
             # Strip URLs and machine paths, retaining labels and ordinary code spans.
             clean = re.sub(r'https?://[^\s)<>`]+|(?:~/|/home/|/tmp/|\$[A-Z_]+/)[^\s`<>]+', '', line)
             span_matches = list(re.finditer(r'`([^`]+)`', clean))

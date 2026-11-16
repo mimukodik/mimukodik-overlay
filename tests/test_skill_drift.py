@@ -1326,3 +1326,35 @@ def test_nine_vendored_mibolt_targets_are_disabled_until_ber_715():
     assert len(vendored) == 9
     assert all(mapping['skills'][name] is None for name in vendored)
     assert 'BER-715' in mapping['skip_reasons']['mibolt-*']
+
+
+def test_repository_labelled_list_item_routes_exact_mibolt_preview_bullet(tmp_path):
+    skill = tmp_path / '.agents/skills/berek-delivery'
+    skill.mkdir(parents=True)
+    (tmp_path / '.agents/skills/mibolt-verification').mkdir()
+    (tmp_path / 'services/sandbox').mkdir(parents=True)
+    delivery = (SCRIPT.parent.parent / '.agents/skills/berek-delivery/SKILL.md').read_text()
+    bullet = '- mi-bolt:' + delivery.split('- mi-bolt:', 1)[1].split('\n- legroom:', 1)[0]
+    assert 'from the mi-bolt clone' in bullet
+    (skill / 'SKILL.md').write_text(
+        '- porta: Read `prior-only.txt`.\n' + bullet + '\n'
+        '- agent-native and muhely: Read `shared-only.txt`; porta is discussed here.\n'
+        '  Read `continued-only.txt`.\n'
+        '- Run `unscoped/missing.txt`.\n')
+    mapping = {'skills': {'berek-delivery': drift.OVERLAY, 'mibolt-verification': None},
+               'personas': 'mimukodik/porta',
+               'check_sections': {'apps': ['mimukodik/agent-native', 'mimukodik/muhely'],
+                                  'other': ['dhammaorg/identity-server']}}
+    refs = list(drift.extract(tmp_path, mapping))
+    path = 'deploy/candidate/preview_wait.py'
+    preview, = [ref for ref in refs if ref.reference == path]
+    assert preview.target == 'mimukodik/mi-bolt'
+    for name in ('shared-only.txt', 'continued-only.txt'):
+        assert {ref.target for ref in refs if ref.reference == name} == {
+            'mimukodik/agent-native', 'mimukodik/muhely'}
+    assert not [ref for ref in refs if ref.reference == 'unscoped/missing.txt']
+    repos = FakeRepositories({'mimukodik/mi-bolt': repository({}),
+                              'mimukodik/porta': repository({path: ''})})
+    assert not drift.resolve(preview, repos)
+    repos.values['mimukodik/mi-bolt'] = repository({path: ''})
+    assert drift.resolve(preview, repos)
