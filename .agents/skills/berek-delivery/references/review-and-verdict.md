@@ -230,9 +230,9 @@ commit the fix on top, update the evidence and briefs, and get a new verdict
 on the new head. A red your change did not cause is still this round, without
 asking whether a second push is allowed. The default branch moving triggers
 nothing by itself. Merge it in, re-check, take a new verdict and push again
-only for a conflict, a merge queue rejection, or red CI whose job is green on
-the default branch's own tip; SKILL.md's "default branch moving" paragraph
-gives the cases and what applies in repositories without a merge queue.
+only for a conflict, a merge queue rejection, or red CI in a job that passes
+at the default branch's tip; SKILL.md's "default branch moving" paragraph
+gives the proof that needs and what applies without a merge queue.
 Then call `pr-open --update <PR>` with the same file inputs.
 It checks acceptance and target identity, pushes once, verifies the published
 branch and PR head, then edits the body. No refresh step or CI

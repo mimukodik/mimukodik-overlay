@@ -341,27 +341,37 @@ Fix new failures in a normal round: commit on top, update evidence and both
 briefs, get a new accepting verdict on the new head, then the update below.
 **A red your change did not cause is still a normal round, not a scope
 question.** Do not stop to ask whether a second push is allowed.
+Only agent-native has a merge queue, which tests a head merged with the
+current default branch before it lands. In the other repositories PR CI tests
+the merge with the default branch as it was when that CI run started, and
+nothing re-tests it later. Before such a PR merges after the default branch
+has moved, whoever merges re-runs its CI on the current base. Re-running the
+old run reuses its old merge commit. Instead, read the PR's merge commit with
+`gh api repos/<org>/<repo>/pulls/<N> --jq .merge_commit_sha`, and once that
+commit has the new base as a parent, close and reopen the PR. GitHub rebuilds
+the merge commit only after an event touches the PR, so the first reopen may
+still run on the old base: check the parents again and reopen once more if
+needed. Closing a PR can drop what hangs off it, such as a preview.
+
 **The default branch moving triggers nothing by itself.** When another PR
 lands, do not merge the default branch in, re-run the gate or take a new
 verdict. Merge `origin/<default>` in, re-check, get a new verdict on the new
 head and push again only when:
 
 - GitHub reports the PR `CONFLICTING`;
-- the merge queue rejects it (agent-native, where the queue tests the head
-  merged with the current default branch before it lands); or
-- the PR's CI is red and the default branch's own CI on its current tip is
-  green for that job, so the failure comes from your change meeting the new
-  base.
+- the merge queue rejects it (agent-native); or
+- the PR's CI is red in a job that passes on the current default branch,
+  so the failure comes from your change, alone or meeting the new base.
 
-When the tip's own CI shows the same failure, the default branch itself is
-red: report the failure with both run links as pre-existing, as step 5 does
-for a red baseline, and do not merge the default branch in to chase it.
-Other repositories have no merge queue. Their PR CI tests the merge with the
-default branch as it was when that CI run started, and nothing re-tests it
-later. Before such a PR merges after the default branch has moved, whoever
-merges re-runs its CI on the current base. Re-running the old run reuses its
-old merge commit; instead, close and reopen the PR once GitHub's merge commit
-for it has the new base as a parent. Then:
+"Passes on the current default branch" needs proof at the tip itself: a run
+of that job on the exact `origin/<default>` commit, or, since most of these
+repositories do not run every job on each push to the default branch, the
+job's own command run at `origin/<default>` in a baseline worktree as step 5
+describes. The newest run on an older commit does not count. When the tip
+fails the same way, the default branch itself is red: report the failure as
+pre-existing with both receipts, as step 5 does for a red baseline, and do
+not merge the default branch in to chase it. Otherwise merge it in and
+continue as a normal round. Then:
 
 ```sh
 "$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN --update <N> \
