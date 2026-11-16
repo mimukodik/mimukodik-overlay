@@ -1,35 +1,92 @@
 # Execution brief budget
 
-Put one canonical line in every execution brief, outside a code block:
+Every execution brief states its per-turn budget on one line. The
+coordinator who writes the brief sizes it for that issue's remaining work.
+The fallback, 120 minutes and 60M tokens, applies only when a brief has no
+valid line; it is not a recommended size.
 
-Budget: 120 min, 60M tokens
+## The line
 
-The line is case-sensitive. Minutes are positive whole numbers, up to 525600.
-Tokens are positive whole numbers, optionally suffixed with uppercase `M`
-for millions; for example `Budget: 45 min, 10000000 tokens`.
-Use one line, not several competing budgets. An absent or invalid line gives
-the default of 120 minutes and 60000000 tokens for the turn.
+Put the line on its own, usually under a `## Budget` heading, with any
+explanation on the lines after it:
 
-The same line belongs in the issue description and the execution brief.
-Linearbot carries it into compact follow-up turns and ahead of truncated
-context, so those turns retain the issue budget. If the supplied brief has no
-canonical line, the default applies. Do not rely on a local coordinator table.
+```markdown
+## Budget
 
-Time starts when the execution starts. Tokens include the main thread and
-all sandbox subagent threads, including cached input tokens; usage before
-this turn's start is subtracted per transcript. The sandbox `run-budget`
-command uses the context last supplied by the monitor, or explicit
-`--started-at`, `--minutes` and `--tokens` arguments. It reads the native
-harness files and fails explicitly when those cannot provide a total.
+Budget: 60 min, 30M tokens
 
-The monitor posts one alarm in the execution's issue thread at 100% of
-either limit and edits it in place on repeats. The alarm gives time used,
-tokens used, both budgets and the last known push, or says when the probe
-or push record is unavailable. An alarm does not cancel or restart a run.
-The person or coordinator owns that decision.
+Per turn, sized for what is left (review, one publish and CI).
+```
 
-A brief may explicitly require stopping at its limit. Keep that instruction
-separate from the budget line. Include the declared finish (for example,
-green CI and an exact-head accepting independent review), then stop there.
-Follow [run-stop-rules.md](run-stop-rules.md), including pushed checkpoints
-at least every 30 minutes and no new review round past a stop limit.
+A program reads it, so the form is exact. After trimming surrounding
+spaces, the whole line must match:
+
+```text
+^Budget: [0-9]+ min, [0-9]+M? tokens$
+```
+
+- `Budget: ` is case-sensitive, with one space after the colon and after
+  the comma.
+- Minutes are a whole number from 1 to 525600.
+- Tokens are a whole number above zero, either in full
+  (`30000000 tokens`) or in whole millions with an uppercase `M`
+  (`30M tokens`).
+- A line inside a fenced code block (opened by three backticks or three
+  tildes) does not count; the example above is fenced for that reason.
+
+These do not parse, and the turn then gets the fallback:
+
+- bold or italics: `**Budget: 60 min, 30M tokens**`;
+- a list item: `- Budget: 60 min, 30M tokens`;
+- trailing text: `Budget: 60 min, 30M tokens per turn`;
+- a heading: `## Budget: 60 min, 30M tokens`;
+- a lowercase `m`, a decimal (`1.5M`) or a budget in prose.
+
+If a brief has several valid lines, the last one wins. Keep one line in
+the issue description. Linearbot carries the issue's line into compact
+follow-up turns and ahead of truncated context, so those turns keep the
+issue's budget.
+
+## What is counted
+
+Time starts when the execution starts. Tokens are the turn's own usage,
+summed over the main thread and every subagent thread in the sandbox,
+including cached input tokens; usage from earlier turns in the same sandbox
+is subtracted per transcript.
+
+Waiting is not free. A run that polls while it is queued (for a heavy-command
+lease, CI or another run) spends a full-context model call on each status
+check, and those calls count against the budget like any other work. Wait in
+one call with the longest poll interval the tools allow, and do not check or
+report status in between.
+
+## The alarm
+
+The execution monitor checks each open Linear turn every minute. At 100% of
+either limit it posts one alarm in the execution's issue thread and edits
+that comment in place on repeats. The alarm gives time used, tokens used,
+both limits and the last known push. When the usage read fails it says
+usage is unknown, never zero; a failure in the first 10 minutes of a turn,
+before the sandbox and its first usage record exist, is not reported.
+
+The alarm reaches the people watching the thread, not the running turn: a
+turn reads the thread only after it ends. It does not cancel or restart the
+run. Whether to continue, stop or restart with a narrower brief is the
+coordinator's or a person's decision.
+
+## Reading it from the run
+
+The sandbox command `run-budget` prints
+`used N of M tokens, T of U minutes` for the current turn. It reads the
+context the monitor left on its first cycle; before that, pass the turn's
+start and the brief's budget explicitly:
+`run-budget --started-at <RFC3339> --minutes <N> --tokens <N>`. It exits
+non-zero when it cannot produce a total. The command exists only in sandbox
+images built with porta #299 or later; on an older image, treat it as
+unavailable usage.
+
+A brief may also say to stop at its limit. Keep that instruction separate
+from the budget line, name the declared finish (for example, green CI and an
+exact-head accepting independent review), and stop there. Follow
+[run-stop-rules.md](run-stop-rules.md), including pushed checkpoints at
+least every 30 minutes and no new review round past a stop limit.
