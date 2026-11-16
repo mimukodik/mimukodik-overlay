@@ -26,7 +26,38 @@ Any relative Markdown link destination is a path regardless of extension, so
 `[config](my-config)` and `[hidden](.arbitrary-hidden)` are checked too. URI
 schemes, anchors, absolute/home paths and template destinations are excluded.
 Dictionary keys and incomplete template prefixes do not assert repository paths.
-This is a syntax contract, not arbitrary prose or code-symbol interpretation.
+Path-shaped tokens also need a checkout assertion. Filename conventions,
+configuration keys, dependency/action/image identifiers, quoted diagnostics and
+runtime URLs describe other domains. A relative Markdown destination remains an
+assertion even when its label or surrounding text describes one of those domains.
+
+Paths default to the repository root. An explicit containing directory, a full
+target in the same paragraph, a command's cwd option, or an explicit glob-root
+declaration can bind an abbreviation. Ordinary citations in another section do
+not create document-wide aliases. Conflicting bindings stay unresolved; a matching
+basename elsewhere in the tree never establishes a binding. List items delimit
+paragraph context independently.
+Explicit skill scopes and structured source/config catalogues also declare file
+identities. A directory enumeration or copy-source declaration carries only its
+listed names within that heading; a named directory default applies only where
+the prose ties the reference to that exact key. A literal bare catalogue entry
+keeps its declared root identity when other entries share its basename. Exact
+filename definitions in headings or bold labels establish the named file; an
+ordinary citation does not. A fully cited target can also qualify its containing
+directory abbreviation, and a declared glob binds only its explicitly listed
+matching filenames. Explicit possessives bind to the named local container,
+including its enumerated copied files.
+
+For a cited source, the checker can read static COPY, relative import, config
+pattern/asset and forwarding-wrapper cwd declarations. Wrapper context applies
+only to actual command arguments; explicit same-repository checkout roots in
+workflows distinguish a checkout location from a tracked subdirectory. It does not execute that
+source. These bindings validate the specified target and fail when it is absent,
+even if an unrelated file shares its name. Config-table output cells bind to their own source column. Common filenames
+under explicitly shared generator outputs must exist in every declared output;
+a local client qualifier selects its named output.
+Generic persona command examples need
+an explicit repository attribution; their host repository is not that attribution.
 
 The remaining scope is pnpm package scripts; and Node/pnpm version claims. Repository trees
 and blobs come from GitHub, pinned to the printed tree revision; this overlay uses the
@@ -34,17 +65,20 @@ current checkout. Commands are never executed. GitHub 403/404 prints
 `target unreadable: <repo>` and excludes that target's references from unresolved
 and stale counts. Other API failures stop the check.
 
-Hosted CI resolves overlay references only: its token cannot read external target
-repositories. External targets report as `target-unreadable` without failing the
-job. This overlay-only deliverable is explicitly accepted in BER-1844's
-2026-11-10 scope decision; the checker still scans the whole configured set.
+Hosted CI checks every configured target it can read, including public MiBolt.
+Repository visibility and the active credential determine which targets are
+readable. Private targets that the credential cannot read report as
+`target-unreadable` without failing the job. No access expansion is part of this
+parser change; BER-1844's original delivery accepted overlay-only enforcement.
 Follow-up trackers are [BER-2012](https://linear.app/3px/issue/BER-2012)
 (cross-repository CI credentials), [BER-2013](https://linear.app/3px/issue/BER-2013)
 (MiBolt skill drift), and [BER-2014](https://linear.app/3px/issue/BER-2014)
 (references skipped inside “to avoid…” and “cannot…” sentences). The BER-2014
 parser should-fix is deferred to that issue and is not changed in this slice.
 
-Generated/installed directories and machine paths are outside this check. Headings,
+Declared generated runtime resources and test-run reports are outside a fresh
+checkout check; their input templates and explicit Read/root/Markdown assertions
+remain checked. Generated/installed directories and machine paths are outside this check. Extracting references from headings,
 frontmatter and general code-block command correctness are deferred. Two narrow
 command regressions are checked: recommending raw `pnpm test:fast` for agent-native,
 and recommending `gh pr merge --admin`. Existing negative prohibitions are not
@@ -57,12 +91,12 @@ file, line and reference. Separate baseline counts are `new`, `known`, `stale`. 
 `(file, reference)`, so moving a line does not churn the baseline. More than 200
 unique unresolved entries stops the run and prints per-skill counts for a scope
 decision. Do not edit pinned skill distributions to satisfy this checker.
-The initial baseline is empty: the enforcing CI credential can currently read only
-this overlay, whose references have no pre-existing hits. Unreadable targets are
-never baseline entries. The checker still scans the whole configured set; only
-readable targets can fail the PR. Cross-repository enforcement needs a credential
-that can read those repositories, a separate access decision for Greg.
-The checker does not guess a working directory or run a generator.
+The initial baseline is empty. Unreadable targets are never baseline entries.
+The checker scans the whole configured set; only readable targets can fail the
+PR. Enforcement for an unreadable private repository needs a credential that can
+read it, a separate access decision for Greg.
+The checker does not guess a working directory or run a generator or install
+dependencies to make a generated output appear in a fresh checkout.
 A root pnpm script resolves only in the root manifest; `--dir`/`-C` explicitly
 selects another manifest.
 

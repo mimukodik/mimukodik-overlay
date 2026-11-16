@@ -30,6 +30,11 @@ class Reference:
     kind: str
     value: str
     target: str | None
+    sources: tuple[str, ...] = ()
+    ambiguous: bool = False
+    assert_path: bool = False
+    output_sources: tuple[str, ...] = ()
+    output_child: str | None = None
 
     @property
     def key(self):
@@ -50,8 +55,144 @@ class Repository:
         self.read = read
 
     def exists(self, value):
+        # In a repository glob, **/ also matches zero directory components.
+        patterns = {value}
+        while any('**/' in pattern for pattern in patterns):
+            expanded = {pattern.replace('**/', '', 1) for pattern in patterns if '**/' in pattern}
+            previous = patterns.copy()
+            patterns.update(expanded)
+            if patterns == previous:
+                break
+            if not any('**/' in pattern for pattern in expanded):
+                break
         return any(p == value.rstrip('/') or p.startswith(value.rstrip('/') + '/')
-                   or fnmatch.fnmatchcase(p, value) for p in self.paths)
+                   or any(fnmatch.fnmatchcase(p, pattern) for pattern in patterns) for p in self.paths)
+
+    def contextual_paths(self, value, sources):
+        """Read only explicitly cited sources and their supported path semantics.
+
+        This is not a filename search: a binding needs a COPY/import/config entry
+        that actually names the abbreviated value. Multiple bindings are refused.
+        """
+        candidates = set()
+        for source in sources:
+            if source == value or source not in self.paths:
+                continue
+            dockerfile = bool(re.fullmatch(r'(?:Dockerfile|Containerfile)(?:[.-][\w.-]+)?', PurePosixPath(source).name))
+            workflow = source.startswith('.github/workflows/') and source.endswith(('.yml', '.yaml'))
+            if not (dockerfile or workflow or source.endswith(('.sh', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json'))):
+                continue
+            content = self.read(source)
+            directory = posixpath.dirname(source)
+            def relative(path):
+                return posixpath.normpath(posixpath.join(directory, path))
+            if source.endswith('.sh') and re.search(r'\bexec\b[^\n]*"\$@"', content):
+                cwd = re.search(r'cd "\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)([^"\n]*)"', content)
+                if cwd:
+                    candidates.add(posixpath.normpath(relative('.' + cwd[1]) + '/' + value))
+            if workflow:
+                for job in re.split(r'(?=^  [\w-]+:\s*$)', content, flags=re.M):
+                    steps = re.split(r'(?=^\s*- (?:name|run|uses):)', job, flags=re.M)
+                    checkouts = set()
+                    for step in steps:
+                        if not re.search(r'^\s*(?:-\s*)?uses:\s*actions/checkout@', step, re.M):
+                            continue
+                        repository = re.search(r'^\s*repository:\s*(.+)', step, re.M)
+                        if repository and repository[1].strip() != '${{ github.repository }}':
+                            continue
+                        checkout = re.search(r'^\s*path:\s*([.\w/-]+)\s*$', step, re.M)
+                        if checkout:
+                            checkouts.add(checkout[1].rstrip('/'))
+                    for step in steps:
+                        cwd = re.search(r'^\s*working-directory:\s*([.\w/-]+)\s*$', step, re.M)
+                        command = re.search(r'^\s*(?:-\s*)?run:\s*(.*)', step, re.M | re.S)
+                        if cwd and command and re.search(r'(?<![\w/])' + re.escape(value) + r'(?![\w/])', command[1]):
+                            directory = cwd[1].removeprefix('./').rstrip('/')
+                            for checkout in sorted(checkouts, key=len, reverse=True):
+                                if directory == checkout or directory.startswith(checkout + '/'):
+                                    directory = directory[len(checkout):].lstrip('/')
+                                    break
+                            candidates.add(posixpath.normpath(posixpath.join(directory, value)))
+            build_contexts = set(re.findall(r'\bdocker\s+build\s+([.\w/-]+)', content)) if dockerfile else set()
+            for build_context in build_contexts:
+                for match in re.finditer(r'^\s*COPY\s+(?!.*--from=)(?:--\S+\s+)*(.+?)\s+\S+\s*$', content, re.M | re.I):
+                    for path in match[1].split():
+                        if path.rstrip('/').endswith('/' + value.rstrip('/')) or path.rstrip('/') == value.rstrip('/'):
+                            candidates.add(posixpath.normpath(build_context + '/' + path))
+                for stage in re.split(r'^FROM\s+', content, flags=re.M | re.I):
+                    if re.search(r'^COPY\s+\.\s+\.\s*$', stage, re.M) and len(re.findall(r'^WORKDIR\s+', stage, re.M)) <= 1:
+                        for match in re.finditer(r'\bnode\s+([.\w/-]+)', stage):
+                            if match[1].endswith('/' + value) or match[1] == value:
+                                candidates.add(posixpath.normpath(build_context + '/' + match[1]))
+            for match in re.finditer(r'''\b(?:from\s*|import\s*\(|require\s*\()\s*["'](\.[^"']+)["']''', content):
+                path = match[1].removeprefix('./')
+                if path.rstrip('/').endswith('/' + value.rstrip('/')) or path == value:
+                    resolved = relative(match[1])
+                    if PurePosixPath(resolved).suffix:
+                        candidates.add(resolved)
+                    else:
+                        # Module extension belongs to the import's language, not
+                        # to an unrelated matching file elsewhere in the tree.
+                        extension = '.ts' if source.endswith(('.ts', '.tsx')) else '.js'
+                        candidates.add(resolved + extension)
+            # Config patterns are relative to the cited config's directory. The
+            # string must occur in the config itself, not merely in the prose.
+            if re.search(r'(?:config\.[^/]+|\.[^/]*ignore)$', source):
+                arrays = re.findall(r'\b(?:files|include|ignores)\s*:\s*\[([^\]]*)\]', content)
+                quoted = [item for array in arrays for item in re.findall(r'''["']([^"'\n]+)["']''', array)]
+                if value in quoted or value.endswith('/') and any(item.startswith(value) for item in quoted):
+                    candidates.add(relative(value))
+            try:
+                configuration = json.loads(content)
+            except (ValueError, TypeError):
+                configuration = None
+            def asset_entries(node):
+                if isinstance(node, dict):
+                    if isinstance(node.get('input'), str) and isinstance(node.get('glob'), str):
+                        pattern = node['glob']
+                        if value == pattern or value.rstrip('/*') == pattern.rstrip('/*'):
+                            candidates.add(relative(node['input'].rstrip('/') + '/' + value))
+                    for child in node.values():
+                        asset_entries(child)
+                elif isinstance(node, list):
+                    for child in node:
+                        asset_entries(child)
+            asset_entries(configuration)
+        return candidates
+
+    def output_paths(self, value, sources, child):
+        """Validate all explicitly declared generator outputs against their configs."""
+        paths = set()
+        for source in sources:
+            if source not in self.paths:
+                return None
+            try:
+                configuration = json.loads(self.read(source))
+            except (ValueError, TypeError):
+                return None
+            output = configuration.get('output') if isinstance(configuration, dict) else None
+            if not isinstance(output, str) or output.startswith(('/', '~', '$')):
+                return None
+            if not child and output != value:
+                return None
+            paths.add(posixpath.normpath(posixpath.join(posixpath.dirname(source), output, child)))
+        return paths
+
+    def is_external_identifier(self, value, sources):
+        for source in sources:
+            if source not in self.paths:
+                continue
+            dockerfile = bool(re.fullmatch(r'(?:Dockerfile|Containerfile)(?:[.-][\w.-]+)?', PurePosixPath(source).name))
+            workflow = source.startswith('.github/workflows/') and source.endswith(('.yml', '.yaml'))
+            if not (dockerfile or workflow):
+                continue
+            content = self.read(source)
+            suffix = r'(?=\s|[\'\"]|$)' if '@' in value else r'@[\w.-]+(?=\s|[\'\"]|$)'
+            if re.search(r'^\s*(?:-\s*)?uses:\s*[\'\"]?' + re.escape(value) + suffix, content, re.M):
+                return True
+            if re.search(r'^FROM\s+(?:--platform=\S+\s+)?' + re.escape(value) + r'(?::\S+|@\S+)?(?:\s|$)', content, re.M | re.I):
+                return True
+        return False
 
 
 class Repositories:
@@ -100,7 +241,7 @@ class Repositories:
 
 
 # Paths are extracted from actual Markdown text, never a maintained reference inventory.
-PATH = re.compile(r'(?<![\w:/~$])(?:\.?\.?/)?[.\w@*-]+(?:/[.\w@*?+-]+)+/?')
+PATH = re.compile(r'(?<![\w:/~$])(?:\.?\.?/)?[.\w@*-]+(?:/(?:[.\w@*?+-]+|:[A-Za-z_]\w*))+/?')
 # Recognized bare filenames; slash paths and Markdown destinations need no suffix list.
 FILE_EXTENSIONS = (
     r'md|mdx|rst|txt|adoc|json|jsonc|jsonl|ya?ml|toml|ini|conf|config|properties|env|'
@@ -132,6 +273,392 @@ def prohibited_clause(line, position, code_spans):
     return bool(NEGATIVE.search(prose[start:end]))
 
 
+def path_occurrences(value, line):
+    return re.finditer(r'(?<![\w/.@*?+-])(?:\./)?(' + re.escape(value) + r')(?![\w/.@*?+-])', line)
+
+
+class PathContext:
+    """Bind abbreviations to text evidence, never to a matching repository basename.
+
+    A paragraph is the abbreviation's scope. Explicit path-convention declarations
+    may apply to the document; ordinary citations cannot create document aliases.
+    """
+    def __init__(self, text):
+        self.lines = text.splitlines()
+        self.paragraphs = {}
+        self.offsets = {}
+        self.command_lines = {}
+        fenced = False
+        continuation = ''
+        for number, line in enumerate(self.lines, 1):
+            if line.lstrip().startswith(('```', '~~~')):
+                fenced = not fenced
+                continuation = ''
+            elif fenced:
+                command = continuation + line.strip()
+                self.command_lines[number] = command
+                continuation = command.rstrip('\\').rstrip() + ' ' if line.rstrip().endswith('\\') else ''
+        start = 0
+        for end in range(len(self.lines) + 1):
+            boundary = end < len(self.lines) and re.match(r'\s*(?:[-*+] |\d+\. |\|)', self.lines[end])
+            if end == len(self.lines) or not self.lines[end].strip() or self.lines[end].startswith('#') or boundary:
+                paragraph = ' '.join(self.lines[start:end])
+                offset = 0
+                for index in range(start, end):
+                    self.paragraphs[index + 1] = paragraph
+                    # Offset retains occurrence identity when a paragraph wraps.
+                    self.offsets[index + 1] = offset
+                    offset += len(self.lines[index]) + 1
+                start = end if boundary else end + 1
+        self.glob_roots = set()
+        for paragraph in set(self.paragraphs.values()):
+            self.glob_roots.update(re.findall(
+                r'(?:[Gg]lobs|[Pp]atterns).{0,250}?(?:relative to|from)\s+`([^`]+/)`', paragraph))
+        self.section = {}
+        catalogues = set()
+        heading = 0
+        for number, line in enumerate(self.lines, 1):
+            if line.startswith('#'):
+                heading = number
+                if re.search(r'\b(?:sources?|config files to open|where to start)\b|\bwhere (?:the )?(?:rules|files|config).{0,40}(?:live|written)\b', line, re.I):
+                    catalogues.add(heading)
+            self.section[number] = heading
+        self.output_cells = {}
+        self.generator_outputs = {}
+        table_headers = None
+        for number, line in enumerate(self.lines, 1):
+            if not line.startswith('|'):
+                table_headers = None
+                continue
+            cells = [cell.strip() for cell in line.strip('|').split('|')]
+            if table_headers is None:
+                table_headers = cells
+                continue
+            if not cells or table_headers[0].strip('`').lower() != 'key' or cells[0].strip('`').lower() != 'output':
+                continue
+            columns = []
+            for header, cell in zip(table_headers[1:], cells[1:]):
+                source = re.fullmatch(r'`([^`]+\.json)`(?:\s+\(([^)]+)\))?', header)
+                output = re.fullmatch(r'`([^`]+)`', cell)
+                if source and output:
+                    self.output_cells.setdefault((number, output[1]), set()).add(source[1])
+                    columns.append((source[1], source[2]))
+            start = self.section[number]
+            introduction = ' '.join(self.lines[start:number - 1])
+            title = re.sub(r'^#+\s*(?:\d+\.\s*)?', '', self.lines[start - 1])
+            domain = re.fullmatch(r'(?:The two |The |Two )?(.+?) generator configurations', title, re.I)
+            if columns and domain and re.search(r'\bBoth run\b', introduction):
+                self.generator_outputs.setdefault(domain[1].lower(), {}).update(columns)
+        self.enumerated = {}
+        self.named_directories = {}
+        self.scope_files = {}
+        self.catalogue_roots = set()
+        self.scope_directories = set()
+        self.generated_names = set()
+        for number, paragraph in self.paragraphs.items():
+            self.generated_names.update(re.findall(r'\b(?:creates?|writes?|generates?|produces?)\s+(?:(?:the|a|an)\s+)?(?:(?:gitignored|ignored|generated|runtime)\s+)+`([^`]+)`', paragraph, re.I))
+            self.generated_names.update(re.findall(r'`([^`]+)`\s+creation\b', paragraph, re.I))
+            self.generated_names.update(re.findall(r'\b(?:this|the|that)\s+run\s+(?:wrote|writes?|created|creates?)\s+no\s+`([^`]+)`', paragraph, re.I))
+            self.generated_names.update(re.findall(r'`([^`]+)`\s+(?:a|the)\s+(?:(?:full|unit|test)\s+)*run\s+(?:leaves|writes|produces)\b', paragraph, re.I))
+            title = self.lines[self.section[number] - 1].lstrip('# ').strip('`') if self.section[number] else ''
+            first_paragraph = self.section[number] and all(not line.strip() for line in self.lines[self.section[number]:number - 1])
+            if first_paragraph and ROOT_FILE.fullmatch(title):
+                definition = re.match(r'`([^`\s]+/' + re.escape(title) + r')`\s+is\b', paragraph)
+                if definition:
+                    self.scope_files.setdefault(title, set()).add(definition[1])
+            label = re.match(r'\s*(?:[-*+]\s+)?\*\*`([^`/]+)`\.?\*\*', paragraph)
+            if label and ROOT_FILE.fullmatch(label[1]):
+                for target in re.findall(r'`([^`\s]+/' + re.escape(label[1]) + r')`', paragraph):
+                    self.scope_files.setdefault(label[1], set()).add(target)
+            for match in re.finditer(r'`((?:scripts|references|assets|agents)/[^`\s]+)`[,]?\s+in this skill.s (?:own )?directory', paragraph, re.I):
+                self.scope_files.setdefault(PurePosixPath(match[1]).name, set()).add(match[1])
+            if self.section[number] in catalogues and re.match(r'\s*(?:[-*+] |\d+\. |\|)', paragraph):
+                for path in re.findall(r'`([^`\s]+)`', paragraph):
+                    if '/' not in path and ROOT_FILE.fullmatch(path):
+                        self.catalogue_roots.add(path)
+                    if '/' in path and not path.startswith(('/', '../', '@')) and ROOT_FILE.fullmatch(PurePosixPath(path).name):
+                        self.scope_files.setdefault(PurePosixPath(path).name, set()).add(path)
+            if re.search(r'\bthis skill covers\b|\*\*in scope\*\*', paragraph, re.I):
+                for path in re.findall(r'`([^`\s]+)`', paragraph):
+                    if '/' not in path or path.startswith(('/', '../', '@')):
+                        continue
+                    if ROOT_FILE.fullmatch(PurePosixPath(path).name):
+                        self.scope_files.setdefault(PurePosixPath(path).name, set()).add(path)
+                    else:
+                        self.scope_directories.add(path.rstrip('/'))
+            for match in re.finditer(r'`([^`\s]+/)`\s+(?:holds|contains|comprises)\s+(?:[\w\s-]+:\s*)?((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)', paragraph, re.I):
+                for token in re.findall(r'`([^`\s]+)`', match[2]):
+                    if '/' not in token and ROOT_FILE.fullmatch(token):
+                        key = (self.section[number], token)
+                        self.enumerated.setdefault(key, set()).add(match[1] + token)
+            for match in re.finditer(r'\ball\s+\w+\s+`([^`\s]+/[^`/]*[*?][^`/]*)`\s+(?:checks|tests|files)\b[^`;]*?((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)', paragraph, re.I):
+                directory, pattern = match[1].rsplit('/', 1)
+                for token in re.findall(r'`([^`/]+)`', match[2]):
+                    if ROOT_FILE.fullmatch(token) and fnmatch.fnmatchcase(token, pattern):
+                        self.enumerated.setdefault((self.section[number], token), set()).add(directory + '/' + token)
+            for match in re.finditer(r'\bcopies\s+((?:`[^`]+`[\s,]*(?:and\s+)?)+)from\s+`([^`\s]+/)`', paragraph, re.I):
+                for token in re.findall(r'`([^`\s]+)`', match[1]):
+                    self.enumerated.setdefault((self.section[number], token), set()).add(match[2] + token)
+                    if token.endswith('/**'):
+                        directory = token[:-2]
+                        self.enumerated.setdefault((self.section[number], directory), set()).add(match[2] + directory)
+            for match in re.finditer(r'`([^`\s]+)`\s+defaults to\s+(?:the repository.s\s+)?`([^`\s]+)`', paragraph):
+                self.named_directories.setdefault(match[1], set()).add(match[2].rstrip('/'))
+
+    def bind(self, value, number, line):
+        paragraph = self.paragraphs.get(number, line)
+        if self.explicit_root(value, number, line):
+            return value
+        # An exact suffix of an explicitly written full target is an abbreviation.
+        full = {m.group(1).removeprefix('./').rstrip('/') for m in re.finditer(r'`([^`\s]+)`', paragraph)
+                if value not in self.catalogue_roots
+                and m.group(1).rstrip('/').endswith('/' + value.rstrip('/'))
+                and not m.group(1).startswith(('../', '/', '@'))}
+        if '/' in value:
+            # A fully cited target also names its containing directories.
+            # Match complete components, never a filename elsewhere in the tree.
+            for match in re.finditer(r'`([^`\s]+)`', paragraph):
+                target = match[1].removeprefix('./')
+                component = '/' + value.rstrip('/') + '/'
+                if not target.startswith(('../', '/', '@')) and component in target:
+                    full.add(target.split(component, 1)[0] + '/' + value.rstrip('/'))
+        if len(full) == 1:
+            return full.pop()
+        if len(full) > 1:
+            return None
+        roots = set()
+        subject = re.match(r'\s*(?:[-*+]\s+)?`([^`\s]+/)`\s+holds\b', paragraph, re.I)
+        prose = re.sub(r'`[^`]*`', lambda match: ' ' * len(match[0]), paragraph)
+        boundary = re.search(r';|[.!?]\s+(?=[A-Z])', prose)
+        for occurrence in path_occurrences(value, line):
+            position = self.offsets.get(number, 0) + occurrence.start(1)
+            before = paragraph[:position]
+            if (subject and re.match(r'\s+the files\b', paragraph[subject.end():], re.I)
+                    and '/' not in value and ROOT_FILE.fullmatch(value)
+                    and (not boundary or position < boundary.start())):
+                roots.add(subject[1].rstrip('/'))
+            if re.search(r'\bits\s+`(?:\./)?$', before, re.I):
+                if subject:
+                    roots.add(subject[1].rstrip('/'))
+                elif '(' in before:
+                    roots.update(root.rstrip('/') for root in re.findall(r'`([^`\s]+/)`', before.rsplit('(', 1)[1]))
+        for match in re.finditer(r'\b(?:loads?|reads?|copies?|resolves?)\s+((?:`[^`]+`[\s,]*(?:and\s+)?)+)from\s+`([^`\s]+)`', paragraph, re.I):
+            if '`' + value + '`' in match[1]:
+                roots.update(self.named_directories.get(match[2], set()))
+        for match in re.finditer(r'\bcopies\s+((?:`[^`]+`[\s,]*(?:and\s+)?)+)from\s+`([^`\s]+/)`', paragraph, re.I):
+            if '`' + value + '`' in match[1]:
+                roots.add(match[2].rstrip('/'))
+        # Command options have defined cwd/pattern semantics.
+        commands = [m[1] for m in re.finditer(r'`([^`]+)`', line)
+                    if re.search(r'(?<![\w/.@*?+-])(?:\./)?' + re.escape(value) + r'(?![\w/.@*?+-])', m[1])]
+        if number in self.command_lines:
+            commands = [self.command_lines[number]]
+        for match in re.finditer(r'\b(?:npm\s+--prefix|pnpm\s+(?:--dir|-C)|cd)\s+([.\w/-]+)', ' '.join(commands)):
+            roots.add(match[1].removeprefix('./').rstrip('/'))
+        command_text = ' '.join(commands)
+        discover = re.search(r'\bunittest\s+discover\b[^`]*?\s-s\s+([.\w/-]+)', command_text)
+        if discover and re.search(r'\s-p\s+[\'\"]?' + re.escape(value), command_text):
+            roots.add(discover[1].rstrip('/'))
+        # Containment needs a grammatical relationship to this exact token.
+        # "Nothing in generated/" cannot qualify a config cited elsewhere.
+        for match in re.finditer(r'`' + re.escape(value) + r'`\s+(?:in|under|inside|within|relative to)\s+`([^`\s]+/)`', paragraph, re.I):
+            roots.add(match[1].rstrip('/'))
+        for match in re.finditer(r'`([^`\s]+/)`\s*\(([^)]*)\)', paragraph):
+            # Parentheses also carry source citations ("assets" in angular.json).
+            # Only a literal child list declares containment.
+            children = re.fullmatch(r'\s*`[^`]+`(?:\s*(?:,|and|or)\s*`[^`]+`)*\s*', match[2])
+            if children and '`' + value + '`' in match[2]:
+                roots.add(match[1].rstrip('/'))
+        for match in re.finditer(r'`([^`\s]+/)`\s*(?:holds|contains|includes)\s+(?:[\w\s-]+:\s*)?((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)', paragraph, re.I):
+            if '`' + value + '`' in match[2]:
+                roots.add(match[1].rstrip('/'))
+        for match in re.finditer(r'(?:as seen from|relative to)\s+`([^`\s]+/)`\s*[:,]?\s*(?:such as\s+)?((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)', paragraph, re.I):
+            if '`' + value + '`' in match[2]:
+                roots.add(match[1].rstrip('/'))
+        if len(self.glob_roots) == 1 and any(c in value for c in '*?'):
+            roots.update(root.rstrip('/') for root in self.glob_roots)
+        roots = {root for root in roots if root and not root.startswith(('/', '~/', '$'))
+                 and root != value.rstrip('/')
+                 and not value.startswith(root + '/')}
+        if len(roots) == 1:
+            return posixpath.normpath(roots.pop() + '/' + value)
+        if roots:
+            return None
+        declared = self.enumerated.get((self.section[number], value), set())
+        if declared:
+            return next(iter(declared)) if len(declared) == 1 else None
+        if value in self.catalogue_roots:
+            return value
+        scoped = self.scope_files.get(value, set())
+        if scoped:
+            return next(iter(scoped)) if len(scoped) == 1 else None
+        # A scope's explicitly named source directory can qualify a path that
+        # repeats its last component (src/test under package/src, for example).
+        scoped = {directory.rsplit('/', 1)[0] + '/' + value for directory in self.scope_directories
+                  if '/' in directory and '/' in value
+                  and not value.startswith(directory + '/')
+                  and value.startswith(directory.rsplit('/', 1)[-1] + '/')}
+        if scoped:
+            return next(iter(scoped)) if len(scoped) == 1 else None
+        return value
+
+    def outputs(self, value, number, line):
+        if (number, value) in self.output_cells:
+            return tuple(sorted(self.output_cells[(number, value)])), ''
+        if not self.generator_outputs:
+            return (), None
+        heading = self.lines[self.section[number] - 1] if self.section[number] else ''
+        domain = re.search(r'what (?:the )?(.+?) generator writes', heading, re.I)
+        outputs = self.generator_outputs.get(domain[1].lower(), {}) if domain else {}
+        if not outputs:
+            return (), None
+        if not (ROOT_FILE.fullmatch(value) or re.fullmatch(r'[\w-]+/', value)):
+            return (), None
+        qualifier = re.search(r'`' + re.escape(value) + r'`\s+\(([^)]+)\)', line)
+        if qualifier:
+            sources = tuple(source for source, role in outputs.items() if role == qualifier[1])
+            return sources, value if sources else None
+        return tuple(outputs), value
+
+    def sources(self, value, number, line):
+        paragraph = self.paragraphs.get(number, line)
+        sources = tuple(dict.fromkeys(m.group().removeprefix('./') for m in PATH.finditer(paragraph)
+                                   if (PurePosixPath(m.group()).suffix or
+                                       re.fullmatch(EXTENSIONLESS, PurePosixPath(m.group()).name))
+                                   and not m.group().startswith(('/', '../', '@'))))
+        commands = [m[1] for m in re.finditer(r'`([^`]+)`', line)]
+        if number in self.command_lines:
+            commands.append(self.command_lines[number])
+        def wrapper_argument(source):
+            return any(re.search(r'(?:^|\s)(?:\./)?' + re.escape(source) + r'\s+[^`]*?(?<![\w/.@*?+-])' +
+                                 re.escape(value) + r'(?![\w/.@*?+-])', command)
+                       for command in commands)
+        return tuple(source for source in sources if not source.endswith('.sh') or wrapper_argument(source))
+
+    def explicit_root(self, value, number, line):
+        paragraph = self.paragraphs.get(number, line)
+        boundaries = list(re.finditer(r'(?<=[.!?])\s+(?=[A-Z])|;\s*', paragraph))
+        for occurrence in path_occurrences(value, line):
+            # A command's own cwd is stronger than the caller's root cwd.
+            containing = [match[1] for match in re.finditer(r'`([^`]+)`', line)
+                          if match.start(1) <= occurrence.start(1) < match.end(1)]
+            if any(re.search(r'\b(?:npm\s+--prefix|pnpm\s+(?:--dir|-C)|cd)\s+', command) for command in containing):
+                continue
+            position = self.offsets.get(number, 0) + occurrence.start(1)
+            start = max((match.end() for match in boundaries if match.end() <= position), default=0)
+            end = min((match.start() for match in boundaries if match.start() > position), default=len(paragraph))
+            clause = paragraph[start:end]
+            token = r'`(?:\./)?' + re.escape(value) + '`'
+            if (re.search(r'(?:root-relative|repository root|repo(?:sitory)?-root|the root)\s+' + token, clause, re.I) or
+                    re.search(token + r'\s+(?:from|at|relative to)\s+the (?:repository|repo) root\b', clause, re.I) or
+                    re.search(r'\bfrom the (?:repository|repo) root,?\s+(?:read|inspect|open|check)\s+' + token, clause, re.I)):
+                return True
+        return False
+
+    def explicit_path_assertion(self, value, number, line):
+        return self.explicit_root(value, number, line) or bool(re.search(
+            r'\b(?:read|inspect|open|check)\s+`(?:\./)?' + re.escape(value) + r'`', line, re.I))
+
+    def is_assertion(self, value, number, line):
+        """Distinguish cited syntax, outputs and identifiers from checkout claims."""
+        if self.explicit_root(value, number, line):
+            return True
+        paragraph = self.paragraphs.get(number, line)
+        boundaries = list(re.finditer(r'(?<=[.!?])\s+(?=[A-Z])|;\s*', paragraph))
+        for occurrence in path_occurrences(value, line):
+            position = self.offsets.get(number, 0) + occurrence.start(1)
+            start = max((match.end() for match in boundaries if match.end() <= position), default=0)
+            end = min((match.start() for match in boundaries if match.start() > position), default=len(paragraph))
+            if self.classify(value, paragraph[start:end], paragraph[start:position],
+                             paragraph[position + len(value):end], line, paragraph):
+                return True
+        return False
+
+    def classify(self, value, clause, before, after, line, paragraph):
+        token = re.escape(value)
+        # Scope classifications to the clause containing the token. A later
+        # sentence saying "Read missing.ts" remains an independent assertion.
+        if re.search(r'\b(?:read|inspect|open|check)\s+`?(?:\./)?$', before, re.I):
+            return True
+        if value in self.generated_names:
+            return False
+        if value.endswith('/') and re.search(r'\bnever\b.*\b(?:under|inside)\b[\w\s]*`' + token + '`', clause, re.I):
+            return False
+        if '/' in value and not PurePosixPath(value.rstrip('/')).suffix:
+            for discovery in re.finditer(r'\blist\s+(?:the\s+)?((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)nearest (?:the )?paths', paragraph, re.I):
+                if '`' + value + '`' in discovery[1]:
+                    return False
+        if before.endswith(('`', '`./')) and re.match(r':\s+[^`]+`', after):
+            return False
+        if re.search(r'\b(?:http|rest)\.(?:get|post|put|patch|delete|head|options)\(\s*[\'\"]$', before, re.I):
+            return False
+        if value.endswith('/') and re.match(r'`(?:\s*(?:,|and|or)\s*`[^`]+`)*\s+segments?\b', after, re.I):
+            return False
+        if re.search(r'`(?:FAIL|ERROR|WARN|UNVERIFIED|OK)\s+[^`]*$', before):
+            return False
+        if re.search(r'`[^`\s]*/:[A-Za-z_]\w*[^`]*`', line) and '/:' in value:
+            return False
+        if (re.search(r'`' + token + r'`\s+(?:of\s+`@|in (?:the )?pinned\s+)', clause) or
+                re.search(r'`' + token + r'`[^.]{0,80}\bthat no tracked (?:file|path) matches', paragraph)):
+            return False
+        if re.match(r'\s*(?:FAIL|ERROR|WARN|UNVERIFIED)\s+', line):
+            return False
+        if re.search(r'\b(?:filename convention|file names?|naming (?:convention|pattern)|suffix|placeholder)\b', clause, re.I):
+            if '/' not in value or re.search(r'\b(?:convention|placeholder)\b', before, re.I):
+                return False
+        if value.startswith('NNNN') and re.search(r'\b(?:write|create|observed pattern|file is)\b', before, re.I):
+            return False
+        if value.startswith(('-', '.')) and '/' not in value and re.search(r'\bsibling\b|\bsuffix\b', clause, re.I):
+            return False
+        if re.search(r'\b(?:named|name|format|form)\s+`?$', before, re.I) and re.search(r'NNNN|<[^>]+>|\bx[.-]|\bxxxx', value):
+            return False
+        if value.startswith('.') and value.count('.') >= 2 and '/' not in value and re.search(r'\b(?:suffix|ends?|named|specs?|files?)\b', clause, re.I):
+            return False
+        if re.search(r'\b(?:configuration|config|compose)\s+(?:key|field)|\b(?:key|field)\s+`?$', before, re.I):
+            return False
+        if '/' not in value and re.search(r'`' + token + r'`\s+(?:key|field|property)', clause, re.I):
+            return False
+        if '*' in value and re.search(r'\bholds\s+no\s+other\s+`?$', before, re.I):
+            return False
+        if '*' in value:
+            for ignored in re.finditer(r'\b(?:ignore (?:list|pattern)|ignores)\s*[:=]?\s*((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)', clause, re.I):
+                if ignored.start(1) <= len(before) < ignored.end(1):
+                    return False
+        identifier = re.fullmatch(r'[\w-]+(?:/[\w*-]+)+(?:@[\w.-]+)?', value)
+        if identifier and re.match(r'`(?:\s*(?:,|and|or)\s*`[^`]+`)*\s+(?:rules?|warnings?)\b', after, re.I):
+            return False
+        if identifier and re.search(r'`' + token + r'`\s+(?:rules?|warnings?)\b', clause, re.I):
+            return False
+        if re.fullmatch(r'[\w-]+/(?:no-|prefer-|require-|enforce-)[\w-]+', value) and re.search(r'\blint\b|\brule\b', '\n'.join(self.lines[:10]), re.I):
+            return False
+        if identifier and (re.search(r'\b(?:GitHub action|action|uses:)\s+`?$', before, re.I) or
+                           re.search(r'`' + token + r'`\s+(?:action|image)\b', clause, re.I)):
+            return False
+        if identifier and re.search(r'https://github\.com/' + token + r'(?:[\s)`/]|$)', paragraph):
+            return False
+        if re.search(r'\b(?:lint rules?|rule ids?|rules? named|rules?)\b', before, re.I) and '/' in value and not re.search(r'\.(?:[cm]?js|ts|json|ya?ml)\b', value):
+            return False
+        if re.search(r'\b(?:GitHub action|container image|image name|dependency resource|external dependency)\s+`?$', before, re.I):
+            return False
+        if before.count('"') % 2 and re.search(r'\b(?:pre-implementation|written before implementation|historical)\b', clause, re.I):
+            return False
+        if re.search(r'\b(?:predate the move|pre-monorepo)\b', before, re.I) and re.search(r'\bnames?\b[^;]*\bas\s+`?$', before, re.I):
+            return False
+        if before.count('`') % 2 and re.match(r'[^`]*`\s+(?:selects no spec|selects no test|does not select)', after, re.I):
+            return False
+        if '*' in value and re.search(r'\b(?:route|URL|request matcher|HTTP|request)\s+`?$', before, re.I):
+            return False
+        if re.search(r'\b(?:generated|gitignored|ignored|installed|build output|build directory|derived copy|runtime artifact|coverage report|writes?|reports?)\b', clause, re.I):
+            output = re.search(r'(?:\bwrites?|\bwritten to|\boutput(?: is)?(?: written)? to|\bderived copy to (?:the build directory.s )?)\s+(?:(?:ignored|generated)\s+)?`?$', before, re.I)
+            if re.search(r'(?:^|/)(?:build|dist|coverage|node_modules|\.angular)(?:/|$)', value) or output:
+                return False
+        if re.search(r'\b(?:does not exist|no longer exists|intentionally absent|invalid example|wrong example|rather than|never inside|not\s+`?)\s*`?' + token, clause, re.I):
+            return False
+        if re.search(r'\b(?:ignores?|ignored|optional|look for)\b', before, re.I) and value.startswith(('.claude/', '.tmp/')):
+            return False
+        return True
+
+
 def extract(root, mapping, extras=()):
     root = Path(root)
     skills = root / '.agents/skills'
@@ -154,12 +681,14 @@ def extract(root, mapping, extras=()):
         target = OVERLAY if file in extra_names else mapping['skills'][skill] if skill else mapping['personas']
         targets = [target]
         berek_generic = skill == 'berek-delivery' and not file.endswith('/references/checks.md')
-        if berek_generic:
+        generic = berek_generic or skill is None and file not in extra_names
+        if generic:
             targets = []
         if target is None and file != '.agents/skills/berek-delivery/references/checks.md':
             continue
         fenced = False
-        for number, line in enumerate(source.read_text().splitlines(), 1):
+        context = PathContext(source.read_text())
+        for number, line in enumerate(context.lines, 1):
             if line.lstrip().startswith(('```', '~~~')):
                 fenced = not fenced
                 continue
@@ -168,7 +697,7 @@ def extract(root, mapping, extras=()):
                 if heading not in mapping['check_sections']:
                     raise ValueError(f'unmapped checks section: {heading}')
                 targets = mapping['check_sections'][heading]
-            if berek_generic:
+            if generic:
                 if not line.strip():
                     targets = []
                 named = named_repositories(line)
@@ -193,7 +722,7 @@ def extract(root, mapping, extras=()):
             def concrete_path(match):
                 # Template prefixes and dictionary keys do not assert repository paths.
                 before, after = path_text[:match.start()], path_text[match.end():]
-                return not (re.match(r'<[^<>\n]+>', after) or re.search(r'''\[["']$''', before))
+                return not (re.match(r'<[^<>\n]+>|:[A-Za-z_]\w*', after) or re.search(r'''\[["']$''', before))
             paths = [m.group() for m in PATH.finditer(path_text) if concrete_path(m)]
             paths += [m.group() for m in ROOT_DIRECTORY.finditer(path_text)
                       if m.group() not in {'./', '../', '*/', '**/'} and concrete_path(m)]
@@ -208,6 +737,13 @@ def extract(root, mapping, extras=()):
                 value = value.removeprefix('./').rstrip('.')
                 if value.count('/') == 1 and value.split('/')[0] in organizations:
                     continue
+                if value not in links and not context.is_assertion(value, number, line):
+                    continue
+                bound = value if value in links else context.bind(value, number, line)
+                ambiguous = bound is None
+                bound = bound or value
+                output_sources, output_child = context.outputs(value, number, line) if (
+                    bound == value and value not in links and not context.explicit_root(value, number, line)) else ((), None)
                 local = None
                 if skill and value in links and not value.startswith(('/', '#')):
                     local = source.parent / value
@@ -218,13 +754,18 @@ def extract(root, mapping, extras=()):
                     local = skills / skill / value
                 elif value.split('/')[0] in mapping['skills']:
                     local = skills / value
+                elif bound != value and bound.startswith(('scripts/', 'references/', 'assets/', 'agents/')) and skill:
+                    local = skills / skill / bound
                 if local:
                     normalized = posixpath.normpath(local.relative_to(root).as_posix())
                     yield Reference(file, number, value, 'path', normalized, OVERLAY)
                 elif not value.startswith(('../', '/')):
                     for repo in targets:
                         if repo:
-                            yield Reference(file, number, value, 'path', value, repo)
+                            yield Reference(file, number, value, 'path', bound, repo,
+                                            context.sources(value, number, line) if not
+                                            context.explicit_root(value, number, line) else (), ambiguous,
+                                            context.explicit_path_assertion(value, number, line), output_sources, output_child)
             for match in VERSION.finditer(clean):
                 if prohibited_clause(clean, match.start(), code_ranges):
                     continue
@@ -236,6 +777,8 @@ def extract(root, mapping, extras=()):
                     if prohibited_clause(clean, offset + match.start(), code_ranges):
                         continue
                     directory, command = match.groups()
+                    if directory is None and re.search(r'\bin the \w+ directory you changed\b', line):
+                        continue
                     if command in BUILTINS or command.isdigit():
                         continue
                     for repo in targets:
@@ -256,6 +799,19 @@ def resolve(reference, repositories):
     if reference.kind == 'policy':
         return False
     if reference.kind == 'path':
+        if reference.ambiguous:
+            return False
+        if reference.output_sources:
+            paths = repository.output_paths(reference.value, reference.output_sources, reference.output_child)
+            return bool(paths) and all(repository.exists(path) for path in paths)
+        if reference.assert_path:
+            return repository.exists(reference.value)
+        if not reference.assert_path and repository.is_external_identifier(reference.reference, reference.sources):
+            return True
+        contextual = repository.contextual_paths(reference.value, reference.sources) if (
+            reference.value.rstrip('/') == reference.reference.rstrip('/')) else set()
+        if contextual:
+            return len(contextual) == 1 and repository.exists(next(iter(contextual)))
         return repository.exists(reference.value)
     if reference.kind == 'script':
         directory, command = reference.value.split('|')
