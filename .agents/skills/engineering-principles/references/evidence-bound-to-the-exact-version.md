@@ -4,7 +4,7 @@
 
 `evidence-bound-to-the-exact-version` · 🧾 3. A change comes with evidence, not a stamp
 
-Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A review verdict covers its patch: it holds across a rebase that leaves the patch unchanged, and a verdict on a different patch does not count. A skipped test is not a success. A check that turns green on a rerun is not evidence either: a flaky check is fixed, or taken out of the pre-merge checks with a named owner until it is fixed, and it is never rerun until it turns green.
+Evidence covers exactly the version that lands. It is made on the real path and says where it was made. It goes with the change all the way to where the change runs. A review verdict covers its patch, and a new head needs a review only of what changed since: a full review for new behavior, a redesign or a large new diff, a review of the difference for a small fix or a conflict resolution, and none for a rebase that leaves the patch unchanged or for wording outside the deliverable. A skipped test is not a success. A check that turns green on a rerun is not evidence either: a flaky check is fixed, or taken out of the pre-merge checks with a named owner until it is fixed, and it is never rerun until it turns green.
 
 ## Why
 
@@ -17,4 +17,4 @@ A verdict judges the change, not the commit id, so a rebase with the same patch 
 - A task marked done at the moment of merge, before the run on main and the production signal
 - An image not built from a commit verified on main
 - A flaky check rerun until it turns green, or switched off without an owner
-- A verdict kept on a head whose patch differs from the one reviewed
+- A verdict kept on a head whose changes since the review got less review than their size calls for
