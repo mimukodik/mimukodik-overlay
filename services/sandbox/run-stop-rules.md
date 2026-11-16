@@ -37,7 +37,8 @@ including cached input tokens.
 
 Waiting is not free: every status check while queued for a lease, CI or
 another run is a full-context call that counts against the budget. Wait in
-one call with the longest poll interval the tools allow.
+one call: in Codex, the loop in the persona's wait line; never one status
+check per call.
 
 Run `run-budget` before a heavy step and before starting a new review round.
 It prints `used N of M tokens, T of U minutes`, using the turn's start and

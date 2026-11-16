@@ -161,13 +161,27 @@ complexity call for it, it may ask for another review.
 - Filter structured output and keep full logs in files. Read failure excerpts
   and relevant source rather than whole logs.
 - Record each active operation's ID, completion signal and inspection deadline.
-  Use completion notifications or supported blocking waits. Poll only where
-  signals are unavailable, with an interval appropriate to the operation and
-  harness limits. Inspect on completion, failure or deadline; unchanged status
-  alone does not justify another inventory, investigation or restart. If only
-  waiting remains, preserve a checkpoint and use supported continuation
-  facilities or clearly hand back pending work. Progress updates can use known
-  state without querying every operation again.
+  Waiting is not free: each time a tool call returns to you, the whole context
+  is read again, so the cost of a wait is the number of model calls in it, not
+  its length. Polling once a minute cost BER-1981 about 45M tokens.
+  - A wait that can block is one call that returns on completion: a blocking
+    command, `ci-wait`, or, in Codex, one `exec` call whose JavaScript loops
+    the polls (the persona gives the loop). The polls inside that call cost
+    nothing.
+  - A wait that cannot block, such as another run, a review or a person,
+    happens outside the model: one background command that exits once, on an
+    event that needs action (completion, failure, a stop signal or a stated
+    deadline). It never exits on a timer when nothing has happened. Its exit
+    is what wakes you: a harness that reports a finished background command
+    does so on its own; in Codex, wait for that command with the same one-call
+    loop. If an event needs judgment before it is worth a wake, a small
+    model may decide outside your context.
+  - Do not message a working agent to check on it, and do not sleep and poll
+    between calls. Inspect on completion, failure or deadline; unchanged
+    status alone does not justify another inventory, investigation or
+    restart. If only waiting remains, preserve a checkpoint and use supported
+    continuation facilities or clearly hand back pending work. Progress
+    updates can use known state without querying every operation again.
 - Keep one concise current checkpoint with next action, refs, evidence paths,
   blockers and active operations. Before compaction or handoff, record active
   worker IDs and the exact commands needed to inspect or resume them. Link

@@ -59,8 +59,8 @@ is subtracted per transcript.
 Waiting is not free. A run that polls while it is queued (for a heavy-command
 lease, CI or another run) spends a full-context model call on each status
 check, and those calls count against the budget like any other work. Wait in
-one call with the longest poll interval the tools allow, and do not check or
-report status in between.
+one call: in Codex, the loop in the persona's wait line; never one status
+check per call. Do not check or report status in between.
 
 ## The alarm
 
