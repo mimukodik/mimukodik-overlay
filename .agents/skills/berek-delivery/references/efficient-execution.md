@@ -166,7 +166,7 @@ complexity call for it, it may ask for another review.
   its length. Polling once a minute cost BER-1981 about 45M tokens.
   - A wait that can block is one call that returns on completion: a blocking
     command, `ci-wait`, or, in Codex, one `exec` call whose JavaScript loops
-    the polls (the persona's lease line gives the loop). The polls inside
+    the polls (the persona gives the loop). The polls inside
     that call cost nothing.
   - A wait that cannot block, such as another run, a review or a person,
     happens outside the model: one background command that exits once, on an
