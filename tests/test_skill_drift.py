@@ -50,7 +50,7 @@ def test_whole_set_includes_nested_markdown_and_two_personas(fixture):
     (skill / 'references').mkdir()
     (skill / 'references/details.md').write_text('`src/missing.ts`')
     for suffix in ('', '_LOCAL'):
-        (root / f'services/sandbox/SYSTEM_PROMPT{suffix}.md').write_text('`crates/server`')
+        (root / f'services/sandbox/SYSTEM_PROMPT{suffix}.md').write_text('In mimukodik/porta, read `crates/server`.')
     refs = list(drift.extract(root, mapping))
     assert len(refs) == 4
     assert {r.target for r in refs} == {'mimukodik/agent-native', 'mimukodik/porta'}
@@ -60,7 +60,7 @@ def test_whole_set_includes_nested_markdown_and_two_personas(fixture):
 def negative_fixture_tree(fixture):
     root, _, mapping, write = fixture
     write('`src/present.ts`')
-    (root / 'services/sandbox/SYSTEM_PROMPT.md').write_text('`crates/present.rs`')
+    (root / 'services/sandbox/SYSTEM_PROMPT.md').write_text('In mimukodik/porta, read `crates/present.rs`.')
     negative = Path('tests/skill-drift-negative.md')
     (root / negative).parent.mkdir()
     (root / negative).write_bytes((SCRIPT.parent.parent / negative).read_bytes())
@@ -413,6 +413,9 @@ def test_root_directory_trailing_slash_is_checked(fixture):
 def test_bare_filename_globs_preserve_whole_token(fixture, pattern, expected):
     _, _, _, write = fixture
     refs = write(f'Check `{pattern}`.')
+    if '*' in pattern:
+        assert refs == []
+        return
     assert [r.reference for r in refs] == [pattern]
     repos = FakeRepositories({'mimukodik/agent-native': repository({
         'Dockerfile.prod': '', '.env.example': '', 'style1.css': ''})})
@@ -449,7 +452,7 @@ def test_comment_terminator_is_not_a_directory(fixture):
 def test_recursive_glob_prefix_is_not_a_directory_assertion(fixture):
     _, _, _, write = fixture
     refs = write('Use a quoted glob starting with `**/`, such as `src/**/*.ts`.')
-    assert [r.reference for r in refs] == ['src/**/*.ts']
+    assert refs == []
 
 
 def test_cut_delimiter_is_not_a_directory(fixture):
@@ -481,6 +484,10 @@ def test_shell_operator_keeps_neighboring_concrete_path(fixture, operator):
 def test_java_shorthand_filter_keeps_concrete_filename_tokens(fixture, path):
     _, _, _, write = fixture
     refs = write(f'Read `{path}`.')
+    if '*' in path:
+        assert refs == []
+        assert write(f'Read [directory]({path}).') == []
+        return
     assert [r.reference for r in refs] == [path]
 
 
@@ -493,3 +500,829 @@ def test_weak_etag_filter_does_not_remove_parts_of_other_tokens(fixture, code, e
     _, _, _, write = fixture
     refs = write(f'Read `{code}`.')
     assert [r.reference for r in refs] == [expected]
+
+
+@pytest.mark.parametrize('finding', json.loads(
+    (Path(__file__).parent / 'fixtures/skill-drift-hyphen-fragments.json').read_text()),
+    ids=lambda finding: f'{finding["file"]}:{finding["reference"]}')
+def test_hyphenated_census_tokens_do_not_assert_directory_suffixes(fixture, finding):
+    _, _, _, write = fixture
+    refs = write(finding['text'])
+    assert finding['reference'] not in {r.reference for r in refs}
+
+
+@pytest.mark.parametrize('path', [
+    'image-upload/', 'frontend/shared/image-upload/',
+    'frontend/**/image-upload/', 'missing-directory/', '-d/',
+])
+def test_hyphenated_directory_boundary_keeps_complete_path_assertions(fixture, path):
+    _, _, _, write = fixture
+    refs = write(f'Read `{path}`.')
+    if '*' in path:
+        assert refs == []
+        assert write(f'Read [directory]({path}).') == []
+        return
+    assert [r.reference for r in refs] == [path]
+    repos = FakeRepositories({'mimukodik/agent-native': repository({}),
+                              drift.OVERLAY: repository({})})
+    assert drift.resolve(refs[0], repos) is False
+    links = write(f'Read [directory]({path}).')
+    assert [r.reference for r in links] == [path]
+    assert drift.resolve(links[0], repos) is False
+
+
+@pytest.mark.parametrize('text,reference,expected', [
+    ('Screens: `frontend/features/` (`products/list`, `products/edit`).',
+     'products/list', 'frontend/features/products/list'),
+    ('Give a path as seen from `frontend/`: `projects/admin/src/page.ts`.',
+     'projects/admin/src/page.ts', 'frontend/projects/admin/src/page.ts'),
+    ('`frontend/core/` holds three modules: `api.ts`, `session.ts` and `splash.ts`.',
+     'api.ts', 'frontend/core/api.ts'),
+    ('`npm --prefix frontend run test -- --include tests/**/*.spec.ts`',
+     'tests/**/*.spec.ts', 'frontend/tests/**/*.spec.ts'),
+    ("`python3 -m unittest discover -s services/sandbox -p 'test_*.py'`",
+     'test_*.py', 'services/sandbox/test_*.py'),
+    ('Read `frontend/config/settings.json`; later read `settings.json`.',
+     'settings.json', 'frontend/config/settings.json'),
+])
+def test_context_binds_and_validates_missing_target(fixture, text, reference, expected):
+    _, _, _, write = fixture
+    refs = [r for r in write(text) if r.reference == reference]
+    if '*' in reference:
+        assert refs == []
+        return
+    assert refs and {r.value for r in refs} == {expected}
+    # A matching basename somewhere else never establishes or repairs this binding.
+    unrelated = 'unrelated/' + reference.rsplit('/', 1)[-1].replace('*', 'one')
+    repos = FakeRepositories({'mimukodik/agent-native': repository({unrelated: ''})})
+    assert all(not drift.resolve(r, repos) for r in refs)
+    repos.values['mimukodik/agent-native'] = repository({expected.replace('**/', '').replace('*', 'one'): ''})
+    assert all(drift.resolve(r, repos) for r in refs)
+
+
+@pytest.mark.parametrize('text,token', [
+    ('The filename convention is `x.page.ts`. Read `missing.ts`.', 'x.page.ts'),
+    ('The lint rules `unicorn/*` and `security/*` are warnings. Read `missing.ts`.', 'unicorn/*'),
+    ('The output is written to ignored `build/generated/`. Read `missing.ts`.', 'build/generated/'),
+    ('The dependency resource `rulesets/java/quickstart.xml` is in PMD. Read `missing.ts`.', 'rulesets/java/quickstart.xml'),
+    ('The GitHub action `example/setup@v1` runs CI. Read `missing.ts`.', 'example/setup@v1'),
+    ('The container image `example/server` is external. Read `missing.ts`.', 'example/server'),
+    ('The configuration key `dockerfile` selects a build definition. Read `missing.ts`.', 'dockerfile'),
+    ('The diagnostic says `FAIL changes/0012-example.yaml`. Read `missing.ts`.', 'changes/0012-example.yaml'),
+    ('The route `success/:orderId` is a URL. Read `missing.ts`.', 'success/:orderId'),
+])
+def test_context_classification_keeps_concrete_links_but_star_citations_are_not_paths(fixture, text, token):
+    _, _, _, write = fixture
+    refs = write(text + f'\n[assertion]({token})')
+    required = [r for r in refs if r.reference in {'missing.ts', token} and
+                (r.reference == 'missing.ts' or r.target == drift.OVERLAY)]
+    assert len(required) == (1 if '*' in token else 2)
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/missing.ts': ''}),
+                              drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(r, repos) for r in required)
+
+
+def test_unbound_basename_remains_root_relative(fixture):
+    _, _, _, write = fixture
+    ref, = write('Read `settings.json`.')
+    assert ref.value == 'settings.json'
+    assert not drift.resolve(ref, FakeRepositories({
+        'mimukodik/agent-native': repository({'elsewhere/settings.json': ''})}))
+
+
+@pytest.mark.parametrize('text', [
+    'Read `frontend/settings.json` and `backend/settings.json`; then read `settings.json`.',
+    'Read `frontend/settings.json`; read root-relative `settings.json`.',
+    '# Frontend\nRead `frontend/settings.json`.\n\n# Backend\nRead `settings.json`.',
+])
+def test_context_does_not_invent_an_abbreviation_binding(fixture, text):
+    _, _, _, write = fixture
+    ref, = [r for r in write(text) if r.reference == 'settings.json']
+    assert ref.value == 'settings.json'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'frontend/settings.json': '',
+                                                                  'backend/settings.json': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+@pytest.mark.parametrize('text,path', [
+    ('Read `x.page.ts`.', 'x.page.ts'),
+    ('Read `xxxx-file.ts`.', 'xxxx-file.ts'),
+    ('The filename convention is `x.page.ts`, then read `concrete.ts`.', 'concrete.ts'),
+    ('The GitHub action `example/setup@v1` runs beside `src/concrete.ts`.', 'src/concrete.ts'),
+    ('Run `npm --prefix frontend run test`; read `backend/concrete.ts`.', 'backend/concrete.ts'),
+])
+def test_context_does_not_hide_neighboring_concrete_assertion(fixture, text, path):
+    _, _, _, write = fixture
+    refs = [r for r in write(text) if r.reference == path]
+    assert refs and {r.value for r in refs} == {path}
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'unrelated/' + path: ''})})
+    assert all(not drift.resolve(ref, repos) for ref in refs)
+
+
+@pytest.mark.parametrize('text,token,source,content,expected', [
+    ('The image copies `robots.txt` (`frontend/Dockerfile`).', 'robots.txt',
+     'frontend/Dockerfile', '# docker build frontend/\nCOPY nginx/robots.txt /etc/nginx/robots.txt', 'frontend/nginx/robots.txt'),
+    ('The config `frontend/lint.config.mjs` selects `tests/**/*.ts`.', 'tests/**/*.ts',
+     'frontend/lint.config.mjs', "export default [{files: ['tests/**/*.ts']}];", 'frontend/tests/one.ts'),
+    ('The assets `worker.js` come from `frontend/workspace.json`.', 'worker.js',
+     'frontend/workspace.json', '{"assets":[{"glob":"worker.js","input":"public","output":"/"}]}',
+     'frontend/public/worker.js'),
+    ('Run `./ops/scripts/run.sh inventory.yml`.', 'inventory.yml', 'ops/scripts/run.sh',
+     'cd "$(dirname "${BASH_SOURCE[0]}")/.."\nexec runner "$@"', 'ops/inventory.yml'),
+])
+def test_cited_source_bindings_validate_missing_target(fixture, text, token, source, content, expected):
+    _, _, _, write = fixture
+    if '*' in token:
+        assert not [ref for ref in write(text) if ref.reference == token]
+        return
+    ref, = [ref for ref in write(text) if ref.reference == token]
+    files = {source: content, 'unrelated/' + token.rsplit('/', 1)[-1]: ''}
+    repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({**files, expected: ''})
+    assert drift.resolve(ref, repos)
+
+
+def test_conflicting_cited_sources_do_not_choose_existing_target(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Copies `robots.txt` from `first/Dockerfile` and `second/Dockerfile`.')
+            if ref.reference == 'robots.txt']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'first/Dockerfile': '# docker build first/\nCOPY nginx/robots.txt /etc/nginx/robots.txt',
+        'second/Dockerfile': '# docker build second/\nCOPY other/robots.txt /etc/nginx/robots.txt',
+        'first/nginx/robots.txt': '', 'robots.txt': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_ambiguous_textual_binding_fails_even_when_root_file_exists(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Read `first/settings.json` and `second/settings.json`; then `settings.json`.')
+            if ref.reference == 'settings.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'settings.json': '', 'first/settings.json': '', 'second/settings.json': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_docker_copy_uses_declared_build_context_not_dockerfile_directory(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Copies `robots.txt` in `images/web/Dockerfile`.')
+            if ref.reference == 'robots.txt']
+    source = '# docker build frontend/\nCOPY nginx/robots.txt /etc/nginx/robots.txt'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'images/web/Dockerfile': source, 'images/web/nginx/robots.txt': '', 'robots.txt': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({
+        'images/web/Dockerfile': source, 'frontend/nginx/robots.txt': ''})
+    assert drift.resolve(ref, repos)
+
+
+def test_explicit_directory_enumeration_scopes_repeated_short_names(fixture):
+    _, _, _, write = fixture
+    refs = write('# Checks\n`deploy/tests/` holds two checks: `one.py`, `two.py`.\n\n'
+                 'Run `one.py`.\n\n# Unrelated\nRead `one.py`.')
+    one = [ref for ref in refs if ref.reference == 'one.py']
+    assert [ref.value for ref in one] == ['deploy/tests/one.py', 'deploy/tests/one.py', 'one.py']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/one.py': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in one)
+    repos.values['mimukodik/agent-native'] = repository({'deploy/tests/one.py': ''})
+    assert [drift.resolve(ref, repos) for ref in one] == [True, True, False]
+
+
+def test_named_directory_default_binds_only_explicit_key_relationship(fixture):
+    _, _, _, write = fixture
+    refs = write('Loads `catalog.json` from `app.catalog.path`.\n\n'
+                 '`app.catalog.path` defaults to the repository\'s `data/catalog`.\n\n'
+                 'Read root-relative `catalog.json`.')
+    catalog = [ref for ref in refs if ref.reference == 'catalog.json']
+    assert [ref.value for ref in catalog] == ['data/catalog/catalog.json', 'catalog.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/catalog.json': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in catalog)
+
+
+def test_directory_enumeration_conflict_and_root_assertion(fixture):
+    _, _, _, write = fixture
+    refs = write('# Checks\n`first/` holds `one.py`.\n\n`second/` holds `one.py`.\n\n'
+                 'Run `one.py`.\n\nRead root-relative `one.py`.')
+    one = [ref for ref in refs if ref.reference == 'one.py']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'one.py': '', 'first/one.py': '', 'second/one.py': ''})})
+    assert not drift.resolve(one[-2], repos)
+    assert drift.resolve(one[-1], repos)
+
+
+def test_copy_source_declaration_scopes_repeated_asset_name(fixture):
+    _, _, _, write = fixture
+    refs = write('# Assets\nThe browser resolves `worker.js` against its base URI.\n\n'
+                 'The build copies `worker.js` and `media/**` from `frontend/public/`.\n\n'
+                 'The browser fetches from `media/`.\n\n'
+                 '# Elsewhere\nRead `worker.js`.')
+    worker = [ref for ref in refs if ref.reference == 'worker.js']
+    assert [ref.value for ref in worker] == ['frontend/public/worker.js', 'frontend/public/worker.js', 'worker.js']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/worker.js': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in worker)
+    media, = [ref for ref in refs if ref.reference == 'media/']
+    assert media.value == 'frontend/public/media/'
+    assert not drift.resolve(media, repos)
+
+
+def test_cited_workflow_command_uses_its_explicit_working_directory(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('The command `docker buildx bake -f compose.yaml` runs in `.github/workflows/build.yml`.')
+            if ref.reference == 'compose.yaml']
+    source = 'steps:\n  - name: Build\n    working-directory: deploy\n    run: docker buildx bake -f compose.yaml\n'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        '.github/workflows/build.yml': source, 'elsewhere/compose.yaml': '', 'compose.yaml': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({
+        '.github/workflows/build.yml': source, 'deploy/compose.yaml': ''})
+    assert drift.resolve(ref, repos)
+
+
+@pytest.mark.parametrize('separator', ['\n', ' '])
+def test_repeated_token_classifies_each_occurrence(fixture, separator):
+    _, _, _, write = fixture
+    refs = write('The filename convention is `x.page.ts`.' + separator + 'Read `x.page.ts`.')
+    assert refs and all(ref.reference == 'x.page.ts' for ref in refs)
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/x.page.ts': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in refs)
+
+
+def test_action_context_does_not_hide_other_concrete_paths(fixture):
+    _, _, _, write = fixture
+    refs = write('CI in `.github/workflows/build.yml` executes `frontend/scripts/missing` '
+                 'alongside the GitHub action `example/setup@v1`.')
+    missing, = [ref for ref in refs if ref.reference == 'frontend/scripts/missing']
+    assert missing.value == 'frontend/scripts/missing'
+    assert not drift.resolve(missing, FakeRepositories({'mimukodik/agent-native': repository({})}))
+
+
+def test_explicit_skill_scope_binds_only_declared_file_and_source_prefix(fixture):
+    _, _, _, write = fixture
+    refs = write('# Scope\nThis skill covers code under `backend/service/src` and wiring in `backend/service/build.gradle`.\n\n'
+                 '# Formatting\nCompare `src/test`, `build.gradle` and `settings.json`.\n\n'
+                 '# Elsewhere\nRead root-relative `build.gradle`.')
+    shortened = [ref for ref in refs if ref.reference in {'src/test', 'build.gradle', 'settings.json'}]
+    assert [ref.value for ref in shortened] == ['backend/service/src/test', 'backend/service/build.gradle',
+                                               'settings.json', 'build.gradle']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'elsewhere/test/one.java': '', 'elsewhere/build.gradle': '', 'elsewhere/settings.json': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in shortened)
+
+
+@pytest.mark.parametrize('marker', ['- ', '1. '])
+def test_structured_source_catalogue_declares_file_identity(fixture, marker):
+    _, _, _, write = fixture
+    refs = write('# Sources\n' + marker + '`backend/config/ruleset.xml`: the authoritative rules.\n\n'
+                 '# Formatting\nCompare `ruleset.xml`.\n\nRead root-relative `ruleset.xml`.')
+    short = [ref for ref in refs if ref.reference == 'ruleset.xml']
+    assert [ref.value for ref in short] == ['backend/config/ruleset.xml', 'ruleset.xml']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/ruleset.xml': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in short)
+    repos.values['mimukodik/agent-native'] = repository({'backend/config/ruleset.xml': ''})
+    assert [drift.resolve(ref, repos) for ref in short] == [True, False]
+
+
+def test_ambiguous_source_catalogue_fails_with_existing_root_file(fixture):
+    _, _, _, write = fixture
+    refs = write('# Sources\n- `first/settings.json`.\n- `second/settings.json`.\n\n'
+                 '# Usage\nCompare `settings.json`.')
+    short, = [ref for ref in refs if ref.reference == 'settings.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'settings.json': '', 'first/settings.json': '', 'second/settings.json': ''})})
+    assert not drift.resolve(short, repos)
+
+
+@pytest.mark.parametrize('break_line', ['', '\\\n'])
+def test_fenced_command_cwd_binds_concrete_argument(fixture, break_line):
+    _, _, _, write = fixture
+    refs = write('```bash\nnpm --prefix frontend run test ' + break_line + '--include tests/missing.spec.ts\n```')
+    ref, = [ref for ref in refs if ref.reference == 'tests/missing.spec.ts']
+    assert ref.value == 'frontend/tests/missing.spec.ts'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/missing.spec.ts': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_declared_skill_local_script_alias_keeps_overlay_ownership(fixture):
+    _, _, _, write = fixture
+    refs = write('Use `guard.py --base main`.\n\n# The guard\n'
+                 '`scripts/guard.py`, in this skill\'s directory, checks the checkout.')
+    ref, = [ref for ref in refs if ref.reference == 'guard.py']
+    assert (ref.value, ref.target) == ('.agents/skills/example/scripts/guard.py', drift.OVERLAY)
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'guard.py': ''}),
+                              drift.OVERLAY: repository({})})
+    assert not drift.resolve(ref, repos)
+    repos.values[drift.OVERLAY] = repository({'.agents/skills/example/scripts/guard.py': ''})
+    assert drift.resolve(ref, repos)
+
+
+def test_runtime_url_directory_cannot_rebase_checkout_assertion(fixture):
+    _, _, _, write = fixture
+    refs = write('# Assets\nThe browser finds `worker.js` under `/admin/`.\n\n'
+                 'The build copies `worker.js` from `frontend/public/`.')
+    worker = [ref for ref in refs if ref.reference == 'worker.js']
+    assert worker and {ref.value for ref in worker} == {'frontend/public/worker.js'}
+
+
+@pytest.mark.parametrize('assertion', [
+    'Read `settings.json` from the repository root.',
+    'From the repository root, read `settings.json`.',
+])
+def test_root_assertion_word_order_overrides_catalogue_without_changing_other_cwd(fixture, assertion):
+    _, _, _, write = fixture
+    refs = write('# Sources\n- `frontend/settings.json`: the frontend config.\n\n# Check\n' +
+                 assertion + '\nRun `npm --prefix backend exec cat settings.json`.')
+    short = [ref for ref in refs if ref.reference == 'settings.json']
+    assert [ref.value for ref in short] == ['settings.json', 'backend/settings.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'frontend/settings.json': ''})})
+    assert all(not drift.resolve(ref, repos) for ref in short)
+
+
+@pytest.mark.parametrize('description,token', [
+    ('The diagnostic is `runner.sh: no free slot among 20`.', 'runner.sh'),
+    ('The route is `success/:orderId`.', 'success/:orderId'),
+    ('The source is `src/internal.js` of `@vendor/build`.', 'src/internal.js'),
+    ('Use `rulesets/java.xml` in the pinned analyser.', 'rulesets/java.xml'),
+    ('Observed pattern: the file is `NNNN-topic.yaml`.', 'NNNN-topic.yaml'),
+    ('The union and its `-array.ts` sibling are generated.', '-array.ts'),
+    ('The `example/*` rules print warnings.', 'example/*'),
+    ('Never put the worktree inside the checkout or under its `.tmp/`.', '.tmp/'),
+    ('List the `one/config` and `two/config` nearest the paths you change.', 'two/config'),
+])
+def test_explicit_concrete_use_is_checked_but_star_citations_are_not_paths(fixture, description, token):
+    _, _, _, write = fixture
+    assert not [ref for ref in write(description) if ref.reference == token]
+    refs = write(description + '\nRead `' + token + '`.\n[required](' + token + ')')
+    required = [ref for ref in refs if ref.reference == token]
+    assert len(required) == (0 if '*' in token else 2)
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token: ''}),
+                              drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(ref, repos) for ref in required)
+
+
+def test_generated_output_description_keeps_its_concrete_input(fixture):
+    _, _, _, write = fixture
+    refs = write('The generator writes `build/output.json` from `src/input.json`.')
+    source, = [ref for ref in refs if ref.reference == 'src/input.json']
+    assert source.value == 'src/input.json'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/input.json': ''})})
+    assert not drift.resolve(source, repos)
+
+
+@pytest.mark.parametrize('identifier,source,content', [
+    ('vendor/setup', '.github/workflows/build.yml', 'steps:\n  - uses: vendor/setup@v1\n'),
+    ('vendor/setup@v1', '.github/workflows/build.yml', 'steps:\n  - uses: vendor/setup@v1\n'),
+    ('vendor/server', 'images/Dockerfile', 'FROM vendor/server:stable\n'),
+])
+def test_cited_identifier_needs_exact_source_and_explicit_path_use_still_fails(fixture, identifier, source, content):
+    _, _, _, write = fixture
+    refs = write('The build uses `' + identifier + '` (`' + source + '`).')
+    ref, = [ref for ref in refs if ref.reference == identifier]
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + identifier: ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({source: 'steps:\n  - uses: different/setup@v1\n'})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({source: content})
+    assert drift.resolve(ref, repos)
+    explicit, = [ref for ref in write('Read `' + identifier + '` (`' + source + '`).')
+                 if ref.reference == identifier]
+    assert not drift.resolve(explicit, repos)
+
+
+def test_unrelated_containment_does_not_rebase_root_citation(fixture):
+    _, _, _, write = fixture
+    refs = write('The operation list is in `frontend/generator.json`. Nothing in `frontend/generated/` is edited by hand.')
+    ref, = [ref for ref in refs if ref.reference == 'frontend/generator.json']
+    assert ref.value == 'frontend/generator.json'
+    assert drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'frontend/generator.json': ''})}))
+
+
+def test_generic_asset_glob_cannot_rebind_unrelated_root_file(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('The config `frontend/workspace.json` references `frontend/settings.json`.')
+            if ref.reference == 'frontend/settings.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'frontend/workspace.json': '{"assets":[{"glob":"**/*","input":"public","output":"/"}]}',
+        'frontend/settings.json': ''})})
+    assert drift.resolve(ref, repos)
+
+
+def test_read_root_path_does_not_use_unrelated_cited_source_binding(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Read `robots.txt` (`images/Dockerfile`).') if ref.reference == 'robots.txt']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'images/Dockerfile': '# docker build frontend/\nCOPY nginx/robots.txt /etc/nginx/robots.txt',
+        'frontend/nginx/robots.txt': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_command_cwd_uses_complete_argument_not_filename_suffix(fixture):
+    _, _, _, write = fixture
+    refs = write('Run `npm --prefix frontend exec cat other.settings.json`; compare `settings.json`.\n'
+                 'Run `npm --prefix frontend exec cat ./settings.json`.')
+    settings = [ref for ref in refs if ref.reference == 'settings.json']
+    assert [ref.value for ref in settings] == ['settings.json', 'frontend/settings.json']
+
+
+def test_parenthetical_source_citation_is_not_child_enumeration(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Files are under `frontend/public/` (`assets` in `frontend/angular.json`).')
+            if ref.reference == 'frontend/angular.json']
+    assert ref.value == 'frontend/angular.json'
+    assert drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'frontend/angular.json': ''})}))
+
+
+def test_cited_wrapper_does_not_rebase_neighboring_root_assertions(fixture):
+    _, _, _, write = fixture
+    refs = write('Use `deploy/compose.sh` after reading `docs/start.md` and `config/settings.json`.')
+    files = {'deploy/compose.sh': 'cd "$(dirname "${BASH_SOURCE[0]}")/.."\nexec runner "$@"',
+             'docs/start.md': '', 'config/settings.json': ''}
+    repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
+    for ref in refs:
+        if ref.reference in {'docs/start.md', 'config/settings.json'}:
+            assert 'deploy/compose.sh' not in ref.sources
+            assert drift.resolve(ref, repos)
+
+
+def test_scope_root_does_not_duplicate_existing_root_prefix(fixture):
+    _, _, _, write = fixture
+    refs = write('This skill covers `frontend/`.\n\nRead `frontend/settings.json`.')
+    ref, = [ref for ref in refs if ref.reference == 'frontend/settings.json']
+    assert ref.value == 'frontend/settings.json'
+    assert drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'frontend/settings.json': ''})}))
+
+
+@pytest.mark.parametrize('gap', [' ', '\n  '])
+def test_star_citation_is_not_a_path_but_concrete_neighbor_is_checked(fixture, gap):
+    _, _, _, write = fixture
+    refs = write('`module/resources/` holds no' + gap + 'other `application*.properties`; read `positive.properties`.')
+    assert not any(ref.reference == 'application*.properties' for ref in refs)
+    by_name = {ref.reference: ref for ref in refs}
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/positive.properties': ''})})
+    assert not drift.resolve(by_name['module/resources/'], repos)
+    assert not drift.resolve(by_name['positive.properties'], repos)
+    repos.values['mimukodik/agent-native'] = repository({'module/resources/input.txt': '', 'positive.properties': ''})
+    assert drift.resolve(by_name['module/resources/'], repos)
+    assert drift.resolve(by_name['positive.properties'], repos)
+
+
+def test_route_colon_does_not_hide_other_concrete_path_in_clause(fixture):
+    _, _, _, write = fixture
+    refs = write('The HTTP route `/api/:id` invokes `backend/scripts/concrete.sh`: it handles the request.')
+    ref, = [ref for ref in refs if ref.reference == 'backend/scripts/concrete.sh']
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/concrete.sh': ''})}))
+
+
+def test_config_table_output_cell_uses_its_own_source(fixture):
+    _, _, _, write = fixture
+    refs = write('| Key | `frontend/one.json` (first) | `tools/two.json` (second) |\n'
+                 '|---|---|---|\n| `output` | `generated/client` | `out/client` |')
+    first, = [ref for ref in refs if ref.reference == 'generated/client']
+    second, = [ref for ref in refs if ref.reference == 'out/client']
+    files = {'frontend/one.json': '{"output":"generated/client"}', 'tools/two.json': '{"output":"out/client"}',
+             'elsewhere/generated/client/api.ts': '', 'elsewhere/out/client/api.ts': ''}
+    repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
+    assert not drift.resolve(first, repos)
+    assert not drift.resolve(second, repos)
+    repos.values['mimukodik/agent-native'] = repository({**files, 'frontend/generated/client/api.ts': '', 'tools/out/client/api.ts': ''})
+    assert drift.resolve(first, repos)
+    assert drift.resolve(second, repos)
+    repos.values['mimukodik/agent-native'] = repository({**files, 'frontend/one.json': '{"output":"different"}',
+                                                       'frontend/generated/client/api.ts': ''})
+    assert not drift.resolve(first, repos)
+
+
+def test_explicit_both_generator_outputs_require_both_targets_and_respect_roles(fixture):
+    _, _, _, write = fixture
+    refs = write('## The two client generator configurations\n\nBoth run the generator.\n\n'
+                 '| Key | `frontend/one.json` (first) | `tools/two.json` (second) |\n'
+                 '|---|---|---|\n| `output` | `generated/client` | `out/client` |\n\n'
+                 '## What the client generator writes\n\n'
+                 '- `shared.ts` re-exports the models.\n'
+                 '- `one.ts` (first) or `two.ts` (second) is the service.\n\n'
+                 '## Other files\n\nRead `shared.ts`.')
+    shared, other = [ref for ref in refs if ref.reference == 'shared.ts']
+    one, = [ref for ref in refs if ref.reference == 'one.ts']
+    two, = [ref for ref in refs if ref.reference == 'two.ts']
+    assert not other.output_sources
+    files = {'frontend/one.json': '{"output":"generated/client"}', 'tools/two.json': '{"output":"out/client"}',
+             'frontend/generated/client/shared.ts': '', 'frontend/generated/client/one.ts': '',
+             'tools/out/client/two.ts': '', 'elsewhere/shared.ts': ''}
+    repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
+    assert not drift.resolve(shared, repos)
+    assert not drift.resolve(other, repos)
+    assert drift.resolve(one, repos)
+    assert drift.resolve(two, repos)
+    repos.values['mimukodik/agent-native'] = repository({**files, 'tools/out/client/shared.ts': ''})
+    assert drift.resolve(shared, repos)
+    repos.values['mimukodik/agent-native'] = repository({k:v for k,v in files.items() if k != 'tools/two.json'})
+    assert not drift.resolve(shared, repos)
+
+
+def test_historical_quoted_paths_preserve_source_and_positive_assertions(fixture):
+    _, _, _, write = fixture
+    refs = write('Written before implementation: `docs/testing.md` records "Playwright under `historical/e2e/`, written only by". '
+                 'Read `current/e2e/`. [old citation](old/e2e/)')
+    assert not any(ref.reference == 'historical/e2e/' for ref in refs)
+    source, = [ref for ref in refs if ref.reference == 'docs/testing.md']
+    current, = [ref for ref in refs if ref.reference == 'current/e2e/']
+    link, = [ref for ref in refs if ref.reference == 'old/e2e/']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/testing.md': ''}),
+                              drift.OVERLAY: repository({})})
+    assert not drift.resolve(source, repos)
+    assert not drift.resolve(current, repos)
+    assert not drift.resolve(link, repos)
+
+
+@pytest.mark.parametrize('header,row', [
+    ('| Name | `frontend/one.json` |', '| `output` | `generated/client` |'),
+    ('| Key | frontend/one.json |', '| `output` | `generated/client` |'),
+    ('| Key | `frontend/one.json` |', '| `output` | maybe `generated/client` |'),
+])
+def test_config_output_table_requires_explicit_shape(fixture, header, row):
+    _, _, _, write = fixture
+    refs = write(header + '\n|---|---|\n' + row)
+    ref, = [ref for ref in refs if ref.reference == 'generated/client']
+    assert not ref.output_sources
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'frontend/one.json': '{"output":"generated/client"}', 'frontend/generated/client/api.ts': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_generator_output_context_does_not_override_explicit_root(fixture):
+    _, _, _, write = fixture
+    refs = write('## The two client generator configurations\n\nBoth run the generator.\n\n'
+                 '| Key | `frontend/one.json` (first) | `tools/two.json` (second) |\n'
+                 '|---|---|---|\n| `output` | `generated/client` | `out/client` |\n\n'
+                 '## What the client generator writes\n\n'
+                 'Read `shared.ts` from the repository root.')
+    ref, = [ref for ref in refs if ref.reference == 'shared.ts']
+    assert not ref.output_sources
+    repos = FakeRepositories({'mimukodik/agent-native': repository({
+        'frontend/one.json': '{"output":"generated/client"}', 'tools/two.json': '{"output":"out/client"}',
+        'frontend/generated/client/shared.ts': '', 'tools/out/client/shared.ts': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_historical_quote_does_not_hide_repeated_current_quote(fixture):
+    _, _, _, write = fixture
+    refs = write('Written before implementation: `docs/old.md` records "use `old/file.ts`". '
+                 'The current document records "use `old/file.ts`".')
+    ref, = [ref for ref in refs if ref.reference == 'old/file.ts']
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/file.ts': ''})}))
+
+
+def test_literal_bare_catalogue_identity_keeps_root_default(fixture):
+    _, _, _, write = fixture
+    refs = write('# Sources\n- `README.md`\n- `first/README.md`\n- `second/README.md`\n\n# Checks\nRead `README.md`.')
+    ref, = [ref for ref in refs if ref.reference == 'README.md' and ref.line > 6]
+    assert not ref.ambiguous and ref.value == 'README.md'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'first/README.md': '', 'second/README.md': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({'README.md': ''})
+    assert drift.resolve(ref, repos)
+
+
+def test_explicit_the_root_precedes_token_among_full_targets(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('The root `settings.json` and area files `first/settings.json`, `second/settings.json` configure this.')
+            if ref.reference == 'settings.json']
+    assert not ref.ambiguous and ref.value == 'settings.json'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'first/settings.json': '', 'second/settings.json': ''})})
+    assert not drift.resolve(ref, repos)
+
+
+def test_workflow_checkout_path_is_repository_root_only_for_own_job(fixture):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Workflow `.github/workflows/build.yml` runs `app/check.py`.')
+            if ref.reference == 'app/check.py']
+    source = ('jobs:\n  publish:\n    steps:\n      - uses: actions/checkout@v1\n'
+              '        with:\n          path: trusted\n'
+              '      - run: python app/check.py\n        working-directory: trusted\n')
+    files = {'.github/workflows/build.yml': source, 'elsewhere/check.py': ''}
+    repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({**files, 'app/check.py': ''})
+    assert drift.resolve(ref, repos)
+    foreign = source.replace('path: trusted', 'repository: vendor/other\n          path: trusted')
+    repos.values['mimukodik/agent-native'] = repository({**files, '.github/workflows/build.yml': foreign, 'app/check.py': ''})
+    assert not drift.resolve(ref, repos)
+    other_job = source.replace('      - run:', '  other:\n    steps:\n      - run:')
+    repos.values['mimukodik/agent-native'] = repository({**files, '.github/workflows/build.yml': other_job, 'app/check.py': ''})
+    assert not drift.resolve(ref, repos)
+
+
+@pytest.mark.parametrize('text,token', [
+    ('The ignore pattern `generated/**` accompanies a CI check of `tests/real.ts`.', 'tests/real.ts'),
+    ('The diagnostic is `runner.sh: no free slot`, while CI executes `runner.sh`.', 'runner.sh'),
+    ('The selector `tests/absent.ts` selects no spec, while CI executes `tests/real.ts`.', 'tests/real.ts'),
+])
+def test_classification_is_local_to_exact_token_occurrence(fixture, text, token):
+    _, _, _, write = fixture
+    refs = [ref for ref in write(text) if ref.reference == token]
+    assert refs
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token.rsplit('/', 1)[-1]: ''})})
+    assert all(not drift.resolve(ref, repos) for ref in refs)
+
+
+def test_bare_catalogue_identity_survives_full_citations_in_same_paragraph(fixture):
+    _, _, _, write = fixture
+    refs = write('# Sources\n- `README.md`\n- `first/README.md`\n- `second/README.md`\n\n'
+                 '# Check\n`README.md` explains startup; `first/README.md` explains one app and `second/README.md` explains another.')
+    ref, = [ref for ref in refs if ref.reference == 'README.md' and ref.line > 6]
+    assert not ref.ambiguous and ref.value == 'README.md'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'first/README.md': '', 'second/README.md': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({'README.md': '', 'first/README.md': '', 'second/README.md': ''})
+    assert drift.resolve(ref, repos)
+
+
+@pytest.mark.parametrize('definition', [
+    '# helper.py\n\n`module/helper.py` is the validation command.',
+    '- **`helper.py`.** Update `module/helper.py` when validation changes.',
+])
+def test_explicit_filename_definition_binds_other_sections(fixture, definition):
+    _, _, _, write = fixture
+    refs = write(definition + '\n\n# Running\nRun `helper.py`.')
+    ref = [ref for ref in refs if ref.reference == 'helper.py'][-1]
+    assert ref.value == 'module/helper.py'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'helper.py': '', 'elsewhere/helper.py': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({'module/helper.py': ''})
+    assert drift.resolve(ref, repos)
+    explicit = [ref for ref in write(definition + '\n\n# Running\nRead `helper.py` from the repository root.')
+                if ref.reference == 'helper.py'][-1]
+    assert not drift.resolve(explicit, repos)
+
+
+def test_filename_heading_without_definition_does_not_create_alias(fixture):
+    _, _, _, write = fixture
+    refs = write('# helper.py\n\nRead `module/helper.py`.\n\n# Running\nRun `helper.py`.')
+    ref = [ref for ref in refs if ref.reference == 'helper.py'][-1]
+    assert ref.value == 'helper.py'
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'module/helper.py': ''})}))
+
+
+def test_conflicting_filename_definitions_do_not_choose_existing_target(fixture):
+    _, _, _, write = fixture
+    refs = write('- **`helper.py`.** Update `first/helper.py`.\n\n'
+                 '- **`helper.py`.** Update `second/helper.py`.\n\n# Running\nRun `helper.py`.')
+    ref = [ref for ref in refs if ref.reference == 'helper.py'][-1]
+    assert ref.ambiguous
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'first/helper.py': '', 'helper.py': ''})}))
+
+
+def test_containing_directory_abbreviation_uses_complete_path_components(fixture):
+    _, _, _, write = fixture
+    refs = write('The entry point is `frontend/packages/core/src/main.ts`; inspect `packages/core/src/`.')
+    ref, = [ref for ref in refs if ref.reference == 'packages/core/src/']
+    assert ref.value == 'frontend/packages/core/src'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/packages/core/src/main.ts': ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({'frontend/packages/core/src/main.ts': ''})
+    assert drift.resolve(ref, repos)
+    explicit, = [ref for ref in write('The entry is `frontend/packages/core/src/main.ts`; read `packages/core/src/` from the repository root.')
+                 if ref.reference == 'packages/core/src/']
+    assert not drift.resolve(explicit, repos)
+
+
+def test_conflicting_containing_directories_remain_ambiguous(fixture):
+    _, _, _, write = fixture
+    refs = write('See `first/packages/core/src/main.ts`, `second/packages/core/src/main.ts` and `packages/core/src/`.')
+    ref, = [ref for ref in refs if ref.reference == 'packages/core/src/']
+    assert ref.ambiguous
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'packages/core/src/main.ts': '', 'first/packages/core/src/main.ts': ''})}))
+
+
+def test_named_files_under_explicit_glob_bind_only_matching_names(fixture):
+    _, _, _, write = fixture
+    refs = write('All three `module/tests/*.py` checks run the same way, `one.py`, `two.py` and `settings.json`.')
+    one, = [ref for ref in refs if ref.reference == 'one.py']
+    settings, = [ref for ref in refs if ref.reference == 'settings.json']
+    assert one.value == 'module/tests/one.py'
+    assert settings.value == 'settings.json'
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'module/tests/two.py': '', 'elsewhere/one.py': '', 'module/tests/settings.json': ''})})
+    assert not drift.resolve(one, repos)
+    assert not drift.resolve(settings, repos)
+    repos.values['mimukodik/agent-native'] = repository({'module/tests/one.py': ''})
+    assert drift.resolve(one, repos)
+
+
+@pytest.mark.parametrize('description,token', [
+    ("The matcher is `http.get('*/api/v1/cart', handler)`.", '*/api/v1/cart'),
+    ('No path with an `admin/` or `storefront/` segment is allowed.', 'admin/'),
+    ('Every `unicorn/*` and `sonarjs/*` rule is switched off.', 'unicorn/*'),
+])
+def test_contextual_identifier_fragments_preserve_explicit_uses(fixture, description, token):
+    _, _, _, write = fixture
+    assert not any(ref.reference == token for ref in write(description))
+    refs = [ref for ref in write(description + '\nRead `' + token + '`.\n[required](' + token + ')') if ref.reference == token]
+    if '*' in token:
+        assert refs == []
+        return
+    assert len(refs) == 2
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token.rstrip('/').rsplit('/', 1)[-1]: ''}), drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(ref, repos) for ref in refs)
+
+
+def test_diagnostic_basename_is_not_resurrected_by_full_command_target(fixture):
+    _, _, _, write = fixture
+    description = 'The diagnostic is `stack.sh: no free slots`, while `deploy/stack.sh slots` lists the state.'
+    refs = write(description)
+    assert not any(ref.reference == 'stack.sh' for ref in refs)
+    refs = write(description + '\n\nRead `stack.sh`.')
+    bare, = [ref for ref in refs if ref.reference == 'stack.sh']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'deploy/stack.sh': '', 'elsewhere/stack.sh': ''})})
+    assert not drift.resolve(bare, repos)
+
+
+def test_normalized_dot_relative_assertions_keep_occurrence_identity(fixture):
+    _, _, _, write = fixture
+    refs = write('Read `./config/settings.json` from the repository root.')
+    ref, = [ref for ref in refs if ref.reference == 'config/settings.json']
+    assert ref.assert_path and ref.value == 'config/settings.json'
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'other/config/settings.json': ''})}))
+
+
+@pytest.mark.parametrize('declaration', [
+    'The wrapper creates the gitignored `.env` from `deploy/.env.example`.',
+    'The `.env` creation uses `deploy/.env.example`.',
+])
+def test_declared_generated_resource_keeps_inputs_and_explicit_assertions(fixture, declaration):
+    _, _, _, write = fixture
+    refs = write(declaration + '\n\nLater Compose reads that `.env`.')
+    assert not any(ref.reference == '.env' for ref in refs)
+    template, = [ref for ref in refs if ref.reference == 'deploy/.env.example']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/.env.example': ''}), drift.OVERLAY: repository({})})
+    assert not drift.resolve(template, repos)
+    refs = write(declaration + '\n\nRead `.env`. The root `.env` is required.\n[required](.env)')
+    required = [ref for ref in refs if ref.reference == '.env']
+    assert len(required) == 2
+    assert all(not drift.resolve(ref, repos) for ref in required)
+
+
+@pytest.mark.parametrize('declaration', [
+    'The warning is used when this run wrote no `result.json`.',
+    'The `result.json` a full unit run leaves is a report.',
+])
+def test_runtime_report_declaration_preserves_later_checkout_assertion(fixture, declaration):
+    _, _, _, write = fixture
+    assert not any(ref.reference == 'result.json' for ref in write(declaration))
+    refs = write(declaration + '\n\nRead `result.json`.\n[required](result.json)')
+    required = [ref for ref in refs if ref.reference == 'result.json']
+    assert len(required) == 2
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/result.json': ''}), drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(ref, repos) for ref in required)
+
+
+@pytest.mark.parametrize('text,token,expected', [
+    ('The app (`frontend/app/`, except its `public/media/`) owns the view.', 'public/media/', 'frontend/app/public/media'),
+    ('`frontend/public/` holds the files copied by the build: `worker.js`. Its `media/` folder is separate.', 'worker.js', 'frontend/public/worker.js'),
+    ('`frontend/public/` holds the files copied by the build: `worker.js`. Its `media/` folder is separate.', 'media/', 'frontend/public/media'),
+])
+def test_explicit_possessive_container_validates_missing_target(fixture, text, token, expected):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write(text) if ref.reference == token]
+    assert ref.value == expected
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token.rstrip('/').rsplit('/', 1)[-1]: ''})})
+    assert not drift.resolve(ref, repos)
+    repos.values['mimukodik/agent-native'] = repository({expected: ''})
+    assert drift.resolve(ref, repos)
+
+
+def test_possessive_container_conflict_and_later_assertion_keep_root_default(fixture):
+    _, _, _, write = fixture
+    refs = write('The apps (`first/` and `second/`, except its `media/`) own the view.')
+    ref, = [ref for ref in refs if ref.reference == 'media/']
+    assert ref.ambiguous
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({'first/media/file.png': '', 'media/file.png': ''})}))
+    refs = write('`frontend/public/` holds the files copied by the build: `worker.js`; read `settings.json`.')
+    root, = [ref for ref in refs if ref.reference == 'settings.json']
+    assert root.value == 'settings.json'
+    assert not drift.resolve(root, FakeRepositories({'mimukodik/agent-native': repository({'frontend/public/settings.json': ''})}))
+
+
+@pytest.mark.parametrize('case', json.loads(
+    (Path(__file__).parent / 'fixtures/skill-drift-classes.json').read_text()),
+    ids=lambda case: case['class'])
+def test_nonpath_class_rules_keep_explicit_missing_assertions(fixture, case):
+    _, _, _, write = fixture
+    refs = write(case['text'])
+    assert not set(case['excluded']) & {ref.reference for ref in refs}
+    assert set(case['inputs']) <= {ref.reference for ref in refs}
+    protected = case['protected']
+    refs = write(case['text'] + '\n\nRead `' + protected + '`.\n' +
+                 'Read `missing.ts`. Root-relative `root-missing.ts`.\n' +
+                 '[required](linked-missing.ts)\n')
+    controls = {protected, 'missing.ts', 'root-missing.ts', 'linked-missing.ts'}
+    observed = [ref for ref in refs if ref.reference in controls]
+    assert {ref.reference for ref in observed} == controls
+    repos = FakeRepositories({'mimukodik/agent-native': repository({}), drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(ref, repos) for ref in observed)
+
+
+def test_nine_vendored_mibolt_targets_are_disabled_until_ber_715():
+    mapping = json.loads((SCRIPT.parent / 'lib/skill-drift-targets.json').read_text())
+    vendored = {path.name for path in (SCRIPT.parent.parent / '.agents/skills').glob('mibolt-*') if path.is_dir()}
+    assert len(vendored) == 9
+    assert all(mapping['skills'][name] is None for name in vendored)
+    assert 'BER-715' in mapping['skip_reasons']['mibolt-*']

@@ -12,26 +12,44 @@
     "git-commit": null,
     "impeccable": null,
     "issue-to-records": null,
-    "mibolt-admin-frontend": "mimukodik/mi-bolt",
-    "mibolt-backend-code-standards": "mimukodik/mi-bolt",
-    "mibolt-commerce-backend": "mimukodik/mi-bolt",
-    "mibolt-cross-package-changes": "mimukodik/mi-bolt",
-    "mibolt-frontend-code-standards": "mimukodik/mi-bolt",
-    "mibolt-project-map": "mimukodik/mi-bolt",
-    "mibolt-shop-frontend": "mimukodik/mi-bolt",
-    "mibolt-verification": "mimukodik/mi-bolt",
-    "mibolt-workspace-ops": "mimukodik/mi-bolt",
+    "mibolt-admin-frontend": null,
+    "mibolt-backend-code-standards": null,
+    "mibolt-commerce-backend": null,
+    "mibolt-cross-package-changes": null,
+    "mibolt-frontend-code-standards": null,
+    "mibolt-project-map": null,
+    "mibolt-shop-frontend": null,
+    "mibolt-verification": null,
+    "mibolt-workspace-ops": null,
     "portal-delivery": "dhammaorg/identity-server",
     "ux-verification": null
   },
   "personas": "mimukodik/porta",
   "check_sections": {
-    "porta": ["mimukodik/porta"],
-    "muhely": ["mimukodik/muhely"],
-    "agent-native": ["mimukodik/agent-native"],
-    "berek": ["mimukodik/berek"],
-    "sites, compass": ["mimukodik/sites", "mimukodik/compass"],
-    "mimukodik-overlay": ["mimukodik/mimukodik-overlay"],
-    "legroom": ["mimukodik/legroom"]
+    "porta": [
+      "mimukodik/porta"
+    ],
+    "muhely": [
+      "mimukodik/muhely"
+    ],
+    "agent-native": [
+      "mimukodik/agent-native"
+    ],
+    "berek": [
+      "mimukodik/berek"
+    ],
+    "sites, compass": [
+      "mimukodik/sites",
+      "mimukodik/compass"
+    ],
+    "mimukodik-overlay": [
+      "mimukodik/mimukodik-overlay"
+    ],
+    "legroom": [
+      "mimukodik/legroom"
+    ]
+  },
+  "skip_reasons": {
+    "mibolt-*": "Verbatim pinned copies owned by mimukodik/mi-bolt; overlay drift checks are disabled until BER-715 deletes these nine vendored skills: https://linear.app/3px/issue/BER-715/pixi-does-not-load-the-agent-config-of-the-repository-it-works-in"
   }
 }
