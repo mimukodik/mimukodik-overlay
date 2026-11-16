@@ -29,7 +29,7 @@ image by hand; the candidate pipeline builds only from `deploy/compose.yaml`
 (`.github/workflows/candidate.yml`, "Build both images from the Compose definition").
 
 - **`mi-bolt-web`**, `frontend/Dockerfile`. The build stage runs `npm ci`,
-  copies the `catalog` context's `catalog.json` to where the admin mock seed
+  copies the `catalog` context's `data/catalog/catalog.json` to where the admin mock seed
   imports it from, builds the storefront, the payment app and the admin in
   their `production` configuration, and runs `check-dist-free-of.mjs` on all
   three so no MSW code ships (`frontend/Dockerfile`, "AS build"). The runtime stage is
@@ -99,7 +99,7 @@ The candidate pipeline treats the build definition as a contract. A change to a
   `context`, `dockerfile` or `additional_contexts` differ from the expected
   set. `Publish Candidate` runs the default branch's copy of that file, so a
   pull request that changes a build context is not published until the matching
-  `publish.py` change is on `main`.
+  `deploy/candidate/publish.py` change is on `main`.
 - `.github/workflows/candidate.yml` ("Build both images from the Compose definition") builds with `docker buildx bake` and
   grants each context directory with `--allow fs.read=…`; a new context
   directory needs its own grant there.
@@ -156,30 +156,30 @@ at `.github/workflows/candidate.yml` ("Check candidate provenance and app chart"
 `.github/workflows/candidate.yml` ("Test the worktree stack script"),
 `.github/workflows/candidate.yml` ("Test the preview wait command") and
 `.github/workflows/candidate.yml` ("Test the preview deployment reporter");
-`check-chart.py`, `test-candidate.py`, `test-stack.py`, `test-preview-wait.py`
-and `test-github-deployment.py` also state theirs in their docstring.
+`deploy/tests/check-chart.py`, `deploy/tests/test-candidate.py`, `deploy/tests/test-stack.py`, `deploy/tests/test-preview-wait.py`
+and `deploy/tests/test-github-deployment.py` also state theirs in their docstring.
 
-- `check-chart.py` is the only one with a mise task: `mise run deploy:check`
+- `deploy/tests/check-chart.py` is the only one with a mise task: `mise run deploy:check`
   (`mise.toml`, "Lint and inspect the MiBolt Helm app chart"). It runs `helm lint` and `helm template` with synthetic
   values, then asserts the exact resource set, the commerce `envFrom` and `env`
   entries, the web `BACKEND_ORIGIN`, the probe paths, the Ingress and TLS shape
   (`deploy/tests/check-chart.py`, "unexpected chart resources"), published-version labels, and six
   rejection cases (`deploy/tests/check-chart.py`, "chart accepted {description}"). It writes only to a
   temporary directory.
-- `test-candidate.py` and `test-stable-release.py` import `inputs.py`,
-  `publish.py` and `stable_smoke.py` from
+- `deploy/tests/test-candidate.py` and `deploy/tests/test-stable-release.py` import `deploy/candidate/inputs.py`,
+  `deploy/candidate/publish.py` and `deploy/candidate/stable_smoke.py` from
   `deploy/candidate/`; `deploy/candidate/build_metadata.py` has no test.
-- `test-preview-wait.py` drives `deploy/candidate/preview_wait.py` against
+- `deploy/tests/test-preview-wait.py` drives `deploy/candidate/preview_wait.py` against
   scripted GitHub and preview answers, and makes no network call.
-- `test-github-deployment.py` drives `deploy/candidate/github_deployment.py`
+- `deploy/tests/test-github-deployment.py` drives `deploy/candidate/github_deployment.py`
   against an in-memory GitHub deployment API with `preview_wait`'s wait
   replaced, and makes no network call.
-- `test-stack.py` covers `deploy/stack.sh` in a throwaway git repository with a
+- `deploy/tests/test-stack.py` covers `deploy/stack.sh` in a throwaway git repository with a
   fake Compose wrapper, and never runs Docker
   (`deploy/tests/test-stack.py`, "Focused checks for deploy/stack.sh").
 
 **`mise run deploy:check` needs `helm` and `uv` on the PATH.** The root
-`mise.toml` pins only Node and Java (`mise.toml`, "[tools]"), and `check-chart.py`
+`mise.toml` pins only Node and Java (`mise.toml`, "[tools]"), and `deploy/tests/check-chart.py`
 calls `helm` as a subprocess (`deploy/tests/check-chart.py`, "def helm"). CI installs
 Helm and uv with setup actions (`.github/workflows/candidate.yml`, "astral-sh/setup-uv";
 `.github/workflows/candidate.yml`, "azure/setup-helm"). The root task

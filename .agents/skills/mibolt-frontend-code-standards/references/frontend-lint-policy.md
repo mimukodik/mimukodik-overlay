@@ -3,7 +3,7 @@
 The detail behind section 5 of `SKILL.md`: which block of the ESLint config
 reaches which files, the options each rule runs with, which written Angular
 and TypeScript rules no tool checks, and what the relax pass switched off.
-Globs are quoted as the config writes them, relative to `frontend/`. The effective values were read
+Quoted configuration globs retain the config spelling; standalone path citations below use repository-relative paths, including expanded configuration patterns. The effective values were read
 with `npx eslint --print-config`; when the config has changed,
 read the rule again with that command rather than trusting this file. In that
 output the severity is 0 off, 1 warn, 2 error, and only 2 changes the exit code
@@ -26,11 +26,11 @@ output the severity is 0 off, 1 warn, 2 error, and only 2 changes the exit code
 | Block of `frontend/eslint.config.mjs` | Files | What the block adds |
 | --- | --- | --- |
 | `frontend/eslint.config.mjs` ("security.configs.recommended") | every linted file | `security.configs.recommended`, whose rules run as warnings, minus `detect-object-injection` and `detect-non-literal-fs-filename` |
-| `frontend/eslint.config.mjs` ("dist/**") | none | the ignore list: build output, the two generated clients (`frontend/eslint.config.mjs`, "Generated OpenAPI client"), the Vitest configs, `tsconfig*.json`, `docs/**`, `.angular/**`, `public/**` |
+| `frontend/eslint.config.mjs` ("dist/**") | none | the ignore list: build output, the two generated clients (`frontend/eslint.config.mjs`, "Generated OpenAPI client"), the Vitest configs, `tsconfig*.json`, `docs/**`, `.angular/**`, `frontend/public/**` |
 | `frontend/eslint.config.mjs` ("files: ['projects/**/*.ts']") | `projects/**/*.ts` | the type-aware presets and rules of section 2, with `projectService` |
 | `frontend/eslint.config.mjs` ("files: ['tests/**/*.ts']") | `tests/**/*.ts` | `recommended` presets only: `tests/` belongs to no tsconfig, so no type-aware rule runs there |
 | `frontend/eslint.config.mjs` ("files: ['projects/**/*.ts', 'tests/**/*.ts']") | `projects/**/*.ts`, `tests/**/*.ts` | the shared rules of section 3 |
-| `frontend/eslint.config.mjs` ("files: ['e2e/**/*.ts', 'playwright.config.ts']") | `e2e/**/*.ts`, `playwright.config.ts` | the Playwright rules of section 5; `e2e/seed.spec.ts` is taken out of that block, so ESLint parses it with its default JavaScript parser and runs only the `security/*` warnings and the coverage-pragma ban on it |
+| `frontend/eslint.config.mjs` ("files: ['e2e/**/*.ts', 'playwright.config.ts']") | `e2e/**/*.ts`, `frontend/playwright.config.ts` | the Playwright rules of section 5; `frontend/e2e/seed.spec.ts` is taken out of that block, so ESLint parses it with its default JavaScript parser and runs only the `security/*` warnings and the coverage-pragma ban on it |
 | `frontend/eslint.config.mjs` ("const CROSS_APP_IMPORT_MESSAGE =") | each app | the import boundaries of section 4, and the admin assertion ban |
 | `frontend/eslint.config.mjs` ("files: ['tests/contract/admin-tags.ts', 'tests/contract/sdk-split.spec.ts']") | `tests/contract/admin-tags.ts`, `tests/contract/sdk-split.spec.ts` | the assertion ban |
 | `frontend/eslint.config.mjs` ("Test policy: a focused") | `projects/**/*.spec.ts`, `tests/**/*.ts` | the test policy |
@@ -41,7 +41,7 @@ output the severity is 0 off, 1 warn, 2 error, and only 2 changes the exit code
 The config says which rules apply to a file; `frontend/angular.json` says which
 files `ng lint` visits, per project `lintFilePatterns`:
 
-- storefront, `frontend/angular.json` ("playwright.config.ts"): its own `src/`, plus `tests/**/*.ts`, `e2e/**/*.ts` and `playwright.config.ts`, so the whole of `frontend/tests/` and `frontend/e2e/` is linted under the storefront's target;
+- storefront, `frontend/angular.json` ("playwright.config.ts"): its own `frontend/projects/storefront/src/`, plus `tests/**/*.ts`, `e2e/**/*.ts` and `frontend/playwright.config.ts`, so the whole of `frontend/tests/` and `frontend/e2e/` is linted under the storefront's target;
 - demo-payment `frontend/angular.json` ("projects/demo-payment/**/*.ts"), admin `frontend/angular.json` ("projects/admin/**/*.ts"), `core-api` `frontend/angular.json` ("projects/core-api/**/*.ts"), `shop-mocks` `frontend/angular.json` ("projects/shop-mocks/**/*.ts");
 - `shop-api` `frontend/angular.json` ("projects/shop-api/**/*.ts"), where the only hand-written source is `frontend/projects/shop-api/src/public-api.ts` and the rest is ignored as generated.
 
@@ -87,9 +87,9 @@ The rules switched off in this block (`frontend/eslint.config.mjs`, "no-magic-nu
 ## 5. Tests, coverage pragmas and end-to-end files
 
 - **Test policy** (`frontend/eslint.config.mjs`, "const TEST_POLICY_SYNTAX", applied at `frontend/eslint.config.mjs` ("Test policy: a focused")): `only`, `skip`, `todo`, `fails`, `skipIf` and `runIf` are banned as a property, as a computed key, and when destructured, on `projects/**/*.spec.ts` and `tests/**/*.ts`.
-- **Coverage pragmas** (`frontend/eslint.config.mjs`, "no-warning-comments"): a comment containing `v8 ignore`, `istanbul ignore` or `c8 ignore` anywhere is an error in `projects/`, `tests/` and `e2e/`.
+- **Coverage pragmas** (`frontend/eslint.config.mjs`, "no-warning-comments"): a comment containing `v8 ignore`, `istanbul ignore` or `c8 ignore` anywhere is an error in `frontend/projects/`, `tests/` and `e2e/`.
 - **`frontend/tests/`** keeps `no-explicit-any` (from `recommended`) but runs no type-aware rule, so `strict-boolean-expressions` and the `no-unsafe-*` rules do not reach it.
-- **`frontend/e2e/` and `frontend/playwright.config.ts`** (`frontend/eslint.config.mjs`, "files: ['e2e/**/*.ts', 'playwright.config.ts']"): `recommended` presets, type-aware parsing, `playwright/no-focused-test`, `playwright/no-skipped-test` allowing the conditional `test.skip(condition, reason)`, `test` imported from `e2e/fixtures/coverage` rather than `@playwright/test` (lifted inside `e2e/fixtures/**`), and no `page.reload()` or `waitForTimeout()`. `e2e/seed.spec.ts` is the conventions file the specs follow rather than a test.
+- **`frontend/e2e/` and `frontend/playwright.config.ts`** (`frontend/eslint.config.mjs`, "files: ['e2e/**/*.ts', 'playwright.config.ts']"): `recommended` presets, type-aware parsing, `playwright/no-focused-test`, `playwright/no-skipped-test` allowing the conditional `test.skip(condition, reason)`, `test` imported from `frontend/e2e/fixtures/coverage.ts` rather than `@playwright/test` (lifted inside `e2e/fixtures/**`), and no `page.reload()` or `waitForTimeout()`. `frontend/e2e/seed.spec.ts` is the conventions file the specs follow rather than a test.
 
 ## 6. Templates
 
@@ -104,8 +104,8 @@ The rules switched off in this block (`frontend/eslint.config.mjs`, "no-magic-nu
 | Written rule | Checked by |
 | --- | --- |
 | strict type checking (`SKILL.md`, "Types") | tsc: `strict` and the flags at `frontend/tsconfig.json` ("compilerOptions") |
-| infer a type where it is obvious (`SKILL.md`, "Types") | `no-inferrable-types` under `projects/`, for an annotation on a number, string or boolean initialiser; `explicit-function-return-type` requires return types, a recorded conflict |
-| avoid `any`, `unknown` when the type is uncertain (`SKILL.md`, "Types") | `no-explicit-any` in every linted TypeScript file except `e2e/seed.spec.ts` (section 1); `$any()` by the template `no-any` |
+| infer a type where it is obvious (`SKILL.md`, "Types") | `no-inferrable-types` under `frontend/projects/`, for an annotation on a number, string or boolean initialiser; `explicit-function-return-type` requires return types, a recorded conflict |
+| avoid `any`, `unknown` when the type is uncertain (`SKILL.md`, "Types") | `no-explicit-any` in every linted TypeScript file except `frontend/e2e/seed.spec.ts` (section 1); `$any()` by the template `no-any` |
 | no `as`, `satisfies` only where the value already matches (`SKILL.md`, "Types") | `consistent-type-assertions` with `assertionStyle: 'never'` in `projects/admin/**/*.ts` and two contract files only; elsewhere written only, a recorded conflict (register C1) |
 | existing type guards first, one written when none fits; generic interfaces (`SKILL.md`, "Types") | written only |
 | standalone, no `standalone: true` (`SKILL.md`, "Angular") | `prefer-standalone` reports `standalone: false` only; `standalone: true` is written only |

@@ -53,11 +53,11 @@ are described under "What a check writes or starts" below.
   to `build/` in `backend/services/commerce/`. The coverage verification reads
   every `*.exec` it finds in `build/jacoco/`
   (`backend/services/commerce/build.gradle`, "def jacocoExecFiles").
-- **The database.** `smoke.sh` creates carts and orders in whatever backend it
+- **The database.** `backend/services/commerce/scripts/smoke.sh` creates carts and orders in whatever backend it
   calls.
 - **`mise run verify`** writes the coverage reports, the build output, the
   generated clients and the Gradle output above, and binds port 4299; it runs
-  neither `smoke.sh` nor `mise run deploy:check` (`mise.toml`, "[tasks.verify]"). It can
+  neither `backend/services/commerce/scripts/smoke.sh` nor `mise run deploy:check` (`mise.toml`, "[tasks.verify]"). It can
   also leave a tracked file outside the change modified, so read
   `git status --short` after it. It runs its checks one after another,
   `contracts:check` first and then the rest in its `run` list in order, and
@@ -98,21 +98,21 @@ header in `scripts/checks-for-changed-paths.py` is the full usage text.
   `$GITHUB_*` variable.
 
 An excerpt of a real run with `--paths contracts/commerce/openapi.yaml`,
-shortened at `…`:
+shortened at `…`, with workflow and manifest paths expanded to repository-relative citations:
 
 ```text
 changed paths (1)
   - contracts/commerce/openapi.yaml
 
 component frontend <- 1 path(s) (first match: contracts/**)
-  workflow frontend.yml
+  workflow .github/workflows/frontend.yml
   job "lint" (dir frontend, needs none)
     run: npm ci
     run: npm run lint
-      package.json script "lint": ng lint
+      frontend/package.json script "lint": ng lint
   …
 component contracts <- 1 path(s) (first match: contracts/**)
-  workflow contracts.yml
+  workflow .github/workflows/contracts.yml
   job "check" (dir ., needs none)
     run: mise -C contracts install
     run: mise -C contracts run check
@@ -200,7 +200,7 @@ version `mise.toml` ("node =") pins and whatever its gate needs, in the rows bel
   its console output on, and the count line
   `backend/services/commerce/build.gradle` ("logger.lifecycle(") logs; each project's
   `coverage-summary.json`, which the `json-summary` entry of its
-  `coverageReporters` writes to the directory its `vitest.config.ts` names;
+  `coverageReporters` writes to the directory its `frontend/projects/storefront/vitest.config.ts` and `frontend/projects/admin/vitest.config.ts` and `frontend/projects/demo-payment/vitest.config.ts` and `frontend/projects/core-api/vitest.config.ts` and `frontend/projects/shop-mocks/vitest.config.ts` names;
   and the JUnit XML under `build/test-results/` in
   `backend/services/commerce/`.
 

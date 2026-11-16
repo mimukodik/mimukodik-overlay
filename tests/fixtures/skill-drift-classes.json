@@ -1,0 +1,56 @@
+[
+  {
+    "class": "examples",
+    "text": "**The file lists.** Formatter takes `.prettierrc`; a file neither takes, such as `Dockerfile`, goes in the other list.\n\nA script or `package.json` script is named for its action.\n\n`config/routing.json` rejects builds whose `context`, `dockerfile` or `additional_contexts` differ.\n\nThe ignore list: build output and `public/**`.\n\nThe coverage selector `com/example/api/**` names generated classes.\n\n`'legacy/tasks/**'` is listed in filters and `git ls-files legacy/tasks` lists no file: the pattern matches no tracked path today.\n\nThe invalid selector (`src/ui/\u2026`) selects nothing.\n\nRead `projects/**/*.ts` and [pattern](missing/*.ts).\n",
+    "excluded": [
+      ".prettierrc",
+      "Dockerfile",
+      "package.json",
+      "dockerfile",
+      "public/**",
+      "com/example/api/**",
+      "legacy/tasks/**",
+      "legacy/tasks",
+      "src/ui/",
+      "projects/**/*.ts",
+      "missing/*.ts"
+    ],
+    "inputs": [
+      "config/routing.json"
+    ],
+    "protected": "package.json"
+  },
+  {
+    "class": "diagnostics",
+    "text": "| Document | Currency |\n|---|---|\n| `docs/current.md` | written before implementation: `docs/source.md` (\"Old browser tests under `old/e2e/`; never executed\") |\n| `docs/decisions/` | Paths predate the move: `docs/decision.md` (\"old contract; old backend\") names the contract as `old/api.yaml` |\n\nAn excerpt of a real run:\n\n```text\nworkflow old-workflow.yml\n  report old-result.json\n```\n",
+    "excluded": [
+      "old/e2e/",
+      "old/api.yaml",
+      "old-workflow.yml",
+      "old-result.json"
+    ],
+    "inputs": [
+      "docs/current.md",
+      "docs/source.md",
+      "docs/decision.md"
+    ],
+    "protected": "old/api.yaml"
+  },
+  {
+    "class": "generated outputs",
+    "text": "The importer caches data in a `.cache/` directory beside it, which exists only after a run.\n\n**Gradle output.** Test reports, `jacoco/*.exec`, and the jar go to `build/`; verification consumes `build/jacoco/`.\n\nDirectories exist only after an install or a run (`build/`).\n\nThe generator reads `templates/schema.yaml` and writes a derived copy to the build directory's `openapi/generated.yaml`.\n\nHashed build output is immutable; a missing file is never `index.html`.\n\nRoutes each fall back to their own `index.html`.\n\nThe JUnit XML under `build/reports/` is produced by tests.\n",
+    "excluded": [
+      ".cache/",
+      "jacoco/*.exec",
+      "build/",
+      "build/jacoco/",
+      "openapi/generated.yaml",
+      "index.html",
+      "build/reports/"
+    ],
+    "inputs": [
+      "templates/schema.yaml"
+    ],
+    "protected": ".cache/"
+  }
+]

@@ -54,7 +54,7 @@ no consumer, and an error code is searched with the `enum` kind.
   test reads the spec (`frontend/tests/contract/admin-tags.ts`, "withoutAdminOperations"), so the
   contract suite does not check an example on an admin operation.
 - `contracts/commerce/samples/`. Each file is named after the schema it
-  instantiates, with an optional case part (`OrderRequest.card.json`), and
+  instantiates, with an optional case part (`contracts/commerce/samples/OrderRequest.card.json`), and
   `contracts/check-samples.sh` validates it against that schema
   (`contracts/check-samples.sh`, "<Schema>.json and <Schema>.<case>.json"). A sample whose schema changed must still
   validate; a new schema does not need a sample (24 exist).
@@ -151,7 +151,7 @@ no consumer, and an error code is searched with the `enum` kind.
 
 The shop contract checks do not see admin operations: `withoutAdminOperations`
 (`frontend/tests/contract/admin-tags.ts`, "withoutAdminOperations") removes them before
-`schema.spec.ts`, `response-validation.ts` and `sdk-transport.spec.ts` read the
+`frontend/tests/contract/schema.spec.ts`, `frontend/tests/contract/response-validation.ts` and `frontend/tests/contract/sdk-transport.spec.ts` read the
 spec.
 
 ## 6. A new enum value
@@ -190,7 +190,7 @@ spec.
    code the shop sees, add a row to the table in
    `contracts/commerce/kommunikacio.md` ("5.3 Error codes and their typical place"), which requires Hungarian UI
    text for every listed code (`contracts/commerce/kommunikacio.md`, "Expectation for both sides:").
-2. **Regenerate.** `problem-code.ts` and `problem-code-array.ts` change in both
+2. **Regenerate.** `frontend/projects/shop-api/src/generated/models/problem-code.ts` and `frontend/projects/admin/src/app/api/generated/models/problem-code.ts` and `frontend/projects/shop-api/src/generated/models/problem-code-array.ts` and `frontend/projects/admin/src/app/api/generated/models/problem-code-array.ts` change in both
    clients.
 3. **Backend** `ErrorCode` constant with the same name, its HTTP status and an
    English default title

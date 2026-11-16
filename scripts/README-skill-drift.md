@@ -31,6 +31,14 @@ configuration keys, dependency/action/image identifiers, quoted diagnostics and
 runtime URLs describe other domains. A relative Markdown destination remains an
 assertion even when its label or surrounding text describes one of those domains.
 
+The three additional nonassertion class rules are:
+
+- **Examples:** wildcard citations containing `*`, explicit filename categories, configuration keys/selectors, and documented empty or invalid query examples describe syntax, not checkout presence.
+- **Diagnostics:** fenced `text` output and explicitly historical quotations record observations, not current path assertions.
+- **Generated outputs:** explicitly run-created caches, build/report outputs (including test-report directories) and runtime fallback files appear after execution, so a fresh checkout need not contain them.
+
+For concrete paths without `*`, explicit Read/Open/Check instructions, root-relative assertions and relative Markdown destinations still require a resolving path. These rules contain no per-path exclusions; three class fixtures retain missing-path controls. Contextual source citations use full repository-relative paths instead of adding more binding heuristics.
+
 Paths default to the repository root. An explicit containing directory, a full
 target in the same paragraph, a command's cwd option, or an explicit glob-root
 declaration can bind an abbreviation. Ordinary citations in another section do

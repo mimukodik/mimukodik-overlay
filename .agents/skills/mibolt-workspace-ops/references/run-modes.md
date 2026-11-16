@@ -65,7 +65,7 @@ storefront's `serve` target sets no `port` (`frontend/angular.json`, "proxy.conf
 the ports table at `README.md` ("Ports") lists it on 4200.
 
 **The `local-backend` configuration is what `dev` and `dev:docker` serve.** It
-swaps in `environment.local-backend.ts` for the storefront
+swaps in `frontend/projects/storefront/src/environments/environment.local-backend.ts` and `frontend/projects/admin/src/environments/environment.local-backend.ts` for the storefront
 (`frontend/angular.json`, "projects/storefront/src/environments/environment.local-backend.ts") and the admin
 (`frontend/angular.json`, "projects/admin/src/environments/environment.local-backend.ts"), so the in-page MSW mock stays off, and
 points their dev-server proxy at `frontend/proxy.local-backend.conf.json`

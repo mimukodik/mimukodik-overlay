@@ -75,7 +75,7 @@ declares two chains (`backend/docs/decisions/0015-admin-security-filter-chains.m
   `ProblemAccessDeniedHandler` through the same Problem advice as every other
   error, as the error-model reference describes.
 - MockMvc tests see an empty context path, so only a booted server proves the
-  real `/api/v1/admin/**` matching; `smoke.sh`'s admin section does, as the
+  real `/api/v1/admin/**` matching; `backend/services/commerce/scripts/smoke.sh`'s admin section does, as the
   testing reference describes.
 
 The first admin is created by `AdminBootstrap` from

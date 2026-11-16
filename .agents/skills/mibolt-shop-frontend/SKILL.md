@@ -406,7 +406,7 @@ npm --prefix frontend run ng -- test storefront --include projects/storefront/sr
   `--include` at the spec or its folder, written from `frontend/` as
   `projects/<project>/src/...`, or at a quoted `'**/<name>.spec.ts'` glob.
   Point at the spec rather than its source file: `checkout.facade.ts` does
-  not select `checkout-facade.spec.ts`. Add `--list-tests` to the first run
+  not select `frontend/projects/storefront/src/app/features/checkout/checkout-facade.spec.ts`. Add `--list-tests` to the first run
   and read the files it prints rather than its exit status: it exits 0
   whatever it lists, none included, while a plain run whose pattern selects
   no spec fails with "No tests found matching the following patterns".

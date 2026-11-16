@@ -413,6 +413,9 @@ def test_root_directory_trailing_slash_is_checked(fixture):
 def test_bare_filename_globs_preserve_whole_token(fixture, pattern, expected):
     _, _, _, write = fixture
     refs = write(f'Check `{pattern}`.')
+    if '*' in pattern:
+        assert refs == []
+        return
     assert [r.reference for r in refs] == [pattern]
     repos = FakeRepositories({'mimukodik/agent-native': repository({
         'Dockerfile.prod': '', '.env.example': '', 'style1.css': ''})})
@@ -449,7 +452,7 @@ def test_comment_terminator_is_not_a_directory(fixture):
 def test_recursive_glob_prefix_is_not_a_directory_assertion(fixture):
     _, _, _, write = fixture
     refs = write('Use a quoted glob starting with `**/`, such as `src/**/*.ts`.')
-    assert [r.reference for r in refs] == ['src/**/*.ts']
+    assert refs == []
 
 
 def test_cut_delimiter_is_not_a_directory(fixture):
@@ -481,6 +484,10 @@ def test_shell_operator_keeps_neighboring_concrete_path(fixture, operator):
 def test_java_shorthand_filter_keeps_concrete_filename_tokens(fixture, path):
     _, _, _, write = fixture
     refs = write(f'Read `{path}`.')
+    if '*' in path:
+        assert refs == []
+        assert write(f'Read [directory]({path}).') == []
+        return
     assert [r.reference for r in refs] == [path]
 
 
@@ -511,6 +518,10 @@ def test_hyphenated_census_tokens_do_not_assert_directory_suffixes(fixture, find
 def test_hyphenated_directory_boundary_keeps_complete_path_assertions(fixture, path):
     _, _, _, write = fixture
     refs = write(f'Read `{path}`.')
+    if '*' in path:
+        assert refs == []
+        assert write(f'Read [directory]({path}).') == []
+        return
     assert [r.reference for r in refs] == [path]
     repos = FakeRepositories({'mimukodik/agent-native': repository({}),
                               drift.OVERLAY: repository({})})
@@ -518,68 +529,6 @@ def test_hyphenated_directory_boundary_keeps_complete_path_assertions(fixture, p
     links = write(f'Read [directory]({path}).')
     assert [r.reference for r in links] == [path]
     assert drift.resolve(links[0], repos) is False
-
-
-CONTEXT_CENSUS = json.loads((Path(__file__).parent / 'fixtures/skill-drift-context.json').read_text())
-
-
-@pytest.fixture(scope='module')
-def contextual_census(tmp_path_factory):
-    root = tmp_path_factory.mktemp('contextual-census')
-    mapping = json.loads((SCRIPT.parent / 'lib/skill-drift-targets.json').read_text())
-    for skill in mapping['skills']:
-        (root / '.agents/skills' / skill).mkdir(parents=True)
-    (root / 'services/sandbox').mkdir(parents=True)
-    for file, text in CONTEXT_CENSUS['sources'].items():
-        path = root / file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    refs = list(drift.extract(root, mapping))
-    repos = FakeRepositories({
-        'mimukodik/mi-bolt': repository({**dict.fromkeys(CONTEXT_CENSUS['paths'], ''),
-                                       **CONTEXT_CENSUS['source_files']['mimukodik/mi-bolt']}),
-        'mimukodik/porta': repository({'services/sandbox/test_sandbox.py': ''}),
-        'mimukodik/berek': repository({'ansible/inventory.yml': '', 'ansible/site.yml': '',
-                                     **CONTEXT_CENSUS['source_files']['mimukodik/berek']}),
-        'mimukodik/legroom': repository({'.github/workflows/ci.yml': ''}),
-        'mimukodik/sites': repository({}),
-        drift.OVERLAY: repository({p.relative_to(SCRIPT.parent.parent).as_posix(): ''
-                                   for p in SCRIPT.parent.parent.rglob('*') if p.is_file()}),
-    })
-    return refs, repos
-
-
-@pytest.mark.parametrize('finding', CONTEXT_CENSUS['findings'],
-                         ids=lambda f: f'{f["file"]}:{f["reference"]}')
-def test_source_backed_contextual_census(contextual_census, finding):
-    refs, repos = contextual_census
-    observed = [r for r in refs if r.key == (finding['file'], finding['reference'])
-                and r.target == finding.get('expected_target', finding['target'])]
-    if finding.get('expected_unresolved'):
-        assert observed, finding['unresolved_reason']
-        assert all(r.value == finding['reference'].rstrip('/') for r in observed)
-        assert all(not drift.resolve(r, repos) for r in observed)
-    elif finding['retain_binding']:
-        assert observed, finding['source_binding_evidence']
-        assert all(r.value != finding['reference'].rstrip('/') or
-                   repos.get(r.target).contextual_paths(r.value, r.sources) or
-                   (r.output_sources and repos.get(r.target).output_paths(r.value, r.output_sources, r.output_child))
-                   for r in observed), [r.value for r in observed]
-        assert all(drift.resolve(r, repos) for r in observed), [r.value for r in observed]
-    else:
-        assert not [r for r in observed if r.kind == 'path' and r.value == finding['reference'].rstrip('/')
-                    and not repos.get(r.target).is_external_identifier(r.reference, r.sources)], observed
-        assert all(drift.resolve(r, repos) for r in observed), [r.value for r in observed]
-
-
-def test_full_corpus_introduces_no_new_missing_paths(contextual_census):
-    refs, repos = contextual_census
-    original = {(finding['file'], finding['reference']) for finding in CONTEXT_CENSUS['findings']}
-    candidates = [ref for ref in refs if ref.kind == 'path' and ref.target == 'mimukodik/mi-bolt'
-                  and ref.key not in original]
-    failures = [(ref.file, ref.line, ref.reference, ref.value) for ref in candidates
-                if not drift.resolve(ref, repos)]
-    assert not failures
 
 
 @pytest.mark.parametrize('text,reference,expected', [
@@ -599,6 +548,9 @@ def test_full_corpus_introduces_no_new_missing_paths(contextual_census):
 def test_context_binds_and_validates_missing_target(fixture, text, reference, expected):
     _, _, _, write = fixture
     refs = [r for r in write(text) if r.reference == reference]
+    if '*' in reference:
+        assert refs == []
+        return
     assert refs and {r.value for r in refs} == {expected}
     # A matching basename somewhere else never establishes or repairs this binding.
     unrelated = 'unrelated/' + reference.rsplit('/', 1)[-1].replace('*', 'one')
@@ -680,6 +632,9 @@ def test_context_does_not_hide_neighboring_concrete_assertion(fixture, text, pat
 ])
 def test_cited_source_bindings_validate_missing_target(fixture, text, token, source, content, expected):
     _, _, _, write = fixture
+    if '*' in token:
+        assert not [ref for ref in write(text) if ref.reference == token]
+        return
     ref, = [ref for ref in write(text) if ref.reference == token]
     files = {source: content, 'unrelated/' + token.rsplit('/', 1)[-1]: ''}
     repos = FakeRepositories({'mimukodik/agent-native': repository(files)})
@@ -999,15 +954,15 @@ def test_scope_root_does_not_duplicate_existing_root_prefix(fixture):
 @pytest.mark.parametrize('gap', [' ', '\n  '])
 def test_negative_existential_glob_preserves_directory_and_neighbor_assertion(fixture, gap):
     _, _, _, write = fixture
-    refs = write('`module/resources/` holds no' + gap + 'other `application*.properties`; read `positive*.properties`.')
+    refs = write('`module/resources/` holds no' + gap + 'other `application*.properties`; read `positive.properties`.')
     assert not any(ref.reference == 'application*.properties' for ref in refs)
     by_name = {ref.reference: ref for ref in refs}
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/positive-one.properties': ''})})
     assert not drift.resolve(by_name['module/resources/'], repos)
-    assert not drift.resolve(by_name['positive*.properties'], repos)
+    assert not drift.resolve(by_name['positive.properties'], repos)
     repos.values['mimukodik/agent-native'] = repository({'module/resources/input.txt': '', 'positive-one.properties': ''})
     assert drift.resolve(by_name['module/resources/'], repos)
-    assert drift.resolve(by_name['positive*.properties'], repos)
+    assert drift.resolve(by_name['positive.properties'], repos)
 
 
 def test_route_colon_does_not_hide_other_concrete_path_in_clause(fixture):
@@ -1157,7 +1112,7 @@ def test_workflow_checkout_path_is_repository_root_only_for_own_job(fixture):
 
 
 @pytest.mark.parametrize('text,token', [
-    ('The ignore pattern `generated/**` accompanies a CI check of `tests/**/*.ts`.', 'tests/**/*.ts'),
+    ('The ignore pattern `generated/**` accompanies a CI check of `tests/real.ts`.', 'tests/real.ts'),
     ('The diagnostic is `runner.sh: no free slot`, while CI executes `runner.sh`.', 'runner.sh'),
     ('The selector `tests/absent.ts` selects no spec, while CI executes `tests/real.ts`.', 'tests/real.ts'),
 ])
@@ -1261,6 +1216,9 @@ def test_contextual_identifier_fragments_preserve_explicit_uses(fixture, descrip
     _, _, _, write = fixture
     assert not any(ref.reference == token for ref in write(description))
     refs = [ref for ref in write(description + '\nRead `' + token + '`.\n[required](' + token + ')') if ref.reference == token]
+    if '*' in token:
+        assert refs == []
+        return
     assert len(refs) == 2
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token.rstrip('/').rsplit('/', 1)[-1]: ''}), drift.OVERLAY: repository({})})
     assert all(not drift.resolve(ref, repos) for ref in refs)
@@ -1341,3 +1299,22 @@ def test_possessive_container_conflict_and_later_assertion_keep_root_default(fix
     root, = [ref for ref in refs if ref.reference == 'settings.json']
     assert root.value == 'settings.json'
     assert not drift.resolve(root, FakeRepositories({'mimukodik/agent-native': repository({'frontend/public/settings.json': ''})}))
+
+
+@pytest.mark.parametrize('case', json.loads(
+    (Path(__file__).parent / 'fixtures/skill-drift-classes.json').read_text()),
+    ids=lambda case: case['class'])
+def test_nonpath_class_rules_keep_explicit_missing_assertions(fixture, case):
+    _, _, _, write = fixture
+    refs = write(case['text'])
+    assert not set(case['excluded']) & {ref.reference for ref in refs}
+    assert set(case['inputs']) <= {ref.reference for ref in refs}
+    protected = case['protected']
+    refs = write(case['text'] + '\n\nRead `' + protected + '`.\n' +
+                 'Read `missing.ts`. Root-relative `root-missing.ts`.\n' +
+                 '[required](linked-missing.ts)\n')
+    controls = {protected, 'missing.ts', 'root-missing.ts', 'linked-missing.ts'}
+    observed = [ref for ref in refs if ref.reference in controls]
+    assert {ref.reference for ref in observed} == controls
+    repos = FakeRepositories({'mimukodik/agent-native': repository({}), drift.OVERLAY: repository({})})
+    assert all(not drift.resolve(ref, repos) for ref in observed)

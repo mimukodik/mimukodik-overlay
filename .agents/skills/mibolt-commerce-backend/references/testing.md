@@ -47,7 +47,7 @@ Plain JUnit with no Spring context, as in
 - ids that JPA would generate are set with `ReflectionTestUtils.setField`.
 
 A unit test constructs the service with its own configuration values, so it
-does not follow `application.properties`: `CheckoutServiceTest` passes its
+does not follow `backend/services/commerce/src/main/resources/application.properties`: `CheckoutServiceTest` passes its
 own fees and thresholds
 (`backend/services/commerce/src/test/java/com/example/mi_bolt_backend/checkout/CheckoutServiceTest.java`, "private static final long HOME_FEE").
 

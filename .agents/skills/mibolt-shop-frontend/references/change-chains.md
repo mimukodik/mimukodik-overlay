@@ -133,7 +133,7 @@ boolean, `storageGb` for a fixed set of values, and `brands` for a free list.
    instead (chain 3).
 2. Create the feature's folder under
    `frontend/projects/storefront/src/app/features/`, named after the feature
-   as `catalog/` and `product/` are, with the page, a `@Service()` facade if
+   as `frontend/projects/storefront/src/app/features/catalog/` and `frontend/projects/storefront/src/app/features/product/` are, with the page, a `@Service()` facade if
    the page holds server state, and specs.
 3. Link it from the header or footer in
    `frontend/projects/storefront/src/app/core/navigation/` where the shopper

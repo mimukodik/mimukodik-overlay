@@ -280,7 +280,7 @@ Read it this way:
 
 | Change | What moves besides the contract and the regenerated clients | Chain |
 |---|---|---|
-| a field on a schema | examples and samples, the contract-suite fixtures when a shop operation returns the schema, the backend mapper and a migration when the field is stored, and the mocks of each client whose generated `models/` holds the schema: `Product` is in the shop SDK only and also moves the catalogue fixture, the `Admin*` schemas are in the admin client only | section 3 |
+| a field on a schema | examples and samples, the contract-suite fixtures when a shop operation returns the schema, the backend mapper and a migration when the field is stored, and the mocks of each client whose generated `frontend/projects/shop-api/src/generated/models/` and `frontend/projects/admin/src/app/api/generated/models/` holds the schema: `Product` is in the shop SDK only and also moves the catalogue fixture, the `Admin*` schemas are in the admin client only | section 3 |
 | a field on the admin product form | both `AdminProductInput`, the write, where a limit such as `maxLength` goes, and `AdminProduct`, the read the form loads, since each is `additionalProperties: false`, then what the row above lists for an `Admin*` schema; `Product` and the shop side change only if the storefront shows the field too | section 3 |
 | a new shop operation | the counts and lists in the contract suite, a shop-mocks handler, a backend controller method | section 4 |
 | a new admin operation | the `sdk-split` counts, an admin mocks handler, a backend controller method | section 5 |
@@ -310,7 +310,7 @@ One line each; the source named owns the rule.
   (`contracts/commerce/kommunikacio.md`, "6. The localisation boundary").
 - **Search an identifier in every spelling the repository gives it** before
   concluding it has no consumer, as the finder does for contract names:
-  `AddCartItemRequest` in code is `add-cart-item-request.ts` as its generated
+  `AddCartItemRequest` in code is `frontend/projects/shop-api/src/generated/models/add-cart-item-request.ts` as its generated
   model file. This skill owns that rule; [references/codegen.md](references/codegen.md),
   section 2, shows the file-name spelling.
 - **A removed or renamed contract name leaves nothing behind in any layer

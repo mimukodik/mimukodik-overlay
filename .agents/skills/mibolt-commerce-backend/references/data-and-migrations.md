@@ -85,7 +85,7 @@ rollback schema-compatible (`backend/docs/04-adatbazis.md`, "Gördülő kiadás"
 The rule: a changeset that has run is never rewritten; a new one is added
 instead (`backend/docs/04-adatbazis.md`, "egy már futtatott changeset-et nem írunk át"). The model to copy is
 `backend/services/commerce/src/main/resources/db/changelog/changes/0006-idempotency-response-body.yaml` ("idempotency_record.response_body was declared clob in 0005-orders"),
-which changed a column type that `0005-orders.yaml` had declared wrongly by
+which changed a column type that `backend/services/commerce/src/main/resources/db/changelog/changes/0005-orders.yaml` had declared wrongly by
 adding a changeset, not by editing 0005.
 
 Liquibase compares a changeset's checksum only against the row an earlier run
@@ -147,7 +147,7 @@ uv run --no-project --python 3.12 --with PyYAML==6.0.2 python \
   `layout changed: <path> not found; update the script and the skill`; or
   `cannot parse backend/services/commerce/src/main/resources/db/changelog/db.changelog-master.yaml: <error>`.
 
-It fails on: an include pointing at a missing file; a file under `changes/`
+It fails on: an include pointing at a missing file; a file under `backend/services/commerce/src/main/resources/db/changelog/changes/`
 that is not included; a file included twice; includes out of ascending
 number order; a duplicate number; a changeset file that is not valid YAML; a
 changeset without `id` or `author`; and, with `--base`, a changeset that
@@ -207,7 +207,7 @@ edit, so leave the file as it is and ask the user what becomes of it.
 - H2 in PostgreSQL mode is not PostgreSQL
   (`backend/docs/02-backend.md`, "Egy feszültséget ki kell mondani."). The case on record: a `clob` column
   matched `@Lob` on H2 and refused to start on PostgreSQL while every test
-  stayed green; `0006-idempotency-response-body.yaml` repaired it
+  stayed green; `backend/services/commerce/src/main/resources/db/changelog/changes/0006-idempotency-response-body.yaml` repaired it
   (`backend/docs/02-backend.md`, "Egy kivétel van, és az nem teszt."). Write constraints portably so H2
   enforces them too; where that is impossible, the test mocks the repository,
   the constraint is checked by hand on PostgreSQL, and the requirement doc

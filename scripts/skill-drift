@@ -288,13 +288,18 @@ class PathContext:
         self.paragraphs = {}
         self.offsets = {}
         self.command_lines = {}
+        self.diagnostic_lines = set()
+        text_example = False
         fenced = False
         continuation = ''
         for number, line in enumerate(self.lines, 1):
             if line.lstrip().startswith(('```', '~~~')):
                 fenced = not fenced
+                text_example = fenced and line.strip() in ('```text', '~~~text')
                 continuation = ''
             elif fenced:
+                if text_example:
+                    self.diagnostic_lines.add(number)
                 command = continuation + line.strip()
                 self.command_lines[number] = command
                 continuation = command.rstrip('\\').rstrip() + ' ' if line.rstrip().endswith('\\') else ''
@@ -570,16 +575,63 @@ class PathContext:
             start = max((match.end() for match in boundaries if match.end() <= position), default=0)
             end = min((match.start() for match in boundaries if match.start() > position), default=len(paragraph))
             if self.classify(value, paragraph[start:end], paragraph[start:position],
-                             paragraph[position + len(value):end], line, paragraph):
+                             paragraph[position + len(value):end], line, paragraph,
+                             number in self.diagnostic_lines):
                 return True
         return False
 
-    def classify(self, value, clause, before, after, line, paragraph):
+    @staticmethod
+    def nonpath_class(value, before, line, paragraph, diagnostic):
+        """Three documented nonassertion classes; explicit assertions win above."""
+        token = re.escape(value)
+        # Examples describe filename categories, selectors or an empty query.
+        category = '/' not in value and (
+            re.search(r'\bA\s+(?:script\s+or\s+)?`' + token + r'`\s+script\b', paragraph, re.I) or
+            re.search(r'\bfile lists\b', paragraph, re.I))
+        fields = any('`' + value + '`' in match[1] for match in re.finditer(
+            r'\bwhose\s+((?:`[^`]+`[\s,]*(?:(?:and|or)\s+)?)+)\s+differ\b', paragraph, re.I))
+        selector = '*' in value and (re.search(r'\bignore list\b', before, re.I) or
+                                    re.search(r'\bcoverage selector\s+`?$', before, re.I))
+        empty_query = re.search(r'`git ls-files\s+([^`\s]+)`\s+lists no file', paragraph, re.I)
+        empty_example = empty_query and re.search(r'pattern matches no tracked\s+path', paragraph, re.I) and (
+            value.rstrip('/*') == empty_query[1].rstrip('/'))
+        invalid_example = any(value in match[1] for match in re.finditer(
+            r'`([^`]+)`\)?\s+(?:selects nothing|selects no (?:spec|test))\b', paragraph, re.I))
+        if category or fields or selector or empty_example or invalid_example:
+            return 'examples'
+
+        # Text fences and explicitly historical quotations are recorded output.
+        historical = False
+        for cell in line.split('|'):
+            if not re.search(r'\b(?:written before implementation|predate the move|pre-monorepo|historical)\b', cell, re.I):
+                continue
+            quoted = any('`' + value + '`' in match[0] for match in re.finditer(r'"[^"\n]*"', cell))
+            old_name = re.search(r'\bnames?[^`]*\bas\s+`' + token + '`', cell, re.I)
+            historical = historical or quoted or bool(old_name)
+        if diagnostic or historical:
+            return 'diagnostics'
+
+        # Explicitly generated/runtime outputs need not exist in a checkout.
+        output_context = re.search(
+            r'\b(?:gitignored output|build output|build director(?:y|ies)|Gradle output|coverage reports?|generated outputs?|JUnit XML|test reports?|exist only after (?:an install|a run))\b', paragraph, re.I)
+        output_path = output_context and re.match(r'(?:build|dist|coverage|jacoco|node_modules|\.angular)(?:/|$)', value)
+        created = re.search(r'`' + token + r'`[^`]{0,140}\bexists? only after a run\b', paragraph, re.I)
+        derived = re.search(r'\bderived copy to (?:the )?build directory.s\s+`?$', before, re.I)
+        fallback = '/' not in value and value.endswith('.html') and (
+            re.search(r'\bfall back to (?:their|its|the) own\s+`?$', before, re.I) or
+            output_context and re.search(r'\bnever\s+`?$', before, re.I))
+        if output_path or created or derived or fallback:
+            return 'generated outputs'
+        return None
+
+    def classify(self, value, clause, before, after, line, paragraph, diagnostic=False):
         token = re.escape(value)
         # Scope classifications to the clause containing the token. A later
         # sentence saying "Read missing.ts" remains an independent assertion.
         if re.search(r'\b(?:read|inspect|open|check)\s+`?(?:\./)?$', before, re.I):
             return True
+        if self.nonpath_class(value, before, line, paragraph, diagnostic):
+            return False
         if value in self.generated_names:
             return False
         if value.endswith('/') and re.search(r'\bnever\b.*\b(?:under|inside)\b[\w\s]*`' + token + '`', clause, re.I):
@@ -732,6 +784,9 @@ def extract(root, mapping, extras=()):
                           start == m.start() and m.end() <= end for start, end in version_ranges))]
             paths += links
             for value in dict.fromkeys(paths):
+                # Wildcard citations are patterns, not checkout-presence claims.
+                if '*' in value:
+                    continue
                 if '<' in clean[max(0, clean.find(value)-1):clean.find(value)] or value.startswith(('node_modules/', 'dist/', 'coverage/', 'origin/', 'upstream/', '@', 'application/problem', 'text/', 'image/')) or re.fullmatch(r'\d+(?:/\d+)+', value):
                     continue
                 value = value.removeprefix('./').rstrip('.')

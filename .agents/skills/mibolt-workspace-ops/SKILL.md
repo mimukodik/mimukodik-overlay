@@ -374,7 +374,7 @@ machine fails on every other, CI included.
 | a dev-server port or proxy | `frontend/angular.json`, `frontend/proxy*.json`, the ports table at `README.md` ("Ports"), the payment URL defaults at `backend/README.md` ("MIBOLT_PAYMENT_REDIRECT_URL_PREFIX") |
 | a Compose port, service or variable | `deploy/.env.example`, `README.md` ("environment variables to move the"), `backend/README.md` ("Environment variables the service reads"), the slot state `deploy/stack.sh` ("write_state() {") writes, `.github/workflows/smoke.yml` ("COMPOSE_PROJECT_NAME: mi-bolt-smoke-ci"), `.github/workflows/backend.yml` ("MIBOLT_ADMIN_INITIAL_PASSWORD: ci-smoke-admin-password") and `.github/workflows/backend.yml` ("MIBOLT_DB_URL: jdbc:postgresql"), the chart |
 | a Compose `build:` block | `deploy/candidate/publish.py` ("expected_builds = {") on `main` first, `.github/workflows/candidate.yml` ("Build both images from the Compose definition"), `deploy/tests/test-candidate.py` |
-| a Dockerfile or NGINX file | `frontend/tests/web-image/` for an NGINX or `robots.txt` rule; expect a new image tag, because the input hash changes |
+| a Dockerfile or NGINX file | `frontend/tests/web-image/` for an NGINX or `frontend/nginx/robots.txt` rule; expect a new image tag, because the input hash changes |
 | the `frontend` or `backend` list in `.github/components.yml` | `deploy/candidate/inputs.py` ("EXPECTED_FILTERS = {") and `deploy/tests/test-candidate.py` ("def setUp") in the same change, `docs/monorepo.md` ("Which CI branch runs for which change"), and `frontend/README.md` ("finds a changed path under") for the `frontend` list |
 | any other list in `.github/components.yml` | `docs/monorepo.md` ("Which CI branch runs for which change") |
 | a `workflow_run`, `schedule` or `pull_request_target` workflow, or a script in `deploy/candidate/` | the `deploy/tests/*.py` check that imports the script, where there is one. Those workflows run the default branch's copy of themselves and of the scripts they call, `deploy/candidate/publish.py` and the `deploy/candidate/inputs.py` it imports included (`deploy/candidate/publish.py`, "from inputs import"), so a change there takes effect only once it is on `main`; `.github/workflows/candidate.yml` runs the pull request's own `deploy/candidate/inputs.py` and `deploy/candidate/build_metadata.py` (`.github/workflows/candidate.yml`, "Compute tracked build inputs", `.github/workflows/candidate.yml`, "Record build inputs and archive checksums") |
@@ -395,7 +395,7 @@ machine fails on every other, CI included.
   `frontend/scripts/proxy-timeout.mjs`; no spec runs
   `frontend/scripts/serve-static.mjs` itself, which the Playwright suite
   serves the built apps with in CI (`frontend/playwright.config.ts`, "In CI, Playwright runs against the built app").
-- **A Dockerfile change:** beyond the `robots.txt` line
+- **A Dockerfile change:** beyond the `frontend/nginx/robots.txt` line
   `frontend/tests/web-image/nginx-robots.spec.ts` reads, only building the
   image through Compose exercises it: `mise run stack` locally, and the
   `smoke` and `Candidate Build` workflows in CI

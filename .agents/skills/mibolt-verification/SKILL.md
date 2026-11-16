@@ -63,9 +63,9 @@ Everything else goes elsewhere:
   `frontend/`: `coverage/unit/` for the storefront
   (`frontend/projects/storefront/vitest.config.ts`, "reportsDirectory"), `coverage/<project>/`
   for the other four. Each target's `coverageInclude` names every `.ts` file
-  under the project's `src/`, and its `coverageExclude` takes some back out
+  under the project's `frontend/projects/storefront/src/` and `frontend/projects/admin/src/` and `frontend/projects/demo-payment/src/` and `frontend/projects/core-api/src/` and `frontend/projects/shop-mocks/src/`, and its `coverageExclude` takes some back out
   (`frontend/angular.json`, "coverageInclude", for the storefront); no project's
-  `vitest.config.ts` sets either. The builder hands both to Vitest's
+  `frontend/projects/storefront/vitest.config.ts` and `frontend/projects/admin/vitest.config.ts` and `frontend/projects/demo-payment/vitest.config.ts` and `frontend/projects/core-api/vitest.config.ts` and `frontend/projects/shop-mocks/vitest.config.ts` sets either. The builder hands both to Vitest's
   `coverage.include` and `coverage.exclude`
   (`src/builders/unit-test/runners/vitest/plugins.js` of `@angular/build`),
   and Vitest then reports every file they select, loaded by a test or not
@@ -87,8 +87,8 @@ Everything else goes elsewhere:
   "tests/msw-server"),
   so a change to either needs the unit suite too.
 - **Lint and format.** `lint` is `ng lint`, which runs each project's
-  `lintFilePatterns`; the storefront's also take in `tests/**/*.ts`,
-  `e2e/**/*.ts` and `playwright.config.ts` (`frontend/angular.json`, "e2e/**/*.ts").
+  `lintFilePatterns`; the storefront's also take in `frontend/tests/**/*.ts`,
+  `frontend/e2e/**/*.ts` and `frontend/playwright.config.ts` (`frontend/angular.json`, "e2e/**/*.ts").
   `format:check` is `prettier --check .`. Both check every file their
   configuration reaches in `frontend/`, not only the changed ones, and are
   what CI's `lint` job runs (`.github/workflows/frontend.yml`, "npm run lint";
@@ -147,7 +147,8 @@ quality gates") says why each gate exists.
   So `build` runs the unit and integration tests, PMD and the coverage gate,
   then assembles the jar.
 - The coverage floor is a JaCoCo line ratio of 0.90 over the bundle and 0.80
-  per class, with the generated `com/example/mi_bolt_backend/api/**` package
+  per class, with the generated API package (coverage selector
+  `com/example/mi_bolt_backend/api/**` in `backend/services/commerce/build.gradle`)
   and `MiBoltBackendApplication` excluded
   (`backend/services/commerce/build.gradle`, "def coverageExclusions";
   `backend/services/commerce/build.gradle`, "violationRules").
@@ -254,7 +255,7 @@ backend gate).
      itself as the test file (`resolveStaticPattern` in
      `src/builders/unit-test/test-discovery.js` of `@angular/build`). So
      point at the spec or its directory when the names differ, as they do for
-     `checkout.facade.ts` and `checkout-facade.spec.ts`. `--filter <regex>`
+     `frontend/projects/storefront/src/app/features/checkout/checkout.facade.ts` and `frontend/projects/storefront/src/app/features/checkout/checkout-facade.spec.ts`. `--filter <regex>`
      narrows by suite and test name (`npx ng test --help`, from `frontend/`).
      Pass `--no-coverage` because the target turns coverage on for the whole
      project: one spec's run would be measured against the project-wide floor
@@ -378,7 +379,7 @@ build script, a CI setting or a document with no rendered output.
 
 Everything a session starts may share one memory limit, and reaching it
 kills every process under it, the agent included. Apart from `e2e:smoke` and
-`smoke.sh`, which need a running backend, no check this skill names
+`backend/services/commerce/scripts/smoke.sh`, which need a running backend, no check this skill names
 needs a running app: the unit and contract suites carry their own mock, the
 backend tests run on H2, and the boot checks start their own server. An app
 runs beside a test run only when the change needs both.
@@ -506,7 +507,7 @@ side-effect class, a floor, a port, or a name this skill or its references
 cite. The files most often behind one are: the scripts block of
 `frontend/package.json` or `tools/package.json`; any of the five `mise.toml`
 files; the `test` targets of `frontend/angular.json`, a project's
-`vitest.config.ts` or `frontend/vitest.contract.config.ts`;
+`frontend/projects/storefront/vitest.config.ts` and `frontend/projects/admin/vitest.config.ts` and `frontend/projects/demo-payment/vitest.config.ts` and `frontend/projects/core-api/vitest.config.ts` and `frontend/projects/shop-mocks/vitest.config.ts` or `frontend/vitest.contract.config.ts`;
 `frontend/playwright.config.ts` and `frontend/e2e/coverage-thresholds.json`; `frontend/eslint.config.mjs` and
 `frontend/README.md`; the test, JaCoCo and PMD blocks of
 `backend/services/commerce/build.gradle`, the Gradle version in
@@ -518,7 +519,7 @@ and `backend/services/commerce/scripts/smoke.sh`; `.github/workflows/*.yml` or
 cited in this skill, with the logs in `frontend/scripts/fixtures/`; and the
 test file cited for side effects, `tools/dev-server/dev-server.test.ts`. A
 workflow or `mise` task that starts running `fixtures:catalog:check` or
-`check-budgets.mjs` ends their "Not wired to anything" entry.
+`frontend/scripts/check-budgets.mjs` ends their "Not wired to anything" entry.
 
 A citation here names its target, a heading, task, function, key or
 distinctive phrase, and never gives a line number. So after an edit to any
