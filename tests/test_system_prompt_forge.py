@@ -4,7 +4,8 @@ The forge's agent turns run with the delivery skill switched off, so their
 system prompt is services/sandbox/SYSTEM_PROMPT.md with the text that points
 at that skill taken out or reworded. The forge brings its own procedure, so
 the line pointing at the engineering-principles skill is taken out too. The
-replacements below, including the main-only memory guidance from BER-2028,
+replacements below, including the main-only memory guidance from BER-2028 and
+the main-only waiting line from BER-2086,
 are the whole
 difference between the two files: when the main prompt changes, the forge
 prompt has to change the same way, and this test says which file to update.
@@ -85,20 +86,22 @@ REPLACEMENTS: tuple[tuple[str, str], ...] = (
             'egeneration) with one model call, not one a minute: every time a too'
             'l call returns to you, your whole context is read again, and polling'
             ' once a minute cost BER-1981 about 45M tokens of waiting. In Codex, '
-            'send the command to its shell session and wait for it in the same `e'
-            'xec` call, with the poll loop in its JavaScript: `// @exec: {"yield_'
-            'time_ms": 1200000}` on the first line, then, with ID the session\'s `'
-            'session_id`, `let out = ""; for (;;) { const r = await tools.write_s'
-            'tdin({session_id: ID, chars: "", yield_time_ms: 15000}); out = (out '
-            '+ r.output).slice(-4000); if (r.exit_code !== undefined || out.inclu'
-            'des("<name> exit=")) break; } text(out);`. Use the end line your com'
-            'mand prints, such as `<name> exit=`. The 15 s polls inside the call '
-            'cost no model call, a poll returns as soon as the command exits, and'
-            " the 20-minute yield keeps you under the platform's 30-minute silenc"
-            'e limit. If the call yields `Script running with cell ID …`, the loo'
-            'p is still running: call `wait` on that cell with `yield_time_ms` 12'
-            '00000, and do not start a second loop. Do not wait with `sleep`, or '
-            'with one poll per call.'
+            'start the command and wait for it in the same `exec` call, with the '
+            'poll loop in its JavaScript: `// @exec: {"yield_time_ms": 1200000}` '
+            'on the first line, start it with `tools.exec_command` (or type it in'
+            'to your shell with `tools.write_stdin`) and take its `session_id` as'
+            ' ID, then `let out = ""; for (;;) { const r = await tools.write_stdi'
+            'n({session_id: ID, chars: "", yield_time_ms: 15000}); out = (out + r'
+            '.output).slice(-4000); if (r.exit_code !== undefined || out.includes'
+            '("<name> exit=")) break; } text(out);`. Use the end line your comman'
+            'd prints, such as `<name> exit=`. The 15 s polls inside the call cos'
+            "t no model call. A poll returns as soon as the session's process exi"
+            'ts; in a long-lived shell, the end line stops the loop within 15 s. '
+            "The 20-minute yield keeps you under the platform's 30-minute silence"
+            ' limit. If the call yields `Script running with cell ID …`, the loop'
+            ' is still running: call `wait` on that cell with `yield_time_ms` 120'
+            '0000, and do not start a second loop. Do not wait with `sleep`, or w'
+            'ith one poll per call.'
         ),
         "",
     ),
