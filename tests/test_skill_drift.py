@@ -571,12 +571,12 @@ def test_context_binds_and_validates_missing_target(fixture, text, reference, ex
     ('The diagnostic says `FAIL changes/0012-example.yaml`. Read `missing.ts`.', 'changes/0012-example.yaml'),
     ('The route `success/:orderId` is a URL. Read `missing.ts`.', 'success/:orderId'),
 ])
-def test_context_classification_retains_missing_paths_and_explicit_links(fixture, text, token):
+def test_context_classification_keeps_concrete_links_but_star_citations_are_not_paths(fixture, text, token):
     _, _, _, write = fixture
     refs = write(text + f'\n[assertion]({token})')
     required = [r for r in refs if r.reference in {'missing.ts', token} and
                 (r.reference == 'missing.ts' or r.target == drift.OVERLAY)]
-    assert len(required) == 2
+    assert len(required) == (1 if '*' in token else 2)
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/missing.ts': ''}),
                               drift.OVERLAY: repository({})})
     assert all(not drift.resolve(r, repos) for r in required)
@@ -848,12 +848,12 @@ def test_root_assertion_word_order_overrides_catalogue_without_changing_other_cw
     ('Never put the worktree inside the checkout or under its `.tmp/`.', '.tmp/'),
     ('List the `one/config` and `two/config` nearest the paths you change.', 'two/config'),
 ])
-def test_contextual_syntax_is_not_a_checkout_assertion_but_explicit_use_is(fixture, description, token):
+def test_explicit_concrete_use_is_checked_but_star_citations_are_not_paths(fixture, description, token):
     _, _, _, write = fixture
     assert not [ref for ref in write(description) if ref.reference == token]
     refs = write(description + '\nRead `' + token + '`.\n[required](' + token + ')')
     required = [ref for ref in refs if ref.reference == token]
-    assert len(required) == 2
+    assert len(required) == (0 if '*' in token else 2)
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/' + token: ''}),
                               drift.OVERLAY: repository({})})
     assert all(not drift.resolve(ref, repos) for ref in required)
@@ -952,15 +952,15 @@ def test_scope_root_does_not_duplicate_existing_root_prefix(fixture):
 
 
 @pytest.mark.parametrize('gap', [' ', '\n  '])
-def test_negative_existential_glob_preserves_directory_and_neighbor_assertion(fixture, gap):
+def test_star_citation_is_not_a_path_but_concrete_neighbor_is_checked(fixture, gap):
     _, _, _, write = fixture
     refs = write('`module/resources/` holds no' + gap + 'other `application*.properties`; read `positive.properties`.')
     assert not any(ref.reference == 'application*.properties' for ref in refs)
     by_name = {ref.reference: ref for ref in refs}
-    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/positive-one.properties': ''})})
+    repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/positive.properties': ''})})
     assert not drift.resolve(by_name['module/resources/'], repos)
     assert not drift.resolve(by_name['positive.properties'], repos)
-    repos.values['mimukodik/agent-native'] = repository({'module/resources/input.txt': '', 'positive-one.properties': ''})
+    repos.values['mimukodik/agent-native'] = repository({'module/resources/input.txt': '', 'positive.properties': ''})
     assert drift.resolve(by_name['module/resources/'], repos)
     assert drift.resolve(by_name['positive.properties'], repos)
 

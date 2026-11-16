@@ -2,12 +2,12 @@
   "source": "https://github.com/mimukodik/mi-bolt",
   "commit": "b658f66156b09666efbbbf62f256261d59918863",
   "path": ".agents/skills/mibolt-shop-frontend",
-  "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
+  "distribution": "MiBolt project skill based on the recorded upstream commit, with overlay citation clarifications for BER-2013. Hashes describe the overlay copy.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "37330a22a3f7ebaf15209caa59c8b1ae65306c91fe980b8751f298af2417d75c",
+    "SKILL.md": "96f11b710451e66fb9cd46622257159ddd04ba19ffce01346e5b3488adf082fd",
     "agents/openai.yaml": "6800776543639836688d702abe129138c2ccad26eefd29869c4d53324c35e5f2",
-    "references/change-chains.md": "cbacf7fe581d16696e77d0e6547ccb262bad54089587a8a4f9bbd3f6d8d56fb9",
+    "references/change-chains.md": "78f9484750b3da337b67c460dd82f077216141d892493396d50d60d11fd2498b",
     "references/demo-payment.md": "c8859e53d0be6095b03ed90777e1029bd5c62ae98ca3f8129c1901ff28a0db28",
     "references/shop-mocks.md": "46d87f533a6a4e6951dd498c47031aaefcdf18b4e3653b03e05be179b97758bb",
     "references/storefront-architecture.md": "015207aa5d8dacf39b52d142e2efd489267541a8959f67983f702b32ca2fe21e"

@@ -581,7 +581,7 @@ class PathContext:
         return False
 
     @staticmethod
-    def nonpath_class(value, before, line, paragraph, diagnostic):
+    def nonpath_class(value, before, clause, paragraph, diagnostic, line):
         """Three documented nonassertion classes; explicit assertions win above."""
         token = re.escape(value)
         # Examples describe filename categories, selectors or an empty query.
@@ -605,8 +605,13 @@ class PathContext:
         for cell in line.split('|'):
             if not re.search(r'\b(?:written before implementation|predate the move|pre-monorepo|historical)\b', cell, re.I):
                 continue
-            quoted = any('`' + value + '`' in match[0] for match in re.finditer(r'"[^"\n]*"', cell))
-            old_name = re.search(r'\bnames?[^`]*\bas\s+`' + token + '`', cell, re.I)
+            # A historical quote applies only in this clause. A reported old
+            # name may follow a quoted diagnostic containing semicolons; bind
+            # it to the current occurrence's immediate "names ... as" prefix.
+            quoted = re.search(r'\b(?:written before implementation|predate the move|pre-monorepo|historical)\b', clause, re.I) and any(
+                '`' + value + '`' in match[0] for match in re.finditer(r'"[^"\n]*"', clause))
+            old_name = ('`' + value + '`' in cell and
+                        re.search(r'\bnames?[^`]*\bas\s+`?$', before, re.I))
             historical = historical or quoted or bool(old_name)
         if diagnostic or historical:
             return 'diagnostics'
@@ -630,7 +635,7 @@ class PathContext:
         # sentence saying "Read missing.ts" remains an independent assertion.
         if re.search(r'\b(?:read|inspect|open|check)\s+`?(?:\./)?$', before, re.I):
             return True
-        if self.nonpath_class(value, before, line, paragraph, diagnostic):
+        if self.nonpath_class(value, before, clause, paragraph, diagnostic, line):
             return False
         if value in self.generated_names:
             return False
