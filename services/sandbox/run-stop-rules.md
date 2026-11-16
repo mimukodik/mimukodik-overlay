@@ -64,7 +64,17 @@ Put all temp directories, `RUNNER_TEMP`, moved-aside output and bulky logs
 under `$SCRATCH`. Reuse one temp directory per job kind instead of creating
 a new one per job. Do not run delete commands on scratch yourself; the
 sandbox's command review refuses `rm -rf`. Cleanup that a repo's own tools or
-`run-guard` do is fine. Keep only reports and summaries in `$HOME/state`.
+`run-guard` do is fine.
+
+Keep everything the run needs after a stop in `$HOME/state/<issue-id>/`, with
+the identifier as Linear prints it (`$HOME/state/BER-1981/`). That covers the
+PR files (both briefs, evidence, verdict, the left-to-CI list, the CI log),
+review probes and receipts. It is the `<artifacts>` directory that
+berek-delivery names. A budget stop or a sandbox restart keeps `$HOME/state`
+and the workspace but empties `/tmp`, so a file kept only under `$SCRATCH` is
+gone afterwards. Keep bulky output that a rerun can regenerate in `$SCRATCH`,
+so the state volume does not fill.
+
 Before a heavy step, `chk` stops the run if scratch is over `SCRATCH_CAP_GIB`.
 The default cap lives in `run-guard`.
 
@@ -75,7 +85,7 @@ Source the guard before the first heavy step. Use bash:
 ```bash
 BD=/home/agent/github/mimukodik/mimukodik-overlay/.agents/skills/berek-delivery/scripts
 SCRATCH=/tmp/<issue-id>-scratch
-mkdir -p "$SCRATCH"
+mkdir -p "$SCRATCH" "$HOME/state/<issue-id>"
 G=$HOME/state/<issue-id>-guard
 . "$BD/run-guard"
 ```

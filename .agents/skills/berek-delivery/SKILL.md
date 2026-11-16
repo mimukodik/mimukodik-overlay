@@ -296,7 +296,9 @@ mirror their links and captions in Hungarian. Follow
 and published rendering checks; the mimukodik body uses the new folds.
 
 Then wait for CI, one bounded watch per PR. Wait for the command to exit even
-if the harness backgrounds it. Use an artifact path outside tracked inputs:
+if the harness backgrounds it. Use an artifact path outside tracked inputs; in
+a sandbox that is `$HOME/state/<issue-id>/`, which a stop does not wipe
+(`services/sandbox/run-stop-rules.md`):
 
 ```sh
 "$BD/ci-wait" --repo mimukodik/<repo> <N> > <artifacts>/ci.log 2>&1
@@ -337,9 +339,13 @@ once means one PR, not one round.
 Fix new failures in a normal round: commit on top, update evidence and both
 briefs, get a new accepting verdict on the new head, then the update below.
 **A red your change did not cause is still a normal round, not a scope
-question.** The usual case is the base having moved: merge `origin/main` in,
-re-check, get a new verdict on the new head and push again. Do not stop to ask
-whether a second push is allowed. Then:
+question.** Do not stop to ask whether a second push is allowed.
+**Main moving alone triggers nothing.** CI and the merge train test your head
+merged with the current main, so when another PR lands, do not merge
+`origin/main` in, re-run the gate or take a new verdict. Merge `origin/main`
+in, re-check, get a new verdict on the new head and push again only for a real
+conflict (GitHub reports the PR `CONFLICTING`) or a red merge train. A red that
+main itself causes follows the red-baseline rule in step 5. Then:
 
 ```sh
 "$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN --update <N> \
