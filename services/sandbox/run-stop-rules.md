@@ -23,10 +23,12 @@ Follow the persona's guard-stop rule when `chk` prints a stop.
 
 ## Turn budget and pushed checkpoints
 
-Every execution brief states its budget on one line, outside a code block,
-sized by the coordinator for that issue:
+Every execution brief states its budget on one line, outside any fenced
+code block, sized by the coordinator for that issue:
 
+```markdown
 Budget: 60 min, 30M tokens
+```
 
 [brief-format.md](brief-format.md) gives the exact form the program parses.
 A brief without a valid line falls back to 120 minutes and 60M tokens. The
@@ -38,11 +40,12 @@ another run is a full-context call that counts against the budget. Wait in
 one call with the longest poll interval the tools allow.
 
 Run `run-budget` before a heavy step and before starting a new review round.
-It prints `used N of M tokens, T of U minutes`. Before the monitor's first
-cycle, pass the turn's RFC3339 start and the brief's budget explicitly:
-`run-budget --started-at "$TURN_STARTED_AT" --minutes <N> --tokens <N>`.
-A failed read means unknown usage; report it in the thread and do not treat
-it as zero. The program posts or edits an alarm at either limit; it never
+It prints `used N of M tokens, T of U minutes`, using the turn's start and
+budget that the monitor leaves in the sandbox when it reads the turn. Early
+in a turn, before that first read, it can fail with "no budget context" or
+still show the previous turn's figures, which count from an earlier start;
+check again later. A failed read means unknown usage; report it in the
+thread and do not treat it as zero. The program posts or edits an alarm at either limit; it never
 stops the run. Follow an explicit stop instruction in the issue when it
 reaches its limit; otherwise push a checkpoint, post the state, and ask for
 the coordinator's decision before starting another work or review round.
