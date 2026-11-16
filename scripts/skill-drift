@@ -359,12 +359,7 @@ class PathContext:
         self.scope_files = {}
         self.catalogue_roots = set()
         self.scope_directories = set()
-        self.generated_names = set()
         for number, paragraph in self.paragraphs.items():
-            self.generated_names.update(re.findall(r'\b(?:creates?|writes?|generates?|produces?)\s+(?:(?:the|a|an)\s+)?(?:(?:gitignored|ignored|generated|runtime)\s+)+`([^`]+)`', paragraph, re.I))
-            self.generated_names.update(re.findall(r'`([^`]+)`\s+creation\b', paragraph, re.I))
-            self.generated_names.update(re.findall(r'\b(?:this|the|that)\s+run\s+(?:wrote|writes?|created|creates?)\s+no\s+`([^`]+)`', paragraph, re.I))
-            self.generated_names.update(re.findall(r'`([^`]+)`\s+(?:a|the)\s+(?:(?:full|unit|test)\s+)*run\s+(?:leaves|writes|produces)\b', paragraph, re.I))
             title = self.lines[self.section[number] - 1].lstrip('# ').strip('`') if self.section[number] else ''
             first_paragraph = self.section[number] and all(not line.strip() for line in self.lines[self.section[number]:number - 1])
             if first_paragraph and ROOT_FILE.fullmatch(title):
@@ -616,16 +611,12 @@ class PathContext:
         if diagnostic or historical:
             return 'diagnostics'
 
-        # Explicitly generated/runtime outputs need not exist in a checkout.
-        output_context = re.search(
-            r'\b(?:gitignored output|build output|build director(?:y|ies)|Gradle output|coverage reports?|generated outputs?|JUnit XML|test reports?|exist only after (?:an install|a run))\b', paragraph, re.I)
-        output_path = output_context and re.match(r'(?:build|dist|coverage|jacoco|node_modules|\.angular)(?:/|$)', value)
-        created = re.search(r'`' + token + r'`[^`]{0,140}\bexists? only after a run\b', paragraph, re.I)
-        derived = re.search(r'\bderived copy to (?:the )?build directory.s\s+`?$', before, re.I)
-        fallback = '/' not in value and value.endswith('.html') and (
-            re.search(r'\bfall back to (?:their|its|the) own\s+`?$', before, re.I) or
-            output_context and re.search(r'\bnever\s+`?$', before, re.I))
-        if output_path or created or derived or fallback:
+        # Exempt only this output occurrence, with its generating command
+        # named as the immediate subject. Folder names and other occurrences
+        # of the same path convey no output role.
+        command = r'`(?:[\w./-]+\s+[^`\n]+|\./[\w/.-]+)`'
+        if re.search(command + r'\s+(?:writes?|creates?|generates?|produces?)\s+'
+                     r'(?:(?:the|a|an)\s+)?(?:(?:ignored|gitignored|generated)\s+)*`?$', before, re.I):
             return 'generated outputs'
         return None
 
@@ -636,8 +627,6 @@ class PathContext:
         if re.search(r'\b(?:read|inspect|open|check)\s+`?(?:\./)?$', before, re.I):
             return True
         if self.nonpath_class(value, before, clause, paragraph, diagnostic, line):
-            return False
-        if value in self.generated_names:
             return False
         if value.endswith('/') and re.search(r'\bnever\b.*\b(?:under|inside)\b[\w\s]*`' + token + '`', clause, re.I):
             return False
@@ -705,10 +694,6 @@ class PathContext:
             return False
         if '*' in value and re.search(r'\b(?:route|URL|request matcher|HTTP|request)\s+`?$', before, re.I):
             return False
-        if re.search(r'\b(?:generated|gitignored|ignored|installed|build output|build directory|derived copy|runtime artifact|coverage report|writes?|reports?)\b', clause, re.I):
-            output = re.search(r'(?:\bwrites?|\bwritten to|\boutput(?: is)?(?: written)? to|\bderived copy to (?:the build directory.s )?)\s+(?:(?:ignored|generated)\s+)?`?$', before, re.I)
-            if re.search(r'(?:^|/)(?:build|dist|coverage|node_modules|\.angular)(?:/|$)', value) or output:
-                return False
         if re.search(r'\b(?:does not exist|no longer exists|intentionally absent|invalid example|wrong example|rather than|never inside|not\s+`?)\s*`?' + token, clause, re.I):
             return False
         if re.search(r'\b(?:ignores?|ignored|optional|look for)\b', before, re.I) and value.startswith(('.claude/', '.tmp/')):
@@ -815,7 +800,7 @@ def extract(root, mapping, extras=()):
                 # Wildcard citations are patterns, not checkout-presence claims.
                 if '*' in value:
                     continue
-                if '<' in clean[max(0, clean.find(value)-1):clean.find(value)] or value.startswith(('node_modules/', 'dist/', 'coverage/', 'origin/', 'upstream/', '@', 'application/problem', 'text/', 'image/')) or re.fullmatch(r'\d+(?:/\d+)+', value):
+                if '<' in clean[max(0, clean.find(value)-1):clean.find(value)] or value.startswith(('origin/', 'upstream/', '@', 'application/problem', 'text/', 'image/')) or re.fullmatch(r'\d+(?:/\d+)+', value):
                     continue
                 value = value.removeprefix('./').rstrip('.')
                 if value.count('/') == 1 and value.split('/')[0] in organizations:

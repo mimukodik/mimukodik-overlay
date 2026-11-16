@@ -35,7 +35,7 @@ The three additional nonassertion class rules are:
 
 - **Examples:** wildcard citations containing `*`, explicit filename categories, configuration keys/selectors, and documented empty or invalid query examples describe syntax, not checkout presence.
 - **Diagnostics:** fenced `text` output and explicitly historical quotations record observations, not current path assertions.
-- **Generated outputs:** explicitly run-created caches, build/report outputs (including test-report directories) and runtime fallback files appear after execution, so a fresh checkout need not contain them.
+- **Generated outputs:** only the output occurrence directly declared as written/created/generated/produced by a named inline command is exempt, because that command creates it after checkout; other missing paths, including inputs under output-looking directories, remain unresolved.
 
 For concrete paths without `*`, explicit Read/Open/Check instructions, root-relative assertions and relative Markdown destinations still require a resolving path. These rules contain no per-path exclusions; three class fixtures retain missing-path controls. Contextual source citations use full repository-relative paths instead of adding more binding heuristics.
 
@@ -84,9 +84,11 @@ Follow-up trackers are [BER-2012](https://linear.app/3px/issue/BER-2012)
 (references skipped inside “to avoid…” and “cannot…” sentences). The BER-2014
 parser should-fix is deferred to that issue and is not changed in this slice.
 
-Declared generated runtime resources and test-run reports are outside a fresh
-checkout check; their input templates and explicit Read/root/Markdown assertions
-remain checked. Generated/installed directories and machine paths are outside this check. Extracting references from headings,
+Generated outputs require the generating command in the skill text, immediately
+followed by its output verb and the cited path. A generic "generator" or "run",
+a build directory name, and a declaration elsewhere in the document do not exempt
+a path. Inputs and later uses remain checked, as do explicit Read/root/Markdown
+assertions. Machine paths are outside this check. Extracting references from headings,
 frontmatter and general code-block command correctness are deferred. Two narrow
 command regressions are checked: recommending raw `pnpm test:fast` for agent-native,
 and recommending `gh pr merge --admin`. Existing negative prohibitions are not

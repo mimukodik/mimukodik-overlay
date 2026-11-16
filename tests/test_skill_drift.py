@@ -1247,16 +1247,16 @@ def test_normalized_dot_relative_assertions_keep_occurrence_identity(fixture):
     'The wrapper creates the gitignored `.env` from `deploy/.env.example`.',
     'The `.env` creation uses `deploy/.env.example`.',
 ])
-def test_declared_generated_resource_keeps_inputs_and_explicit_assertions(fixture, declaration):
+def test_resource_without_named_generator_remains_a_checkout_assertion(fixture, declaration):
     _, _, _, write = fixture
     refs = write(declaration + '\n\nLater Compose reads that `.env`.')
-    assert not any(ref.reference == '.env' for ref in refs)
+    assert any(ref.reference == '.env' for ref in refs)
     template, = [ref for ref in refs if ref.reference == 'deploy/.env.example']
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/.env.example': ''}), drift.OVERLAY: repository({})})
     assert not drift.resolve(template, repos)
     refs = write(declaration + '\n\nRead `.env`. The root `.env` is required.\n[required](.env)')
     required = [ref for ref in refs if ref.reference == '.env']
-    assert len(required) == 2
+    assert len(required) == 3
     assert all(not drift.resolve(ref, repos) for ref in required)
 
 
@@ -1264,12 +1264,12 @@ def test_declared_generated_resource_keeps_inputs_and_explicit_assertions(fixtur
     'The warning is used when this run wrote no `result.json`.',
     'The `result.json` a full unit run leaves is a report.',
 ])
-def test_runtime_report_declaration_preserves_later_checkout_assertion(fixture, declaration):
+def test_report_without_named_generator_remains_a_checkout_assertion(fixture, declaration):
     _, _, _, write = fixture
-    assert not any(ref.reference == 'result.json' for ref in write(declaration))
+    assert any(ref.reference == 'result.json' for ref in write(declaration))
     refs = write(declaration + '\n\nRead `result.json`.\n[required](result.json)')
     required = [ref for ref in refs if ref.reference == 'result.json']
-    assert len(required) == 2
+    assert len(required) == 3
     repos = FakeRepositories({'mimukodik/agent-native': repository({'elsewhere/result.json': ''}), drift.OVERLAY: repository({})})
     assert all(not drift.resolve(ref, repos) for ref in required)
 
@@ -1358,3 +1358,34 @@ def test_repository_labelled_list_item_routes_exact_mibolt_preview_bullet(tmp_pa
     assert not drift.resolve(preview, repos)
     repos.values['mimukodik/mi-bolt'] = repository({path: ''})
     assert drift.resolve(preview, repos)
+
+
+@pytest.mark.parametrize('text', [
+    'The generator writes `build/output.json` from `tools/build/schema.json`.',
+    '`python3 scripts/generate.py` writes `build/output.json` from `tools/build/schema.json`.',
+    'Generated input: `tools/build/schema.json`.',
+])
+def test_generated_output_never_hides_missing_build_directory_input(fixture, text):
+    _, _, _, write = fixture
+    refs = write(text)
+    source, = [ref for ref in refs if ref.reference == 'tools/build/schema.json']
+    repos = FakeRepositories({'mimukodik/agent-native': repository({})})
+    assert not drift.resolve(source, repos)
+
+
+@pytest.mark.parametrize('path', ['dist/input.json', 'coverage/input.json', 'node_modules/input.json', 'build/input.json'])
+def test_output_looking_directory_without_named_generator_is_checked(fixture, path):
+    _, _, _, write = fixture
+    ref, = [ref for ref in write('Generated input: `' + path + '`.') if ref.reference == path]
+    assert not drift.resolve(ref, FakeRepositories({'mimukodik/agent-native': repository({})}))
+
+
+def test_named_command_exempts_only_its_output_occurrence(fixture):
+    _, _, _, write = fixture
+    text = '`python3 scripts/generate.py` writes `build/output.json` from `tools/build/schema.json`.'
+    refs = write(text)
+    assert not any(ref.reference == 'build/output.json' for ref in refs)
+    assert any(ref.reference == 'tools/build/schema.json' for ref in refs)
+    refs = write(text + '\n\nThe consumer uses `build/output.json` as an input.')
+    required, = [ref for ref in refs if ref.reference == 'build/output.json']
+    assert not drift.resolve(required, FakeRepositories({'mimukodik/agent-native': repository({})}))

@@ -1,7 +1,7 @@
 [
   {
     "class": "examples",
-    "text": "**The file lists.** Formatter takes `.prettierrc`; a file neither takes, such as `Dockerfile`, goes in the other list.\n\nA script or `package.json` script is named for its action.\n\n`config/routing.json` rejects builds whose `context`, `dockerfile` or `additional_contexts` differ.\n\nThe ignore list: build output and `public/**`.\n\nThe coverage selector `com/example/api/**` names generated classes.\n\n`'legacy/tasks/**'` is listed in filters and `git ls-files legacy/tasks` lists no file: the pattern matches no tracked path today.\n\nThe invalid selector (`src/ui/\u2026`) selects nothing.\n\nRead `projects/**/*.ts` and [pattern](missing/*.ts).\n",
+    "text": "**The file lists.** Formatter takes `.prettierrc`; a file neither takes, such as `Dockerfile`, goes in the other list.\n\nA script or `package.json` script is named for its action.\n\n`config/routing.json` rejects builds whose `context`, `dockerfile` or `additional_contexts` differ.\n\nThe ignore list: build output and `public/**`.\n\nThe coverage selector `com/example/api/**` names generated classes.\n\n`'legacy/tasks/**'` is listed in filters and `git ls-files legacy/tasks` lists no file: the pattern matches no tracked path today.\n\nThe invalid selector (`src/ui/…`) selects nothing.\n\nRead `projects/**/*.ts` and [pattern](missing/*.ts).\n",
     "excluded": [
       ".prettierrc",
       "Dockerfile",
@@ -38,18 +38,17 @@
   },
   {
     "class": "generated outputs",
-    "text": "The importer caches data in a `.cache/` directory beside it, which exists only after a run.\n\n**Gradle output.** Test reports, `jacoco/*.exec`, and the jar go to `build/`; verification consumes `build/jacoco/`.\n\nDirectories exist only after an install or a run (`build/`).\n\nThe generator reads `templates/schema.yaml` and writes a derived copy to the build directory's `openapi/generated.yaml`.\n\nHashed build output is immutable; a missing file is never `index.html`.\n\nRoutes each fall back to their own `index.html`.\n\nThe JUnit XML under `build/reports/` is produced by tests.\n",
+    "text": "`python3 scripts/import.py` writes `.cache/` from `templates/schema.yaml`.\n\n`./gradlew test` generates `build/reports/`.\n\n`pnpm build` produces `dist/`.\n\n`python3 scripts/generate.py` writes `openapi/generated.yaml` from `templates/schema.yaml`.\n\nGenerated input: `build/jacoco/input.xml`.\n\nRoutes each fall back to their own `index.html`.\n",
     "excluded": [
       ".cache/",
-      "jacoco/*.exec",
-      "build/",
-      "build/jacoco/",
-      "openapi/generated.yaml",
-      "index.html",
-      "build/reports/"
+      "build/reports/",
+      "dist/",
+      "openapi/generated.yaml"
     ],
     "inputs": [
-      "templates/schema.yaml"
+      "templates/schema.yaml",
+      "build/jacoco/input.xml",
+      "index.html"
     ],
     "protected": ".cache/"
   }
