@@ -21,6 +21,42 @@ Node memory and I/O PSI are capacity data. They do not stop the run by
 themselves. The host watcher can use node pressure to write the stop file.
 Follow the persona's guard-stop rule when `chk` prints a stop.
 
+## Turn budget and pushed checkpoints
+
+Every execution brief states its budget on one line, outside any fenced
+code block, sized by the coordinator for that issue:
+
+```markdown
+Budget: 60 min, 30M tokens
+```
+
+[brief-format.md](brief-format.md) gives the exact form the program parses.
+A brief without a valid line falls back to 120 minutes and 60M tokens. The
+budget covers one turn, summed over the main thread and every subagent,
+including cached input tokens.
+
+Waiting is not free: every status check while queued for a lease, CI or
+another run is a full-context call that counts against the budget. Wait in
+one call with the longest poll interval the tools allow.
+
+Run `run-budget` before a heavy step and before starting a new review round.
+It prints `used N of M tokens, T of U minutes`, using the turn's start and
+budget that the monitor leaves in the sandbox when it reads the turn. Early
+in a turn, before that first read, it can fail with "no budget context" or
+still show the previous turn's figures, which count from an earlier start;
+check again later. A failed read means unknown usage; report it in the
+thread and do not treat it as zero. The program posts or edits an alarm at either limit; it never
+stops the run. Follow an explicit stop instruction in the issue when it
+reaches its limit; otherwise push a checkpoint, post the state, and ask for
+the coordinator's decision before starting another work or review round.
+
+Commit and push intentional work at least every 30 minutes while making code
+changes, through the delivery procedure. A checkpoint can be a draft PR with
+review pending; record incomplete checks in its evidence. Preserve the
+pre-push refusal and guard-stop rules: if either stops the run, report the
+unpushed state and stop. Do not start another review round after a brief's
+stop limit. Stop at its declared acceptance boundary without polishing rounds.
+
 ## Writes and scratch cap
 
 Use one scratch directory per run: `SCRATCH=/tmp/<issue-id>-scratch`.
