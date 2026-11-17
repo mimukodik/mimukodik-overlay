@@ -116,7 +116,7 @@ may need a few sentences, not a compulsory template or design document.
   inventory as amended by the requester. Preparing an issue does not itself
   delegate it or authorize production changes. Delegate only once the issue
   is ready: the agent reads it when its run starts and does not pick up later
-  edits on its own, so record a correction in the issue and also send it as
+  edits on its own, so record a correction as an issue comment and also send it as
   a reply in its session. Model choice is secondary to a bounded task and
   available checks.
 
@@ -132,14 +132,35 @@ Record each choice and reason in the PR's decision table; post a one-line FYI
 in the thread and continue. All hard stops still apply.
 ```
 
-Keep a technical execution brief with commands and source references as a
-versioned repository document when the work needs that detail. Linear keeps a
-short outcome, current step, closure summary and link to the brief. Put
-substantial alternatives/design in one linked plan rather than duplicating
-it in the execution brief. On a demonstrated delegation failure, record the
-specific cause in the issue; when process improvement is authorized, correct
-the relevant skill or test setup narrowly. Do not automatically create a new
-issue, permanent rule or ADR for every isolated incident.
+## Write for the person; put execution detail in Agent notes
+
+Write the description for a person: what is wrong, the evidence and the
+done-when, in short sentences. Put agent-specific detail in one collapsible
+"Agent notes" section at the end: the whole Pixi or local-worker brief, file
+lists, repro logs, and measurement sources and limits. Use this literal syntax:
+
+```text
++++ Agent notes
+<execution detail>
++++
+```
+
+Each marker is on its own line. Linear stores the markers as `>>>`; pass
+them literally, never as HTML entities. The brief follows the
+[numbered done-when and expected-proof rule](../berek-delivery/references/review-and-verdict.md#1-declare-what-closes-the-issue).
+Keep anything the run must not miss within the first 8,000 characters of the
+description, leaving room for the context header: linearbot caps the whole
+issue-context preamble, not just the description ([porta source](https://github.com/mimukodik/porta/blob/2f8cd4955d8795622b1e821b9a78a4d04391c891/services/linearbot/src/index.ts#L745-L748)).
+Recheck that cap on current `deploy` before relying on the number.
+
+Put changes during a run in issue comments, not edits to Agent notes; follow
+the [active-run correction handoff](#prepare-a-delegation-that-can-succeed).
+A follow-up issue carries its repro inline, without needing the parent thread.
+Substantial design stays in the [linked Plan](#keep-the-issue-executable).
+
+On a demonstrated delegation failure, record the specific cause in the issue.
+When process improvement is authorized, correct the skill or test setup narrowly.
+Do not automatically create a new issue, permanent rule or ADR for every incident.
 
 ## Apply the lasting-value threshold
 
