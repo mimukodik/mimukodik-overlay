@@ -88,3 +88,60 @@ def test_link_mode_prunes_only_its_own_dangling_links(tmp_path, with_codex):
     assert "pruned  " not in run().stdout
     if not with_codex:
         assert not (home / ".codex/skills").exists()
+
+
+@pytest.mark.parametrize("agents_state", [
+    "other-checkout", "another-tool", "alternate-spelling", "missing", "directory", "live",
+])
+def test_relative_claude_link_kept_without_pruned_agents_link(tmp_path, agents_state):
+    checkout = tmp_path / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    script = checkout / "scripts/link-skills"
+    shutil.copyfile(SCRIPT, script)
+    home = tmp_path / "home"
+    for harness in (".agents/skills", ".claude/skills"):
+        (home / harness).mkdir(parents=True)
+    name = "kept skill"
+    agents = home / ".agents/skills" / name
+    claude = home / ".claude/skills" / name
+    relative = f"../../.agents/skills/{name}"
+    target = None
+    if agents_state == "other-checkout":
+        target = tmp_path / "other-checkout/.agents/skills" / name
+    elif agents_state == "another-tool":
+        target = tmp_path / "another-tool/skills" / name
+    elif agents_state == "alternate-spelling":
+        alias = tmp_path / "checkout alias"
+        alias.symlink_to(checkout, target_is_directory=True)
+        target = alias / ".agents/skills" / name
+    elif agents_state == "directory":
+        agents.mkdir()
+        (agents / "sentinel").write_text("keep")
+    elif agents_state == "live":
+        target = checkout / ".agents/skills" / name
+        target.mkdir(parents=True)
+    if target is not None:
+        agents.symlink_to(target)
+    claude.symlink_to(relative)
+    inodes = {link: link.lstat().st_ino for link in (agents, claude)
+              if link.is_symlink() or link.exists()}
+
+    result = subprocess.run(
+        ["bash", str(script)],
+        env={**os.environ, "HOME": str(home)},
+        text=True, capture_output=True, check=True,
+    )
+
+    assert claude.is_symlink() and claude.readlink() == Path(relative), result.stdout
+    assert "pruned  " not in result.stdout
+    for link, inode in inodes.items():
+        assert link.lstat().st_ino == inode
+    if target is not None:
+        assert agents.is_symlink() and agents.readlink() == target
+        target.mkdir(parents=True, exist_ok=True)
+        assert agents.exists() and claude.exists()
+    elif agents_state == "directory":
+        assert (agents / "sentinel").read_text() == "keep"
+        assert claude.exists()
+    else:
+        assert not agents.is_symlink() and not agents.exists()

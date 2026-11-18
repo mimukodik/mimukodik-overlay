@@ -76,16 +76,27 @@ prune_one() { # link
   [[ -L "$link" && ! -e "$link" ]] || return 0
   name="$(basename "$link")"
   target="$(readlink "$link")"
-  if [[ "$target" == "$skills/$name" || "$target" == "$here/local-skills/$name" ||
-        ( "$link" == "$HOME/.claude/skills/$name" && "$target" == "../../.agents/skills/$name" ) ]]; then
-    rm "$link" && echo "pruned  $link"
+  if [[ "$target" == "$skills/$name" || "$target" == "$here/local-skills/$name" ]]; then
+    rm "$link"
+    echo "pruned  $link"
+    if [[ "$link" == "$HOME/.agents/skills/$name" ]]; then pruned_agents+=("$name"); fi
   fi
 }
 
 mkdir -p "$HOME/.agents/skills" "$HOME/.claude/skills"
 shopt -s nullglob
 if [[ "$mode" == "link" ]]; then
-  for link in "$HOME/.agents/skills"/* "$HOME/.claude/skills"/* "$HOME/.codex/skills"/*; do
+  pruned_agents=()
+  for link in "$HOME/.agents/skills"/*; do
+    prune_one "$link"
+  done
+  for name in "${pruned_agents[@]+"${pruned_agents[@]}"}"; do
+    link="$HOME/.claude/skills/$name"
+    if [[ -L "$link" && ! -e "$link" && "$(readlink "$link")" == "../../.agents/skills/$name" ]]; then
+      rm "$link" && echo "pruned  $link"
+    fi
+  done
+  for link in "$HOME/.claude/skills"/* "$HOME/.codex/skills"/*; do
     prune_one "$link"
   done
 fi
