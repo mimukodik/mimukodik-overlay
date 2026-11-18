@@ -179,6 +179,8 @@ async def _extract(source: Path, target: Path) -> None:
         async with asyncio.timeout(FFMPEG_TIMEOUT_SECONDS):
             if await process.wait() != 0:
                 failure = "TRANSCRIPTION_AUDIO_INVALID"
+    except TimeoutError:
+        failure = "TRANSCRIPTION_PROCESSING_TIMEOUT"
     except FileNotFoundError:
         failure = "TRANSCRIPTION_FFMPEG_UNAVAILABLE"
     except Exception:

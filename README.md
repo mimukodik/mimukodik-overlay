@@ -414,6 +414,9 @@ routing and disables SDK retries; each audio chunk gets one speech request.
 Media is limited to 512 MiB and 15 minutes of audio. Local ffmpeg extraction
 accepts common audio/video containers, disables network protocols, and produces
 mono 16 kHz WAV chunks of at most five minutes (under 25,000,000 bytes).
+Fixed 300-second cuts can split a spoken word at a chunk boundary, with at most
+two boundaries per recording. This slice accepts that limit; silence-based cuts
+and overlapping audio are outside its scope.
 Temporary media and audio files are removed on success and failure. The total
 run deadline is 540 seconds, including a 120-second download deadline,
 120-second extraction deadline, and a 90-second deadline per speech request.
@@ -437,11 +440,12 @@ exceptions, response bodies, and ffmpeg stderr are not propagated.
 
 The repo-cache refresh supplies this module to the configured workflow directory.
 Its existing name and `WORKFLOW_PRINCIPAL = True` derive the dedicated principal
-`workflow-muhely-transcription`. The rollout owner reports that its
-`infra/workflow-openai` credential grant is live, OpenAI-host egress has been
-demonstrated by a sibling workflow, and infrastructure proxy access logging
-omits URL queries. These are reported deployment facts, not repository-test
-results or proof of this worker's live operation. Signed-object R2 egress
+`workflow-muhely-transcription`. The coordinator's read-only checks on 2026-11-18
+found that its `infra/workflow-openai` credential grant is live, OpenAI-host
+egress has been demonstrated by a sibling workflow, and infrastructure proxy
+access logging omits URL queries. Greg approved the credential grant; these
+operational findings come from the coordinator's checks. They are deployment
+evidence, not repository-test results or proof of this worker's live operation. Signed-object R2 egress
 remains unconfirmed pending the live slice, and ffmpeg is present in the image
 source but unverified in the live workflow runtime. Repository tests mock
 media/provider calls (with an optional local ffmpeg fixture) and do not establish

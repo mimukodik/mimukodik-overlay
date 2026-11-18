@@ -415,3 +415,37 @@ def test_fifteen_minute_boundary_and_three_chunks(dependencies, monkeypatch, dur
         assert len(state.requests) == 3
         assert [segment["startMs"] for segment in result["segments"]] == [100, 300100, 600100]
     assert all(not path.exists() for path in state.files)
+
+
+def test_full_rate_chunk_stays_below_provider_upload_limit():
+    assert workflow.SAMPLE_RATE == 16_000
+    assert 44 + workflow.CHUNK_SECONDS * workflow.SAMPLE_RATE * 2 < workflow.MAX_UPLOAD_BYTES
+
+
+def test_ffmpeg_deadline_is_processing_timeout_and_kills_process(monkeypatch, tmp_path):
+    class Process:
+        returncode = None
+        waits = 0
+        killed = False
+
+        async def wait(self):
+            self.waits += 1
+            if self.returncode is None:
+                await asyncio.Future()
+            return self.returncode
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
+
+    process = Process()
+
+    async def subprocess(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(workflow.asyncio, "create_subprocess_exec", subprocess)
+    monkeypatch.setattr(workflow, "FFMPEG_TIMEOUT_SECONDS", 0.01)
+    with pytest.raises(workflow.TranscriptionError, match="^TRANSCRIPTION_PROCESSING_TIMEOUT$"):
+        asyncio.run(workflow._extract(tmp_path / "media", tmp_path / "audio.wav"))
+    assert process.killed is True
+    assert process.waits == 2
