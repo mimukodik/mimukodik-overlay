@@ -339,3 +339,52 @@ def test_real_ffmpeg_local_wave_with_mock_provider(dependencies, monkeypatch):
     assert [s["startMs"] for s in result["segments"]] == [0, 1000]
     assert len(state.requests) == 2
     assert all(not path.exists() for path in state.files)
+
+
+@pytest.mark.parametrize("url", [
+    "https://MEDIA.example.test:443/object?signature=x",
+    "https://MEDIA.example.test:443/object?signature=%78",
+    "https://MEDIA.example.test:443/object?signature=%2f%2B%3d",
+])
+def test_real_httpx_logging_redacts_normalized_signed_urls(monkeypatch, caplog, tmp_path, url):
+    # MockTransport runs the real client's URL normalization and INFO logging,
+    # while every request remains in-process with no DNS or external network.
+    real_client = workflow.httpx.AsyncClient
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return workflow.httpx.Response(200, content=b"media")
+
+    def client(**kwargs):
+        return real_client(transport=workflow.httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(workflow.httpx, "AsyncClient", client)
+    with caplog.at_level(logging.INFO):
+        asyncio.run(workflow._download(url, tmp_path / "media"))
+    logs_are_safe = "signature=" not in caplog.text and "https://" not in caplog.text
+    assert logs_are_safe is True
+    assert len(requests) == 1
+    assert "HTTP Request: GET [redacted]" in caplog.text
+    assert (tmp_path / "media").read_bytes() == b"media"
+
+
+def test_dependency_filter_redacts_cached_exception_and_encoded_url_only_in_scope():
+    scope = object()
+    redaction = workflow._MediaLogFilter(SIGNED_URL, scope)
+    message = "https%3A%2F%2FMEDIA.example.test%3A443%2Fobject%3Fsignature%3Dx"
+    record = logging.LogRecord("httpx", logging.INFO, __file__, 1, message, (), None)
+    record.exc_text = "https://media.example.test/object?signature=x"
+    record.stack_info = record.exc_text
+    redaction.filter(record)
+    # An unrelated task's record retains its ordinary logging semantics.
+    unchanged = record.getMessage() == message
+    assert unchanged is True
+    token = workflow._MEDIA_LOG_SCOPE.set(scope)
+    try:
+        redaction.filter(record)
+    finally:
+        workflow._MEDIA_LOG_SCOPE.reset(token)
+    safe = all("signature" not in value and "https" not in value
+               for value in (record.getMessage(), record.exc_text, record.stack_info))
+    assert safe is True

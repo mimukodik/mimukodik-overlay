@@ -98,18 +98,25 @@ class _MediaLogFilter(logging.Filter):
         self.scope = scope
         self.secrets = [url, *(value for _, value in parse_qsl(urlsplit(url).query) if len(value) >= 8)]
 
+    def _redact(self, text: str) -> str:
+        # HTTP clients normalize hosts, default ports, and percent escapes before
+        # logging. Remove URL-shaped values independent of their input spelling.
+        text = re.sub(r"(?i)(?:https?://|https?%3a%2f%2f)[^\s<>\"']+", "[redacted]", text)
+        for secret in self.secrets:
+            text = text.replace(secret, "[redacted]")
+        return text
+
     def filter(self, record: logging.LogRecord) -> bool:
         if _MEDIA_LOG_SCOPE.get() is not self.scope:
             return True
-        message = record.getMessage()
-        exception = "".join(traceback.format_exception(*record.exc_info)) if record.exc_info else ""
-        for secret in self.secrets:
-            message = message.replace(secret, "[redacted]")
-            exception = exception.replace(secret, "[redacted]")
-        record.msg, record.args = message, ()
+        record.msg, record.args = self._redact(record.getMessage()), ()
         if record.exc_info:
+            record.exc_text = self._redact("".join(traceback.format_exception(*record.exc_info)))
             record.exc_info = None
-            record.exc_text = exception
+        elif record.exc_text:
+            record.exc_text = self._redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = self._redact(record.stack_info)
         return True
 
 
