@@ -26,7 +26,7 @@ from muhely_small_tasks import _validate_origin
 WORKFLOW_NAME = "muhely_transcription"
 WORKFLOW_PRINCIPAL = True
 MAX_MEDIA_BYTES = 512 * 1024 * 1024
-MAX_AUDIO_SECONDS = 600
+MAX_AUDIO_SECONDS = 900
 CHUNK_SECONDS = 300
 SAMPLE_RATE = 16_000
 MAX_UPLOAD_BYTES = 25_000_000
@@ -300,7 +300,7 @@ async def handler(params: Input, ctx: Any) -> dict[str, Any]:
     except TranscriptionError as error:
         failure = error.code
     except TimeoutError:
-        failure = "TRANSCRIPTION_TIMEOUT"
+        failure = "TRANSCRIPTION_PROCESSING_TIMEOUT"
     except Exception:
         failure = "TRANSCRIPTION_FAILED"
     raise TranscriptionError(failure)

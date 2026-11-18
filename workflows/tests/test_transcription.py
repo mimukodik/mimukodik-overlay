@@ -254,7 +254,7 @@ def test_total_deadline_is_named_and_cleans_up(dependencies, monkeypatch):
 
     monkeypatch.setattr(workflow, "_extract", stalled)
     monkeypatch.setattr(workflow, "TOTAL_TIMEOUT_SECONDS", 0.01)
-    with pytest.raises(workflow.TranscriptionError, match="^TRANSCRIPTION_TIMEOUT$"):
+    with pytest.raises(workflow.TranscriptionError, match="^TRANSCRIPTION_PROCESSING_TIMEOUT$"):
         asyncio.run(workflow.handler(params(), Context()))
     assert state.requests == []
 
@@ -388,3 +388,30 @@ def test_dependency_filter_redacts_cached_exception_and_encoded_url_only_in_scop
     safe = all("signature" not in value and "https" not in value
                for value in (record.getMessage(), record.exc_text, record.stack_info))
     assert safe is True
+
+
+@pytest.mark.parametrize("duration", [900, 901])
+def test_fifteen_minute_boundary_and_three_chunks(dependencies, monkeypatch, duration):
+    state, _, _ = dependencies
+    # Scale sample rate, not the duration/chunk contract: a 15-minute fixture
+    # needs only 3,600 bytes while exercising the real WAV splitting boundary.
+    monkeypatch.setattr(workflow, "SAMPLE_RATE", 2)
+
+    async def extract(source, target):
+        state.files.append(target)
+        with wave.open(str(target), "wb") as output:
+            output.setparams((1, 2, workflow.SAMPLE_RATE, 0, "NONE", "not compressed"))
+            output.writeframes(b"\x00\x00" * workflow.SAMPLE_RATE * duration)
+
+    monkeypatch.setattr(workflow, "_extract", extract)
+    assert workflow.MAX_AUDIO_SECONDS == 900
+    assert workflow.CHUNK_SECONDS == 300
+    if duration > 900:
+        with pytest.raises(workflow.TranscriptionError, match="^TRANSCRIPTION_DURATION_EXCEEDED$"):
+            asyncio.run(workflow.handler(params(), Context()))
+        assert state.requests == []
+    else:
+        result = asyncio.run(workflow.handler(params(), Context()))
+        assert len(state.requests) == 3
+        assert [segment["startMs"] for segment in result["segments"]] == [100, 300100, 600100]
+    assert all(not path.exists() for path in state.files)

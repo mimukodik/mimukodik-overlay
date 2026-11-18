@@ -411,12 +411,17 @@ with `verbose_json`, passing the language hint only when supplied. It uses no
 Files, file deletion, or fine-tuning API. The client uses normal environment
 routing and disables SDK retries; each audio chunk gets one speech request.
 
-Media is limited to 512 MiB and 10 minutes of audio. Local ffmpeg extraction
+Media is limited to 512 MiB and 15 minutes of audio. Local ffmpeg extraction
 accepts common audio/video containers, disables network protocols, and produces
 mono 16 kHz WAV chunks of at most five minutes (under 25,000,000 bytes).
 Temporary media and audio files are removed on success and failure. The total
 run deadline is 540 seconds, including a 120-second download deadline,
 120-second extraction deadline, and a 90-second deadline per speech request.
+Fifteen minutes requires at most three chunks: their combined speech deadlines
+plus download and extraction total 510 seconds, leaving 30 seconds within the
+540-second consumer-facing budget. Longer recordings fail with
+`TRANSCRIPTION_DURATION_EXCEEDED`; supporting longer meetings needs a separate
+job/consumer deadline contract rather than silently truncating their audio.
 The result is `{version: 1, language, fullText, segments}` with non-empty text
 and finite millisecond `startMs`/`endMs` timings; chunks use recording-relative
 offsets. Output is bounded to 200,000 text characters and 100,000 segments.
@@ -427,14 +432,18 @@ Failures raise `TranscriptionError` with a stable, sanitized code:
 `TRANSCRIPTION_DURATION_EXCEEDED`, `TRANSCRIPTION_FFMPEG_UNAVAILABLE`,
 `TRANSCRIPTION_AUDIO_INVALID`, `TRANSCRIPTION_CREDENTIAL_UNAVAILABLE`,
 `TRANSCRIPTION_PROVIDER_FAILED`, `TRANSCRIPTION_RESPONSE_INVALID`,
-`TRANSCRIPTION_TIMEOUT`, or unexpected `TRANSCRIPTION_FAILED`. Raw dependency
+`TRANSCRIPTION_PROCESSING_TIMEOUT`, or unexpected `TRANSCRIPTION_FAILED`. Raw dependency
 exceptions, response bodies, and ffmpeg stderr are not propagated.
 
 The repo-cache refresh supplies this module to the configured workflow directory.
 Its existing name and `WORKFLOW_PRINCIPAL = True` derive the dedicated principal
-`workflow-muhely-transcription`. Enabling live use requires that principal's
-speech-provider credential grant, effective signed-object/provider egress, the
-runtime ffmpeg binary, and verified redaction in infrastructure access logs.
-These are deployment prerequisites; repository tests mock media/provider calls
-and do not establish live access. Reverting this module's implementation is the
-rollback; no other workflow's credential scope needs changing.
+`workflow-muhely-transcription`. The rollout owner reports that its
+`infra/workflow-openai` credential grant is live, OpenAI-host egress has been
+demonstrated by a sibling workflow, and infrastructure proxy access logging
+omits URL queries. These are reported deployment facts, not repository-test
+results or proof of this worker's live operation. Signed-object R2 egress
+remains unconfirmed pending the live slice, and ffmpeg is present in the image
+source but unverified in the live workflow runtime. Repository tests mock
+media/provider calls (with an optional local ffmpeg fixture) and do not establish
+live access. Reverting this module's implementation is the rollback; no other
+workflow's credential scope needs changing.
