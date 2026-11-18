@@ -132,6 +132,4 @@ The whole-set checker contract follows the **Scripts** guidance in
 checking one skill must check the whole configured set. No upstream repository is
 modified by this checker.
 
-The nine vendored `mibolt-*` skills have `null` targets: they are verbatim pins of `mimukodik/mi-bolt`, which owns their drift. Overlay checks stay disabled until [BER-715](https://linear.app/3px/issue/BER-715/pixi-does-not-load-the-agent-config-of-the-repository-it-works-in) deletes the copies. The mapping records this reason; the pins and their distribution hashes remain unchanged.
-
 In generic delivery/persona guidance, a list item beginning with `<repo>:` or `<repo> and <repo>:` scopes its paths to the labelled repositories, including continuation lines. A label resolves through a configured repository or an explicit qualified repository name in the same document; disabled vendored targets do not erase those explicit names. Unknown or ambiguous owners are not guessed. The label takes precedence over incidental repository mentions inside that item.

@@ -63,12 +63,6 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     from a storyboard (intro, overlay, panels, trim). Pinned copy of
     mi-skill-chrome-devtools-screencast **0.15.0**, MIT; `UPSTREAM.json` records
     provenance and per-file hashes.
-  - `mibolt-admin-frontend`, `mibolt-backend-code-standards`,
-    `mibolt-commerce-backend`, `mibolt-cross-package-changes`,
-    `mibolt-frontend-code-standards`, `mibolt-project-map`,
-    `mibolt-shop-frontend`, `mibolt-verification`, `mibolt-workspace-ops` —
-    MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
-    `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
   - `engineering-principles` — the engineering principles every mimukodik
     codebase is designed, written and reviewed by, with the reviewer's
     procedure. Generated from `source/principles.json`; the persona and
@@ -83,15 +77,13 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     does not do it. Ours, not a MiBolt copy: it encodes the berek
     environment, which mi-bolt stays independent of.
 
-To update `app-plan`, `docmost-design`, `chrome-devtools-screencast` or a
-`mibolt-*` skill, export
+To update `app-plan`, `docmost-design` or `chrome-devtools-screencast`, export
 the source unchanged at a new tag or commit into an isolated directory,
 replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
 distribution test (`tests/test_app_plan_distribution.py`,
 `tests/test_docmost_design_distribution.py`,
-`tests/test_chrome_devtools_screencast_distribution.py`,
-`tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
-changes with the update. Do not hand-edit vendored files.
+`tests/test_chrome_devtools_screencast_distribution.py`); the commit pinned in
+the test changes with the update. Do not hand-edit vendored files.
 
 To update `engineering-principles`, edit
 `.agents/skills/engineering-principles/source/principles.json` in a PR and
