@@ -54,8 +54,8 @@ Use the native spawn tool with `agent_type: "design_partner"`, a descriptive
 `task_name`, and `fork_turns: "none"`. Send the brief in `message`, with image
 paths the partner can inspect. Use the tool schema exposed by the running
 Codex version; 0.153.4's V2 tool rejects the older `fork_context` argument.
-The role pins Astra/high (`gpt-6-astra`); the parent and other helpers use
-Berek's 6.1 Sol/medium default. Codex applies the role file after spawn
+The role pins Astra/high (`gpt-6-astra`); the parent runs Berek's 6.2 Sol/high
+and other helpers use its 6.2 Sol/medium subagent default. Codex applies the role file after spawn
 arguments, so do not pass `model` or `reasoning_effort` for this role and do
 not promise another pairing; the child runs Astra/high regardless.
 

@@ -219,8 +219,8 @@ A and B helpers sequentially under the one-active-child cap; the report names
 this scheduling adaptation. See the delegation skill's Impeccable integration
 reference for setup and ownership details.
 
-The supported Berek setup is one 6.1 Sol/medium parent (`gpt-6.1-sol`) with
-6.1 Sol/medium child defaults and one concurrent child. The design_partner
+The supported Berek setup is one 6.2 Sol/high parent (`gpt-6.2-sol`) with
+6.2 Sol/medium child defaults and one concurrent child. The design_partner
 role pins Astra/high in its role file. Codex applies role files after spawn
 arguments, so a pinned role cannot be overridden at spawn time. The role inherits
 the parent's permissions; its no-edit and no-recursion instructions are task
@@ -234,7 +234,7 @@ On a desktop, use the same role file in an explicit Codex configuration;
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 1
-default_subagent_model = "gpt-6.1-sol"
+default_subagent_model = "gpt-6.2-sol"
 default_subagent_reasoning_effort = "medium"
 
 [agents.design_partner]
