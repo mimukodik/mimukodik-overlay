@@ -15,7 +15,7 @@ The independent reviewer comes from the implementer's provider:
 | Implementer's provider | Independent fresh-context reviewer |
 | --- | --- |
 | Anthropic (Claude) | Claude: `Agent` general-purpose, `model: opus`, high effort, fresh context; or the `code-review` skill with Opus at high effort |
-| OpenAI (Codex or Pixi) | Codex: `spawn_agent` Sol / high, fresh context |
+| OpenAI (Codex or Pixi) | Codex: `spawn_agent` with `model: gpt-6.2-sol` and `reasoning_effort: high`, fresh context |
 
 Implementation includes the implementation itself, its independent
 fresh-context review, and working through that review's fixes. The
@@ -23,7 +23,12 @@ implementer owns all of it. By default the coordinator leaves review to the
 implementer and adds none. When the coordinator judges that risk and
 complexity call for it, it may ask for another review.
 
-- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna` in Codex;
+The Codex reviewer names its model and effort because a spawn without them
+takes the sandbox's subagent default (6.2 Sol at medium since 2026-11-19), so
+the review would run below the tier chosen for it and would silently follow
+any later change to that default.
+
+- Runtime IDs: `gpt-6.2-sol` (Sol) and `gpt-6-luna` (Luna) in Codex;
   `sonnet`, `opus`, `haiku`, `fable` in Claude Code. In Claude Code the
   `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker
   spawned without a model; pass `haiku` or `opus` explicitly. Verify that

@@ -56,7 +56,13 @@ def test_independent_reviewer_follows_implementer_provider() -> None:
         "| Anthropic (Claude) | Claude: `Agent` general-purpose, `model: opus`, high effort, fresh context; "
         "or the `code-review` skill with Opus at high effort |"
     ) in text
-    assert "| OpenAI (Codex or Pixi) | Codex: `spawn_agent` Sol / high, fresh context |" in text
+    assert (
+        "| OpenAI (Codex or Pixi) | Codex: `spawn_agent` with `model: gpt-6.2-sol` and "
+        "`reasoning_effort: high`, fresh context |"
+    ) in text
+    # A spawn without a model takes the subagent default (Sol at medium), so the reviewer names both.
+    assert "The Codex reviewer names its model and effort because a spawn without them" in text
+    assert "Runtime IDs: `gpt-6.2-sol` (Sol) and `gpt-6-luna` (Luna) in Codex" in text
     rows = [row for row in raw.splitlines() if row.startswith("|")]
     assert len(rows) == 4
     assert rows[0] == "| Implementer's provider | Independent fresh-context reviewer |"
