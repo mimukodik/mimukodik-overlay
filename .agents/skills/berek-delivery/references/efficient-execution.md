@@ -171,8 +171,13 @@ any later change to that default.
   its length. Polling once a minute cost BER-1981 about 45M tokens.
   - A wait that can block is one call that returns on completion: a blocking
     command, `ci-wait`, or, in Codex, one `exec` call whose JavaScript loops
-    the polls (the persona gives the loop). The polls inside that call cost
-    nothing.
+    the polls (the persona gives the loop). For a 30-minute berek gate, use
+    `// @exec: {"yield_time_ms": 1200000}` on the first line. If the call
+    returns a running cell ID, pass `yield_time_ms: 1200000` to `wait` on that
+    cell. The 20-minute limit per call leaves time before berek's 30-minute
+    execution silence timeout. Codex 0.170.0 clamps the outer yield only if
+    the host sets `max_yield_time_ms`. Keep periodic command output inside
+    the loop so it can run until the command exits or the outer call yields.
   - A wait that cannot block, such as another run, a review or a person,
     happens outside the model: one background command that exits once, on an
     event that needs action (completion, failure, a stop signal or a stated

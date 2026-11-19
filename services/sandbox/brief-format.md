@@ -58,9 +58,14 @@ is subtracted per transcript.
 
 Waiting is not free. A run that polls while it is queued (for a heavy-command
 lease, CI or another run) spends a full-context model call on each status
-check, and those calls count against the budget like any other work. Wait in
-one call: in Codex, the loop in the persona's wait line; never one status
-check per call. Do not check or report status in between.
+check, and those calls count against the budget like any other work. Wait
+with the loop in the persona's wait line. For a 30-minute berek gate, start
+the Codex loop with `// @exec: {"yield_time_ms": 1200000}` and pass
+`yield_time_ms: 1200000` to `wait` if the same cell is still running. Cap
+each call at 20 minutes to leave time before the 30-minute execution silence
+timeout. Codex 0.170.0 clamps the outer yield only if the host sets
+`max_yield_time_ms`. Do not check or report status between polls inside the
+loop.
 
 ## The alarm
 
