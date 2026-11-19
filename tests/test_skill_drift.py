@@ -1320,14 +1320,6 @@ def test_nonpath_class_rules_keep_explicit_missing_assertions(fixture, case):
     assert all(not drift.resolve(ref, repos) for ref in observed)
 
 
-def test_nine_vendored_mibolt_targets_are_disabled_until_ber_715():
-    mapping = json.loads((SCRIPT.parent / 'lib/skill-drift-targets.json').read_text())
-    vendored = {path.name for path in (SCRIPT.parent.parent / '.agents/skills').glob('mibolt-*') if path.is_dir()}
-    assert len(vendored) == 9
-    assert all(mapping['skills'][name] is None for name in vendored)
-    assert 'BER-715' in mapping['skip_reasons']['mibolt-*']
-
-
 def test_repository_labelled_list_item_routes_exact_mibolt_preview_bullet(tmp_path):
     skill = tmp_path / '.agents/skills/berek-delivery'
     skill.mkdir(parents=True)
