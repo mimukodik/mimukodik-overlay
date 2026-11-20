@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from workflows.merge_queue.engine import Queue
@@ -78,7 +79,13 @@ def test_pending_request_blocks_until_removed(monkeypatch, field, requested, rev
 
 
 def review(state, reviewer="maintainer"):
-    return {"user": {"login": reviewer}, "state": state, "commit_id": b.HEAD}
+    return {
+        "id": 1,
+        "user": {"login": reviewer},
+        "state": state,
+        "commit_id": b.HEAD,
+        "submitted_at": "2026-11-20T22:00:00Z",
+    }
 
 
 @pytest.mark.parametrize("cleared_by", ["APPROVED", "DISMISSED"])
@@ -125,7 +132,8 @@ def test_admission_uses_review_observed_by_deferred_digest(monkeypatch):
     }
 
     def request_changes(method, path, *_):
-        if (method, path) == ("GET", "/pulls/1"):
+        reads = sum(call[1] == "/pulls/1/reviews" for call in transport.calls)
+        if (method, path, reads) == ("GET", "/pulls/1/reviews", 3):
             transport.reviews[1] = [review("CHANGES_REQUESTED")]
 
     transport.hook = request_changes
@@ -168,7 +176,7 @@ def test_tick_reads_second_page_of_reviews(monkeypatch):
     assert result["review_refused"][0]["state"] == "CHANGES_REQUESTED"
     assert [
         query["page"] for _, path, _, query in transport.calls if path == "/pulls/1/reviews"
-    ] == ["1", "2"]
+    ] == ["1", "2", "1", "2"]
 
 
 def test_review_during_train_ci_refuses_before_squash(monkeypatch):
@@ -304,3 +312,109 @@ def test_last_review_check_fences_squash_dispatch(monkeypatch, stacked_fallback)
     transport.pulls[1]["requested_reviewers"] = []
     transport.reviews[1] = [review("APPROVED")]
     assert tick(ctx, transport, "after-dispatch-objection-cleared")[0]["started"]
+
+
+@pytest.mark.parametrize("stacked_fallback", [False, True])
+def test_dispatch_refuses_when_pending_request_replaces_objection(monkeypatch, stacked_fallback):
+    from workflows.tests.test_merge_queue_stacks import stacked
+
+    if stacked_fallback:
+        ctx, transport, _ = stacked(monkeypatch)
+    else:
+        ctx, transport = b.setup(monkeypatch)
+    original = transport.hook
+    details_until_handoff = 0
+    handoffs = 0
+
+    def hand_off_objection(method, path, data, params):
+        nonlocal details_until_handoff, handoffs
+        if stacked_fallback and (method, path) == ("PUT", "/pulls/1/merge"):
+            transport.reviews[1] = [review("CHANGES_REQUESTED")]
+            details_until_handoff = 2  # Reconciliation reads before the fallback gate.
+        elif (
+            not stacked_fallback
+            and (method, path) == ("GET", "/git/ref/heads/main")
+            and sum(call[1] == "/pulls/1/reviews" for call in transport.calls) >= 3
+        ):
+            transport.reviews[1] = [review("CHANGES_REQUESTED")]
+            details_until_handoff = 1
+        if details_until_handoff and (method, path) == ("GET", "/pulls/1"):
+            details_until_handoff -= 1
+            if not details_until_handoff:
+                details = httpx.Response(200, json=transport.pulls[1])
+                transport.pulls[1]["requested_reviewers"] = [{"login": "replacement"}]
+                transport.reviews[1][0]["state"] = "DISMISSED"
+                handoffs += 1
+                return details
+        if original:
+            return original(method, path, data, params)
+
+    transport.hook = hand_off_objection
+    result = b.land(ctx, transport)
+
+    assert handoffs == 1
+    assert result["tag"] == "withdrawn"
+    assert "reviews changed during the gate read" in result["reason"]
+    assert len(transport.writes("/pulls/1/merge")) == int(stacked_fallback)
+    assert not transport.writes("/pulls/1/merge-async")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": 2},
+        {"state": "DISMISSED"},
+        {"commit_id": "f" * 40},
+        {"user": {"login": "other"}},
+        {"submitted_at": "2026-11-20T22:01:00Z"},
+    ],
+)
+def test_every_deciding_field_must_match_before_the_tick_can_admit(monkeypatch, change):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"]["holder"] = None
+    transport.reviews[1] = [review("APPROVED")]
+
+    def change_review(method, path, *_):
+        if (method, path) == ("GET", "/pulls/1"):
+            transport.reviews[1][0].update(change)
+
+    transport.hook = change_review
+    result, run = tick(ctx, transport)
+
+    assert not run.starts
+    assert result["review_refused"] == [{
+        "pr": 1,
+        "head_sha": b.HEAD,
+        "reason": "reviews changed during the gate read",
+    }]
+    assert sum(path == "/pulls/1/reviews" for _, path, *_ in transport.calls) == 2
+    transport.hook = None
+    assert tick(ctx, transport, "stable-tick")[0]["started"]
+
+
+@pytest.mark.parametrize("existing_comments", [0, 99])
+def test_review_published_during_details_read_refuses_tick(monkeypatch, existing_comments):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"]["holder"] = None
+    transport.pulls[1]["requested_reviewers"] = [{"login": "maintainer"}]
+    transport.reviews[1] = [
+        dict(review("COMMENTED"), id=i + 2) for i in range(existing_comments)
+    ]
+
+    def submit_review(method, path, *_):
+        if (method, path) == ("GET", "/pulls/1"):
+            transport.reviews[1].append(review("CHANGES_REQUESTED"))
+            transport.pulls[1]["requested_reviewers"] = []
+
+    transport.hook = submit_review
+    result, run = tick(ctx, transport)
+
+    assert not run.starts
+    assert result["review_refused"] == [{
+        "pr": 1,
+        "head_sha": b.HEAD,
+        "reason": "reviews changed during the gate read",
+    }]
+    assert [
+        query["page"] for _, path, _, query in transport.calls if path == "/pulls/1/reviews"
+    ] == (["1", "1", "2"] if existing_comments else ["1", "1"])

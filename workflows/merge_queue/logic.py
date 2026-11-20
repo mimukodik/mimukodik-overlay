@@ -189,7 +189,12 @@ def github_review_gate(pull, reviews):
     return sorted(blockers)
 
 
+REVIEWS_CHANGED = "reviews changed during the gate read"
+
+
 def github_review_refusal(pull):
+    if reason := pull.get("github_review_error"):
+        return Disposition(Tag.WITHDRAWN, reason)
     if blockers := pull.get("github_reviews"):
         details = ", ".join(f"{login}: {state}" for login, state in blockers)
         return Disposition(Tag.WITHDRAWN, f"GitHub review: {details}")
@@ -206,7 +211,11 @@ def entrant(pull):
         "head": {"ref": pull["head"]["ref"], "sha": pull["head"]["sha"]},
         "labels": [{"name": label["name"]} for label in pull["labels"]],
         "review": accepted_review(pull),
-        **({"github_reviews": pull["github_reviews"]} if "github_reviews" in pull else {}),
+        **{
+            key: pull[key]
+            for key in ("github_reviews", "github_review_error")
+            if key in pull
+        },
     }
 
 
@@ -235,6 +244,7 @@ def eligible(pull, runs):
         and verdict(runs) == "green"
         and pull.get("review", accepted_review(pull)) == "accepted"
         and not pull.get("github_reviews")
+        and not pull.get("github_review_error")
     )
 
 
@@ -331,6 +341,8 @@ def input_digest(pull, settings, runs):
         inputs["labels"] = [label for label in inputs["labels"] if label != "post-merge-review"]
         if pull["github_reviews"]:
             inputs["github_reviews"] = pull["github_reviews"]
+    if pull.get("github_review_error"):
+        inputs["github_review_error"] = pull["github_review_error"]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 

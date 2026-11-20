@@ -300,7 +300,8 @@ class Journal:
 
     async def async_merge(self, intent, check_squash):
         key, pins = intent["key"], intent["pins"]
-        pull = self.gh.pull(pins["pr"])
+        pr = pins["pr"]
+        pull = await check_squash(pr) if check_squash else self.gh.pull(pr)
         if (
             pull["base"]["ref"] != "main"
             or pull["head"]["sha"] != pins["head"]
@@ -311,8 +312,6 @@ class Journal:
                 "status": 405,
                 "message": "stack merge requires the bottom PR on main at the tested head",
             }
-        if check_squash:
-            await check_squash(pull)
         # Persist before dispatch: an unmerged PR cannot resolve an async write.
         intent = await self.save(key, async_requested=True, state="unresolved")
         try:
@@ -424,7 +423,7 @@ class Journal:
             return deepcopy(saved)
 
         if plan.effect is Effect.SQUASH and check_squash:
-            await check_squash(self.gh.pull(plan.pins["pr"]))
+            await check_squash(plan.pins["pr"])
         intent = await self.change(dispatch)
         try:
             response = self.gh.request(
