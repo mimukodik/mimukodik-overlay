@@ -10,38 +10,49 @@ PRs == 1..4
 HeadRev(p) == <<p, "head-v1">>
 First(ps) == CHOOSE p \in ps : \A q \in ps : p <= q
 Scan == Workload \in {"scan", "reserve"}
+VaryHold == Workload = "deferral"
+CheckpointInitial == FALSE
+EnableInitialCheckpoint == TRUE
+NoDigests == [p \in PRs |-> <<>>]
+DeferSeconds == 6 * 3600
+HeldPRs == IF gh.labelEdit = 1 THEN {1} ELSE {}
+\* Other hashed fields stay fixed for the observed PR and head. Equality of
+\* these two fields is equality of input_digest in this workload.
+InputDigest(p) == <<IF p \in HeldPRs THEN "hold" ELSE "clear",
+                    IF p = 1 THEN gh.titleRevision ELSE 0>>
 Manual == Workload = "manual"
 Build == Workload \in {"build", "recover", "dead"}
 TickEntry == IF Scan THEN "list" ELSE IF Manual THEN "manual" ELSE "idle"
 TickLocal == [pc |-> TickEntry, pos |-> 0, i |-> 1, inputs |-> {}, seen |-> {}, settings |-> FALSE,
-              action |-> "none"]
+              action |-> "none", listed |-> {}, now |-> 0, digests |-> NoDigests]
 LandLocal(pc) == [pc |-> pc, pos |-> 0, attempt |-> 0, active |-> {}, checked |-> {},
-                  todo |-> {}, base |-> 0, terminal |-> "retry", currentError |-> FALSE, answer |-> "none"]
+                  todo |-> {}, base |-> 0, terminal |-> "retry", currentError |-> FALSE, answer |-> "none", digest |-> <<>>]
 EmptyRefs == [a \in 0..1 |-> <<>>]
-HeldInitially == IF Build THEN "running" ELSE IF Manual THEN "stopped"
+HeldInitially == IF Build \/ VaryHold THEN "running" ELSE IF Manual THEN "stopped"
                  ELSE IF Workload = "scan" THEN "finishing" ELSE "free"
 
 StartingMembers == CASE Workload = "build" -> PRs
                         [] Build \/ Manual -> 1..3
-                        [] Workload = "scan" -> {1}
+                        [] Workload = "scan" \/ VaryHold -> {1}
                         [] OTHER -> {}
-HeadGreen(p) == p # 2 \/ Build
+HeadGreen(p) == IF VaryHold THEN p = 1 ELSE p # 2 \/ Build
 GreenHeads == {HeadRev(p) : p \in {q \in PRs : HeadGreen(q)}}
 
 Init ==
     /\ tick = TickLocal
-    /\ land = LandLocal(IF Build THEN "entry" ELSE "idle")
+    /\ land = LandLocal(IF Build \/ VaryHold THEN "entry" ELSE "idle")
     /\ lane = [holder |-> HeldInitially, members |-> StartingMembers,
-               generation |-> IF Scan THEN 0 ELSE 1, version |-> "old",
+               generation |-> IF Scan \/ VaryHold THEN 0 ELSE 1, version |-> "old",
                inputs |-> IF Workload = "scan" THEN {1} ELSE {},
-               deferred |-> {}, branch |-> 2, base |-> 0, trained |-> {},
+               inputDigest |-> [p \in PRs |-> IF Workload = "scan" /\ p = 1 THEN <<"clear",0>> ELSE <<>>],
+               deferDigest |-> NoDigests, deferred |-> {}, branch |-> 2, base |-> 0, trained |-> {},
                verified |-> {}, retry |-> {}, refusals |-> {}, historical |-> FALSE, fifo |-> StartingMembers,
                refDone |-> {}, mergeDone |-> {}, intent |-> {}, owner |-> "old",
                pending |-> {}, terminal |-> IF Workload = "scan" THEN "refused" ELSE "none"]
-    /\ gh \in {[main |-> 0, refs |-> EmptyRefs, merged |-> {},
+    /\ gh \in {[main |-> 0, refs |-> EmptyRefs, labelEdit |-> 0, titleRevision |-> 0, merged |-> {},
                 status |-> {}, greenRuns |-> GreenHeads, greenTip |-> color] : color \in IF Build THEN {TRUE} ELSE BOOLEAN}
     /\ cache = {}
-    /\ env = [crashed |-> FALSE, again |-> FALSE, version |-> IF Build \/ Keys = "roll" THEN "old" ELSE "current",
+    /\ env = [now |-> 0, crashed |-> FALSE, again |-> FALSE, version |-> IF Build \/ Keys = "roll" THEN "old" ELSE "current",
               inactive |-> FALSE, readFailed |-> FALSE, statusFailed |-> FALSE]
     /\ history = [requested |-> {}, sent |-> {}, lastSource |-> <<>>, lastAsk |-> <<>>,
                   admitted |-> {}, landed |-> {}, expired |-> FALSE]
@@ -66,8 +77,10 @@ NextPull == IF tick.i = 4 THEN "clock" ELSE "runs"
 
 ListPulls ==
     /\ tick.pc = "list"
-    /\ Remember(TickRead("/pulls","main",PRs),"/pulls","main")
-    /\ tick' = TickGoto("snapshot")
+    /\ LET pulls == IF VaryHold THEN PRs \ (HeldPRs \cup gh.merged) ELSE PRs
+           e == TickRead("/pulls","main",pulls)
+       IN /\ Remember(e,"/pulls","main")
+          /\ tick' = [TickGoto("snapshot") EXCEPT !.listed = e.value]
     /\ UNCHANGED <<land,lane,gh,env>>
 ReadLane ==
     /\ tick.pc = "snapshot"
@@ -77,25 +90,32 @@ ReadRuns ==
     LET p == tick.i
         e == TickRead("runs",HeadRev(p),HeadGreen(p))
         digest == e.value /\ p \in tick.seen
-    IN /\ tick.pc = "runs"
+    IN /\ tick.pc = "runs" /\ p \in tick.listed
        /\ Remember(e,"runs",HeadRev(p))
        /\ tick' = [TickGoto(IF digest THEN IF tick.settings THEN "digest" ELSE "settings" ELSE NextPull) EXCEPT
                     !.i = IF digest THEN p ELSE p+1,
                     !.inputs = IF e.value THEN @ \cup {p} ELSE @]
        /\ UNCHANGED <<land,lane,gh,env>>
+SkipUnlisted ==
+    /\ tick.pc = "runs" /\ tick.i \notin tick.listed
+    /\ tick' = [tick EXCEPT !.pc = NextPull, !.i = @+1]
+    /\ UNCHANGED <<land,lane,gh,cache,env,history>>
 DeferredRead ==
     LET settings == tick.pc = "settings"
         op == IF settings THEN "deferred-settings" ELSE "deferred-digest"
         s == IF settings THEN "repo" ELSE HeadRev(tick.i)
+        e == TickRead(op,s,IF settings THEN TRUE ELSE InputDigest(tick.i))
     IN /\ tick.pc \in {"settings","digest"}
-       /\ Remember(TickRead(op,s,TRUE),op,s)
+       /\ Remember(e,op,s)
        /\ tick' = [TickGoto(IF settings THEN "digest" ELSE NextPull) EXCEPT
-                    !.i = IF settings THEN @ ELSE @+1, !.settings = tick.settings \/ settings]
+                    !.i = IF settings THEN @ ELSE @+1, !.settings = tick.settings \/ settings,
+                    !.digests[tick.i] = IF settings THEN @ ELSE e.value]
        /\ UNCHANGED <<land,lane,gh,env>>
 ClockRead ==
     /\ tick.pc = "clock"
-    /\ Remember(TickRead("clock","tick",0),"clock","tick")
-    /\ tick' = TickGoto("reserve")
+    /\ LET e == TickRead("clock","tick",env.now)
+       IN /\ Remember(e,"clock","tick")
+          /\ tick' = [TickGoto("reserve") EXCEPT !.now = e.value]
     /\ UNCHANGED <<land,lane,gh,env>>
 
 \* The old land task can finish between any two tick steps. Its input digest
@@ -104,15 +124,18 @@ RefusedInputs ==
     LET remaining == lane.members \ (lane.verified \cup lane.retry)
         refused == lane.refusals \cup (IF lane.terminal = "refused" THEN remaining ELSE {})
     IN refused \cap lane.inputs
+ReleaseDigests(refused) == [p \in PRs |-> IF p \in refused THEN lane.inputDigest[p] ELSE lane.deferDigest[p]]
 FinishOld ==
     /\ lane.holder = "finishing"
-    /\ lane' = [lane EXCEPT !.holder = "free", !.deferred = @ \cup RefusedInputs]
+    /\ lane' = [lane EXCEPT !.holder = "free", !.deferred = @ \cup RefusedInputs,
+                !.deferDigest = ReleaseDigests(RefusedInputs)]
     /\ UNCHANGED <<tick,land,gh,cache,env,history>>
 
 CasOp == IF Manual THEN "release-stop" ELSE "tick"
 CasSubject == IF Manual THEN "stopped-task" ELSE "tick"
 CasHit == Lookup("tick",tick.pos,CasOp,CasSubject)
-Selected == tick.inputs \ (tick.seen \cap lane.deferred)
+Selected == {p \in tick.inputs : p \notin lane.deferred \/ tick.digests[p] # lane.deferDigest[p]
+                                  \/ tick.now >= DeferSeconds}
 ChangeLane ==
     LET start == ~Manual /\ lane.holder = "free" /\ Selected # {} /\ lane.generation = 0
         clear == Manual /\ lane.holder = "stopped"
@@ -159,7 +182,7 @@ CrashTick ==
     /\ UNCHANGED <<lane,land,gh,cache,history>>
 ResumeTick ==
     /\ tick.pc = "interrupted"
-    /\ tick' = TickLocal
+    /\ tick' = IF VaryHold THEN [TickLocal EXCEPT !.pc = "list"] ELSE TickLocal
     /\ env' = [env EXCEPT !.version = "current"]
     /\ UNCHANGED <<land,lane,gh,cache,history>>
 Expire ==
@@ -170,11 +193,31 @@ Expire ==
 Claim ==
     /\ lane.holder = "starting" /\ "land" \in history.sent /\ land.pc = "idle"
     /\ lane' = [lane EXCEPT !.holder = "running", !.historical = FALSE,
-                !.version = env.version, !.terminal = "none", !.inputs = {}]
+                !.version = env.version, !.terminal = "none", !.inputs = {}, !.inputDigest = NoDigests]
     /\ land' = LandLocal("entry")
     /\ UNCHANGED <<tick,gh,cache,env,history>>
 
-TickStep == ResumeTick \/ ListPulls \/ ReadLane \/ ReadRuns \/ DeferredRead \/ ClockRead
+\* One bounded author edit and its reversal; neither depends on queue state.
+EditHold ==
+    /\ VaryHold /\ gh.labelEdit < 2
+    /\ gh' = [gh EXCEPT !.labelEdit = @+1]
+    /\ UNCHANGED <<tick,land,lane,cache,env,history>>
+\* All holder input writes are in the same time bucket. After release, a
+\* fresh tick may observe either side of the strict deferral-age comparison.
+ReachExpiry ==
+    /\ VaryHold /\ lane.holder = "free" /\ env.now = 0
+    /\ env' = [env EXCEPT !.now = DeferSeconds]
+    /\ UNCHANGED <<tick,land,lane,gh,cache,history>>
+EditTitle ==
+    /\ VaryHold /\ lane.holder = "free" /\ gh.titleRevision = 0
+    /\ gh' = [gh EXCEPT !.titleRevision = 1]
+    /\ UNCHANGED <<tick,land,lane,cache,env,history>>
+ScheduledTick ==
+    /\ VaryHold /\ tick.pc = "idle" /\ lane.holder = "free"
+    /\ tick' = [TickLocal EXCEPT !.pc = "list"]
+    /\ UNCHANGED <<land,lane,gh,cache,env,history>>
+
+TickStep == ResumeTick \/ ListPulls \/ ReadLane \/ ReadRuns \/ SkipUnlisted \/ DeferredRead \/ ClockRead
             \/ ChangeLane \/ ReturnCas \/ Send \/ SaveStart
 
 \* The bounded build may lose its last member to a merge conflict. A completed
@@ -200,23 +243,34 @@ LandEntry ==
 CheckMember ==
     LET p == First(land.todo)
         subject == <<Branch,land.checked,HeadRev(p)>>
-        result == IF p \in gh.merged THEN "merged" ELSE IF HeadGreen(p) THEN "ok" ELSE "red"
-        e == LandRead("member-check",subject,result)
+        result == IF p \in gh.merged THEN "merged" ELSE IF p \in HeldPRs THEN "withdrawn"
+                  ELSE IF HeadGreen(p) THEN "ok" ELSE "red"
+        e == LandRead("member-check",subject,<<result,InputDigest(p)>>)
     IN /\ land.pc = "members" /\ land.todo # {}
        /\ Remember(e,"member-check",subject)
-       /\ land' = [land EXCEPT !.pos = @+1, !.answer = e.value, !.pc = "record-inputs"]
+       /\ land' = [land EXCEPT !.pos = @+1, !.answer = e.value[1], !.digest = e.value[2], !.pc = "record-inputs"]
        /\ UNCHANGED <<tick,lane,gh,env>>
-RecordInputs ==
+AfterInitial ==
     LET p == First(land.todo)
         remaining == land.todo \ {p}
         active == IF land.answer = "ok" THEN land.active ELSE land.active \ {p}
+    IN [land EXCEPT !.active = active, !.todo = remaining,
+        !.pc = IF remaining # {} THEN "members" ELSE IF active = {} THEN "complete" ELSE "main"]
+InitialSubject == <<Branch,land.checked,HeadRev(First(land.todo))>>
+RecordInputs ==
+    LET p == First(land.todo)
+        saved == CheckpointInitial /\ Lookup("land",land.pos,"initial-check",InitialSubject) # {}
     IN /\ land.pc = "record-inputs"
-       /\ land' = [land EXCEPT !.active = active, !.todo = remaining,
-                   !.pc = IF remaining # {} THEN "members" ELSE
-                          IF active = {} THEN "complete" ELSE "main"]
-       /\ lane' = [lane EXCEPT !.inputs = @ \cup {p},
-                   !.refusals = IF land.answer = "red" THEN @ \cup {p} ELSE @]
+       /\ land' = IF CheckpointInitial /\ ~saved THEN LandGoto("save-initial") ELSE AfterInitial
+       /\ lane' = IF saved THEN lane ELSE [lane EXCEPT !.inputs = @ \cup {p},
+                   !.inputDigest[p] = land.digest,
+                   !.refusals = IF land.answer \in {"red","withdrawn"} THEN @ \cup {p} ELSE @]
        /\ UNCHANGED <<tick,gh,cache,env,history>>
+SaveInitial ==
+    /\ land.pc = "save-initial"
+    /\ Remember(LandRead("initial-check",InitialSubject,land.answer),"initial-check",InitialSubject)
+    /\ land' = AfterInitial
+    /\ UNCHANGED <<tick,lane,gh,env>>
 ReadMain ==
     LET e == LandRead("GET:main",BuildScope,gh.main)
     IN /\ land.pc = "main"
@@ -287,13 +341,39 @@ SquashHit == Lookup("land",land.pos,"merge-attempt",SquashSubject)
 TrainGate ==
     LET op == IF land.pc = "test" THEN "observe-ci" ELSE "precheck"
         e == LandRead(op,Tree,QueryTree \in gh.greenRuns)
-    IN /\ land.pc \in {"test","precheck"}
+    IN /\ land.pc \in {"test","precheck"} /\ ~(VaryHold /\ land.pc = "precheck")
        /\ Remember(e,op,Tree)
        /\ land' = [land EXCEPT !.pos = @+1,
                    !.pc = IF ~e.value THEN "complete" ELSE
                             IF land.pc = "test" THEN "precheck" ELSE "merge-check",
                    !.todo = IF land.pc = "precheck" THEN lane.trained ELSE @]
        /\ UNCHANGED <<tick,lane,gh,env>>
+\* With mutable member inputs, expose the journal write INSIDE the precheck
+\* checkpoint. This workload has one member. A cache hit skips the body.
+PrecheckMember ==
+    LET p == First(lane.trained)
+    IN /\ VaryHold /\ land.pc = "precheck" /\ Lookup("land",land.pos,"precheck",Tree) = {}
+       /\ lane' = [lane EXCEPT !.inputs = @ \cup {p}, !.inputDigest[p] = InputDigest(p)]
+       /\ land' = [land EXCEPT !.pc = "save-precheck",
+                   !.answer = IF p \in HeldPRs THEN "withdrawn"
+                              ELSE IF QueryTree \in gh.greenRuns THEN "ok" ELSE "red"]
+       /\ UNCHANGED <<tick,gh,cache,env,history>>
+ReturnPrecheck ==
+    LET e == LandRead("precheck",Tree,land.answer)
+    IN /\ VaryHold
+       /\ (land.pc = "save-precheck" \/
+           (land.pc = "precheck" /\ Lookup("land",land.pos,"precheck",Tree) # {}))
+       /\ Remember(e,"precheck",Tree)
+       /\ land' = [land EXCEPT !.pos = @+1, !.todo = lane.trained,
+                   !.pc = CASE e.value = "ok" -> "merge-check"
+                            [] e.value = "withdrawn" -> "member-changed"
+                            [] OTHER -> "complete"]
+       /\ UNCHANGED <<tick,lane,gh,env>>
+FinishChangedMember ==
+    /\ land.pc = "member-changed" /\ lane.trained = {First(land.todo)}
+    /\ lane' = [lane EXCEPT !.refusals = @ \cup land.todo, !.terminal = "withdrawn"]
+    /\ land' = [land EXCEPT !.active = {}, !.terminal = "withdrawn", !.pc = "complete"]
+    /\ UNCHANGED <<tick,gh,cache,env,history>>
 MergeCheck ==
     /\ land.pc = "merge-check" /\ SquashHit = {} /\ First(land.todo) \notin lane.verified
     /\ LET p == First(land.todo)
@@ -396,6 +476,7 @@ Release ==
                   [lane EXCEPT !.holder = "free",
                    !.fifo = IF rollover THEN @ \ lane.members ELSE @ \ lane.verified,
                    !.deferred = IF rollover THEN @ \ lane.members ELSE @ \cup refused,
+                   !.deferDigest = ReleaseDigests(refused),
                    !.pending = IF DurableDispatch /\ wake THEN @ \cup {"tick"} ELSE @]
        /\ land' = LandGoto(IF blocked THEN "failed" ELSE IF wake THEN "wake" ELSE "done")
        /\ history' = [history EXCEPT !.requested = IF wake /\ ~blocked THEN @ \cup {"tick"} ELSE @,
@@ -450,14 +531,14 @@ MarkStopped ==
     /\ lane' = [lane EXCEPT !.holder = "stopped"]
     /\ UNCHANGED <<tick,land,gh,cache,env,history>>
 
-LandStep == ResumeLand \/ LandEntry \/ CheckMember \/ RecordInputs \/ ReadMain \/ CreateRef \/ ConfirmRef
+LandStep == ResumeLand \/ LandEntry \/ CheckMember \/ RecordInputs \/ SaveInitial \/ ReadMain \/ CreateRef \/ ConfirmRef
             \/ MergeHead \/ ConfirmMerge \/ MemberConflict \/ ExistingMerge
-            \/ PublishTrain \/ TrainGate \/ MergeCheck \/ PriorSquash \/ PlanSquash \/ Squash \/ Verify
+            \/ PublishTrain \/ TrainGate \/ PrecheckMember \/ ReturnPrecheck \/ FinishChangedMember \/ MergeCheck \/ PriorSquash \/ PlanSquash \/ Squash \/ Verify
             \/ SaveSquash \/ RetryFinish \/ ReconcileSquash \/ Complete \/ PostStatus \/ CleanRef
             \/ ReadyRelease \/ Release \/ Wake \/ Takeover
 Next == TickStep \/ LandStep \/ FinishOld \/ DeliverIntent \/ Claim \/ Expire
         \/ CrashTick \/ CrashLand \/ OtherTick \/ StorageFailure \/ StatusError
-        \/ OwnerEnds \/ MarkStopped \/ ForeignTick \/ RecoveryTick
+        \/ EditHold \/ EditTitle \/ ReachExpiry \/ ScheduledTick \/ OwnerEnds \/ MarkStopped \/ ForeignTick \/ RecoveryTick
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(TickStep) /\ WF_vars(LandStep)
         /\ WF_vars(FinishOld) /\ WF_vars(Claim) /\ WF_vars(Expire)
@@ -470,6 +551,9 @@ P3 == \A d \in {"land","tick","release"} : (d \in history.requested) ~> (d \in h
 Reserved == lane.holder \in {"finishing","starting","running","stopped"}
 P4 == Reserved ~> ~Reserved
 P5 == lane.deferred \cap {2,3} = {}
+\* Observe actual selection on the first fresh, pre-expiry tick after release.
+P6 == (tick.pc = "save-cas" /\ gh.labelEdit = 2 /\ 1 \in tick.inputs
+       /\ 1 \in tick.seen /\ tick.digests[1] \in {<<"clear",0>>,<<"clear",1>>}) => 1 \in history.admitted
 \* Optional schedule cuts for the rollout instant named in a reproduction.
 VerifiedPrefixCut == IF ~env.crashed /\ env'.crashed
                      THEN lane.verified # {} /\ Partial ELSE TRUE

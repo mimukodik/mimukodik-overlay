@@ -1,6 +1,6 @@
 # Counterexamples
 
-TLC found all four reported failures. The traces below count model actions, excluding the initial state. Safety traces use single-worker breadth-first search. For H-2 and H-a, shortest paths were checked on the exported state graphs. H-2 ends in a fair stutter. H-a repeats a six-action cycle that continues to run recovery workers.
+TLC found all five reported failures. The traces below count model actions, excluding the initial state. Safety traces use single-worker breadth-first search. For H-2 and H-a, shortest paths were checked on the exported state graphs. H-2 ends in a fair stutter. H-a repeats a six-action cycle that continues to run recovery workers.
 
 ## H-b · another PR's green answer · P2 · emergent
 
@@ -40,6 +40,19 @@ For manual release the shortest path takes five actions before stuttering. The o
 
 The shortest fair lasso has 34 actions leading to cleaned resources and a repeating cycle of 6 actions. The worker readies release and hits the guard. The next tick takes over, completes and publishes statuses, returning to the same state. `Recovery2299.cfg` violates P4. On the same graph, `Recovery2299-Release.cfg` violates P3's owed release. The guard in BER-2299 engine.py 970–972 directly explains the permanent reservation once a past diagnostic has been saved. The order in which the diagnostic, applied effect, takeover and cleanup arise is explored. This matches the supplied Python reproduction's recovery outcome.
 
+## H-5 · a lifted hold still blocks admission · P6 · emergent
+
+1. PR 1 passes its initial check. The land task records its clear-input digest and builds a green train. The author adds a hold without changing the head.
+2. Precheck sees the hold, writes the held-input digest and saves the `withdrawn` result. The task crashes before publishing that member outcome.
+3. Replay reads the original passing snapshot and writes its clear-input digest over the held one. It then hits the saved precheck result. The precheck body never runs again. Release copies the clear digest into the deferral.
+4. The author removes the hold. A fresh tick finds PR 1 green and computes the same clear digest. The deferral is still fresh, so the reservation CAS leaves the lane free.
+
+`Base-Deferral.cfg` reaches that skipped admission in **42 actions** under breadth-first search (exit 12, 26,868 generated / 11,839 distinct states, 1.354 seconds). Both cached results belong to the correct operation, PR and head. P6 exposes the cost to the author. The model generates the two different observations, journal writes, crash, cache hit and digest comparison separately. It starts with an empty cache and no deferral.
+
+`InitialCheck-Deferral.cfg` places the initial digest write inside its own checkpoint. Replaying the initial check now leaves the held-input digest intact, so removing the hold permits immediate admission. The control graph contains the same schedule with one additional initial-check save. Action 43 reserves PR 1. Its mutation removes only that checkpoint and reproduces the 42-action failure. The control uses the mechanism of [the earlier BER-2299 change](https://github.com/mimukodik/mimukodik-overlay/commit/eee1304a17b91d57dee1d1ba9c418dd602cf8670).
+
+A local reproduction exercised the actual `83a44cf` Python handler with the repository's mock GitHub transport. It interrupted immediately after `mq:16:precheck`, confirmed the held digest in the holder and the original clear digest after release, and observed zero squash requests. With the hold removed, fresh ticks skipped the PR at ages 0 and 21,599 seconds. A tick started it at 21,600 seconds. Editing only its title also started it at age zero. This confirms the addendum's hold case. Base classifies it as `withdrawn`. Release uses the same deferral branch for both withdrawn and refused members.
+
 ## A further base P4 result
 
 `Base-Reaper.cfg` passes for an unclaimed starting reservation. Disabling expiry leaves that reservation held forever after H-2. The unrestricted author rule also covers a running owner that dies. `Base-DeadHolder.cfg` reaches fair stuttering in two actions. The owner ends and a tick marks the holder stopped. Future ticks can leave it stopped forever. The reaper tests specifically for starting. Base documents operator release for this state.
@@ -48,7 +61,7 @@ The shortest fair lasso has 34 actions leading to cleaned resources and a repeat
 
 The passing rollout control reaches a free lane with PRs 1, 2 and 3 verified and no deferrals. The passing recovery control reaches a free lane with PRs 1 and 2 verified while the historical diagnostic is still present. Both end states were checked in the exported control graphs.
 
-Every passing check has a separately run, one-setting mutation. The matrix below uses the final serial sweep on the same module. State counts are generated / distinct. Exit 12 is an invariant violation, 13 is a temporal violation. The full run history is in [cost.log](cost.log). [STATES.md](STATES.md) maps each action to code and [BOUNDS.md](BOUNDS.md) lists the assumptions.
+Every passing check has a separately run, one-setting mutation. The original nine pairs retain their first-step timings. The 31-config addendum sweep reproduced every earlier exit, rule and generated/distinct count on the extended module. The H-5 row uses that sweep. State counts are generated / distinct. Exit 12 is an invariant violation, 13 is a temporal violation. The full run history is in [cost.log](cost.log). [STATES.md](STATES.md) maps each action to code and [BOUNDS.md](BOUNDS.md) lists the assumptions.
 
 | Passing config | Rule | Exit | States | Seconds | Mutation config | Exit | States | Seconds |
 |---|---|---:|---:|---:|---|---:|---:|---:|
@@ -61,3 +74,4 @@ Every passing check has a separately run, one-setting mutation. The matrix below
 | Intent-Manual | P3 | 0 | 82 / 54 | 0.347 | Intent-Manual-Mutation | 13 | 34 / 30 | 0.341 |
 | Resume-Rollout | P5 | 0 | 3,229 / 1,613 | 0.448 | Resume-Rollout-Mutation | 12 | 1,857 / 1,051 | 0.451 |
 | Subject-Replay | P2 | 0 | 11,995 / 7,183 | 0.813 | Subject-Replay-Mutation | 12 | 718 / 524 | 0.340 |
+| InitialCheck-Deferral | P6 | 0 | 27,625 / 12,260 | 0.980 | InitialCheck-Deferral-Mutation | 12 | 26,868 / 11,839 | 0.935 |

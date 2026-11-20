@@ -15,7 +15,7 @@ Paths below are relative to `workflows/merge_queue/`. Each row names the source 
 | Actions | Source | Projection |
 |---|---|---|
 | `Key`, `Lookup`, `Answer`, `Remember` | Base engine.py 63–111. BER-2306 engine.py 59–64, 81–109, 180–193. BER-2299 engine.py 68–99, 350–359 | A hit returns the stored value. Its original subject is a witness for P2. The positional implementation never consults that witness. A rollout changes lookup and preserves the old entries. |
-| `ListPulls`, `ReadLane`, `ReadRuns`, `DeferredRead`, `ClockRead` | Base engine.py 157–215, logic.py 199–208, 276–297, 335–342, github.py 79–87 | The fixed list is 1, 2, 3, 4. The lane read is outside the checkpoint. A matching deferral adds a settings read once and a digest read for that PR. Head data is fixed, so a freshly computed digest matches. The positions through the first scan's fourth CI read are literal. |
+| `ListPulls`, `ReadLane`, `ReadRuns`, `DeferredRead`, `ClockRead` | Base engine.py 157–215, logic.py 199–208, 276–297, 335–342, github.py 79–87 | The scan considers PRs 1 through 4. In the deferral workload the saved list excludes held and merged PRs. The lane read is outside the checkpoint. A matching deferral adds a settings read once and a digest read for that PR. The tick saves the digest it actually reads and compares it with the released record in the lane CAS. The positions through the first scan's fourth CI read are literal. |
 | `RefusedInputs`, `FinishOld` | Base engine.py 447–457, 873–883, logic.py 406–421, 445–456 | The second task starts immediately before a normal release, with a recorded refusal and input snapshot for PR 1. Release derives the deferral from those records and can interleave anywhere. |
 | `ChangeLane`, `ReturnCas` | Base engine.py 142–155, 216–232, 291–316, logic.py 357–373, 467–509 | One action represents a successful expected-value CAS or its equal-record return. A separate action saves or consumes the decision. Reservation needs a changed holder. Manual release needs the specified stopped, inactive holder. |
 | `Send`, `SaveStart`, `Wake`, `Claim` | Base engine.py 260–272, 315–331, 362–395, 816–825, 876–883, logic.py 459–464 | Sending the idempotent start precedes its step save. Manual release calls the follow-up tick directly. Claim starts the land task and resets the prior terminal/errors. Each dispatch identity occurs at most once in the observed reservation. |
@@ -31,6 +31,15 @@ Paths below are relative to `workflows/merge_queue/`. Each row names the source 
 | `ForeignTick`, `Takeover`, `RecoveryTick` | BER-2299 engine.py 174–176, 329–363, 1015–1022 | A new tick may take an inactive foreign owner, or the same owner can resume into recovery. Takeover changes ownership and keeps the original version. A failed recovery ends that invocation, so a later tick can try again. |
 | `PostStatus`, `StatusError`, `CleanRef`, `ReadyRelease`, `Release` | Base engine.py 848–883, logic.py 406–456. BER-2299 engine.py 937–983, logic.py 500–518, 598–602 | Publish statuses and remove refs before release. Ordinary release persists member deferrals. Version release checks errors first, then removes held heads for fresh admission and requests a tick. A new status failure and an old stored diagnostic have separate state. |
 
+## H-5 on base 83a44cf
+
+| Actions | Source | Projection |
+|---|---|---|
+| `EditHold`, `EditTitle`, `ListPulls`, `SkipUnlisted` | logic.py 110–118, 167–177, 199–204, 276–295. engine.py 157–175 | The author can add and remove the hold at any point. Labels and title participate in the digest. A fresh list omits a held PR. The model uses equality of the varying fields for one fixed head. |
+| `CheckMember`, `RecordInputs` | engine.py 447–487 | The four step-backed reads supply the snapshot. On every handler entry the initial check writes its digest and timestamp to the holder, including when every read hits its cache. |
+| `PrecheckMember`, `ReturnPrecheck`, `FinishChangedMember` | engine.py 82–100, 467–475, 756–775, 954–958. logic.py 298–322. effects.py 79–105 | The fresh precheck writes the held snapshot before raising MemberChanged. Its enclosing step saves the member and disposition. A hit re-raises that outcome and skips the body. For the one-member train the catch publishes the complete per-member outcome. An interruption before this publication re-enters the attempt loop under engine.py 919–939. |
+| `Release`, `ScheduledTick`, `DeferredRead`, `ClockRead`, `ReachExpiry`, `Selected`, `ChangeLane` | engine.py 194–219, 873–883. logic.py 266, 335–342, 357–373, 414–421, 494–509 | Release copies the holder's last input digest into the deferral for the withdrawn head. A fresh tick reads its own digest and time, applies the head/digest/age test, then reserves the selected heads. P6 observes that reservation decision. |
+
 ## Counterfactuals
 
 Each control changes one mechanism in the same module and workload. The matching `-Mutation.cfg` reverses that single setting. This implements the engineering principle `every-guardrail-names-its-failure`.
@@ -43,3 +52,4 @@ Each control changes one mechanism in the same module and workload. The matching
 | `CurrentErrors` | Block version release on a failure in the current recovery pass. A stored diagnostic survives for reporting. |
 | `BoundTrainCI` | All three train gates get CI for the integration tip. The mutation removes that common subject binding and queries a different, genuinely green head. |
 | `Reap` | A periodic refresh can expire the original starting reservation. |
+| `CheckpointInitial` | Put the initial decision and its journal write inside a separately saved check. The write and checkpoint remain interruptible. A completed check suppresses the repeat write on replay, preserving the later precheck snapshot. The control follows the mechanism in BER-2299 commit `eee1304`, engine.py 490–509. |
