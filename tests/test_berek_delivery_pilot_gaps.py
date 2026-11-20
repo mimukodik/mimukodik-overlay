@@ -251,11 +251,6 @@ def assert_no_guard_limit_declarations(text: str) -> None:
         r"(?<=push intentional work at least every )[0-9]+ minutes\b",
         "checkpoint interval", text,
     )
-    # Paused sandbox retention is owned by the sandbox reaper.
-    text = re.sub(
-        r"(?<=deleted after )[0-9]+ hours(?= paused or immediately when)",
-        "idle retention", text,
-    )
     number = r"(?<![\w.-])\d+(?:\.\d+)?"
     units = r"(?:[KMGT]i?B|bytes?|s|seconds?|minutes?|hours?)\b|%"
     declaration = r"\b(?:defaults?|caps?|limits?|thresholds?|above|below|over|under|exceeds)\b|[<>]=?"

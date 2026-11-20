@@ -181,8 +181,9 @@ After reading the task and repository guide, before substantial edits:
    completed set or checkpoint commit, push the issue branch with
    `git push -u origin <branch>`. A checkpoint push needs no PR, review or
    verdict. Push promptly because a paused sandbox and its state volume are
-   deleted after 12 hours paused or immediately when the issue goes Done or
-   Canceled. Fix rounds commit on top. Never amend or rebase a pushed
+   deleted once the pause exceeds the configured idle retention (berek
+   `apiRs.sandboxIdleRetentionSecs`), or immediately when the issue goes Done
+   or Canceled. Fix rounds commit on top. Never amend or rebase a pushed
    checkpoint, since the publication push is a plain, non-forced push.
 7. Finish the evidence and both briefs, then get an accepting verdict on the
    exact commit to publish, as the review reference below describes. A task

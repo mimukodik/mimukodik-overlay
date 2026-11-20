@@ -58,9 +58,10 @@ changes.
 After every completed set or checkpoint commit, push the issue branch with
 `git push -u origin <branch>` as described in `berek-delivery`. A checkpoint
 push needs no PR, review or verdict. Push promptly because a paused sandbox
-and its state volume are deleted after 12 hours paused or immediately when
-the issue goes Done or Canceled. Fix rounds commit on top. Never amend or
-rebase a pushed checkpoint.
+and its state volume are deleted once the pause exceeds the configured idle
+retention (berek `apiRs.sandboxIdleRetentionSecs`), or immediately when the
+issue goes Done or Canceled. Fix rounds commit on top. Never amend or rebase
+a pushed checkpoint.
 
 Name the pushed SHA in the turn-end report. If commits remain unpushed,
 say so in the first line. Follow the pre-push refusal and guard-stop rules.
