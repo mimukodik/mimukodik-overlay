@@ -173,6 +173,8 @@ place. The queue reads reviews again at squash dispatch, including before
 the asynchronous fallback for stacked PRs. The `post-merge-review` label
 tracks human follow-up.
 
+A review request or objection can still arrive after the final reviews read, during the journal’s compare-and-set (CAS) or the merge request. The regular path checks reviews at `workflows/merge_queue/effects.py:427`, writes the intent at line 428 and sends the request at line 430. The stacked fallback checks at line 315, writes at line 317 and sends at line 319. GitHub can complete the stacked request in the background. GitHub’s [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) accepts the expected head `sha`, merge method and commit text. Neither merge endpoint accepts a review-state condition. Atomic enforcement requires GitHub-side required reviews through [branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule) or [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), available for private organization repositories on GitHub Team and Enterprise. [BER-2312](https://linear.app/3px/issue/BER-2312/design-one-state-model-for-the-merge-queue-with-owed-dispatches-as) owns writing the intent first, then reading reviews before sending the request or abandoning the intent.
+
 Each tick includes `review_refused` (always present, `[]` when empty).
 For an otherwise candidate and green PR it reports `{pr, head_sha, reason}`
 for a body verdict, or includes `reviewer` and `state` for a GitHub review
