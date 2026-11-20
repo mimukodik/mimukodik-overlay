@@ -125,17 +125,20 @@ class Journal:
         )
         raise PublicationError(errors or ["terminal contention"])
 
-    async def bounded_read(self, key, fn, squash=False):
+    async def bounded_read(self, key, fn, squash=False, *, retry_unknown=False):
         error = None
         for attempt in range(READ_ATTEMPTS):
             try:
-                return fn()
+                result = fn()
+                if not retry_unknown or result[0] != "unknown":
+                    return result
+                error = Stop(result[1], Tag.STOP)
             except GitHubError as exc:
                 error = exc
                 if not squash and exc.status and exc.status < 500:
                     raise
-                if attempt + 1 < READ_ATTEMPTS:
-                    await self.ctx.sleep(f"mq:reconcile:{key}:{attempt}", attempt + 1)
+            if attempt + 1 < READ_ATTEMPTS:
+                await self.ctx.sleep(f"mq:reconcile:{key}:{attempt}", attempt + 1)
         if squash:
             raise PendingVerification(
                 f"STOP: uncertain squash {key}; verification pending: {error}"
@@ -158,7 +161,10 @@ class Journal:
                 raise Stop("unexpected existing train ref")
             return ("done", ref) if ref else ("absent", None)
         if kind is Effect.TRAIN_MERGE:
-            tip = self.get("/git/ref/heads/" + data["base"])["object"]["sha"]
+            ref = self.get("/git/ref/heads/" + data["base"])
+            if ref is None:
+                return "unknown", f"STOP: train ref {data['base']} not visible"
+            tip = ref["object"]["sha"]
             if tip == pins["base"]:
                 return "absent", None
             commit = self.get("/git/commits/" + tip)
@@ -268,11 +274,14 @@ class Journal:
         return {"merged": True, "sha": sha}
 
     async def reconcile(self, intent):
-        key, squash = intent["key"], intent["kind"] == Effect.SQUASH.value
+        key, kind = intent["key"], Effect(intent["kind"])
         if intent.get("landed_sha"):
             return "done", await self.verify(key, intent["landed_sha"], intent["pins"])
         state, value = await self.bounded_read(
-            key, lambda: self.resolution(intent), squash=squash
+            key,
+            lambda: self.resolution(intent),
+            squash=kind is Effect.SQUASH,
+            retry_unknown=kind is Effect.TRAIN_MERGE,
         )
         if state == "pending":
             raise PendingVerification(
@@ -285,7 +294,7 @@ class Journal:
             return "done", await self.verify(key, value, intent["pins"])
         if state == "done":
             await self.save(key, state="done", response=value)
-        elif state == "absent" and squash:
+        elif state == "absent" and kind is Effect.SQUASH:
             await self.save(key, state="absent")
         return state, value
 

@@ -971,7 +971,7 @@ class Queue:
             terminal = Disposition(Tag.REFUSED, str(exc))
         except Exception as exc:
             errors.append("execution: " + str(exc))
-            terminal = Disposition(Tag.REFUSED, str(exc))
+            terminal = Disposition(Tag.STOP, f"STOP: queue engine error: {exc}")
         return await self.complete(chosen, terminal, train, errors)
 
 
