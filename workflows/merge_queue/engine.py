@@ -464,11 +464,17 @@ class Queue:
             "digest": input_digest(inputs.pull, inputs.settings, inputs.runs),
             "at": clock(),
         }
-        await self.journal.change(
-            lambda holder: holder.setdefault("inputs", {}).update(
-                {str(inputs.pull["number"]): value}
-            )
-        )
+        pr = str(inputs.pull["number"])
+
+        def store(holder):
+            snapshots = holder.setdefault("inputs", {})
+            if "github_reviews" in inputs.pull:
+                snapshots[pr] = value
+            else:
+                # A legacy initial check can replay after a later snapshot was stored.
+                snapshots.setdefault(pr, value)
+
+        await self.journal.change(store)
 
     def member_inputs(self, pr, sha):
         return MemberInputs(
@@ -495,9 +501,10 @@ class Queue:
         commits = await self.pages(f"/pulls/{pr}/commits")
 
         async def check_initial():
-            # A pre-deploy pull checkpoint did not observe GitHub reviews.
-            reviewed = pull if "github_reviews" in pull else self.reviewed_pull(pr)
-            inputs = MemberInputs(reviewed, settings, runs, commits)
+            # Replay a legacy pull as observed so its later checkpoints still
+            # refer to the original members. Fresh pre-squash checks read reviews
+            # and rebuild on a new attempt if a member is refused.
+            inputs = MemberInputs(pull, settings, runs, commits)
             await self.checked_member(inputs, sha, MemberStage.INITIAL)
 
         # Replaying an early check must leave later refusal inputs intact.
