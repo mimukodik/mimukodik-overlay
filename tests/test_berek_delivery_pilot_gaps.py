@@ -88,7 +88,8 @@ def test_publication_uses_verdict_and_one_open_readiness_choice() -> None:
     text = skill_text()
     assert "review-and-verdict.md" in text
     assert "accepted commit other than the selected head" in text
-    assert "Do not push in a separate step" in text
+    assert 'Open with `"$BD/pr-open"` (below), which pushes once at publication.' in text
+    assert "Checkpoint pushes store commits on the issue branch without opening a PR." in text
     assert "A draft opens before the review with **Review: pending**" in text
     assert "--update <N>" in text
     assert "A ready PR has no refresh step or separate `gh pr ready` step" in text
@@ -249,6 +250,11 @@ def assert_no_guard_limit_declarations(text: str) -> None:
     text = re.sub(
         r"(?<=push intentional work at least every )[0-9]+ minutes\b",
         "checkpoint interval", text,
+    )
+    # Paused sandbox retention is owned by the sandbox reaper.
+    text = re.sub(
+        r"(?<=deleted after )[0-9]+ hours(?= paused or immediately when)",
+        "idle retention", text,
     )
     number = r"(?<![\w.-])\d+(?:\.\d+)?"
     units = r"(?:[KMGT]i?B|bytes?|s|seconds?|minutes?|hours?)\b|%"
