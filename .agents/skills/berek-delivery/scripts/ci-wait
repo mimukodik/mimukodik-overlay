@@ -16,7 +16,8 @@ Actions REST API works. This command uses only that API, through `gh api`:
 
 Before polling the PR, the first line gives the usual CI time (the median of the
 longest recent successful workflow per head, or unknown) and the Codex call to
-wait for this command. Follow that line when the command is still running.
+wait for this command. The history lookup uses at most one tenth of --timeout,
+up to three seconds. Follow the first line when the command is still running.
 
 It keeps the newest run of each workflow (grouped by workflow id, the way the
 mi-issue-forge merge gate counts them), prints one line per workflow, and polls every
@@ -204,10 +205,10 @@ def gh_api(path: str, what: str, *, timeout: float | None = None) -> object:
     raise GitHubReadError(what, status, message[:200])
 
 
-def usual_ci_minutes(repo: str) -> int | None:
+def usual_ci_minutes(repo: str, timeout: float) -> int | None:
     """Estimate from a single bounded history read before the PR watch starts."""
     try:
-        body = gh_api(f"repos/{repo}/actions/runs?status=success&per_page=20", "reading the Actions history", timeout=3)
+        body = gh_api(f"repos/{repo}/actions/runs?status=success&per_page=20", "reading the Actions history", timeout=timeout)
     except (GitHubReadError, subprocess.TimeoutExpired, UnicodeDecodeError):
         return None
     items = body.get("workflow_runs") if isinstance(body, dict) else None
@@ -230,8 +231,8 @@ def usual_ci_minutes(repo: str) -> int | None:
     return round(median(longest_by_head.values()) / 60)
 
 
-def print_wait_guidance(repo: str) -> None:
-    minutes = usual_ci_minutes(repo)
+def print_wait_guidance(repo: str, history_timeout: float) -> None:
+    minutes = usual_ci_minutes(repo, history_timeout)
     estimate = f"~{minutes} min" if minutes is not None else "unknown"
     yield_ms = min(1200000, max(60000, (minutes or 0) * 60000))
     print(
@@ -367,10 +368,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     repo, number = args.repo, args.number
-    print_wait_guidance(repo)
     start = now()
     deadline = start + args.timeout
     grace_end = start + min(args.grace, args.timeout)
+    print_wait_guidance(repo, history_timeout=min(3, args.timeout / 10))
     head_sha: str | None = None
     last_signature = None
     transient_failures = 0
@@ -397,9 +398,10 @@ def main(argv: list[str]) -> int:
             # a run skipped by its own gate (e.g. no label) is not a deploy: it must not hide a real one
             matching = [run for run in matching if not (run.done and run.conclusion == "skipped")]
         runs = newest_per_workflow(matching)
-        elapsed = int(now() - start)
+        observed_at = now()
+        elapsed = int(observed_at - start)
         if not runs:
-            if now() >= grace_end and args.workflow and any(workflow_matches(run, args.workflow) for run in all_runs):
+            if observed_at >= grace_end and args.workflow and any(workflow_matches(run, args.workflow) for run in all_runs):
                 names = ", ".join(repr(w) for w in args.workflow)
                 print(
                     f"ci-wait: only skipped runs of {names} on this head {head_sha[:12]} after {elapsed}s "
@@ -408,7 +410,7 @@ def main(argv: list[str]) -> int:
                 seen = sorted({run.name or run.path for run in all_runs})
                 print(f"ci-wait: workflows seen on this head: {', '.join(seen)}")
                 return EXIT_NO_RUNS
-            if now() >= grace_end:
+            if observed_at >= grace_end:
                 what = f" of workflow {', '.join(repr(w) for w in args.workflow)}" if args.workflow else ""
                 print(f"ci-wait: no GitHub Actions run{what} for head {head_sha[:12]} after {elapsed}s")
                 if args.workflow and all_runs:
@@ -421,7 +423,7 @@ def main(argv: list[str]) -> int:
                     "waiting cannot recover a missed opened event, and marking the PR ready does not trigger CI."
                 )
                 return EXIT_NO_RUNS
-        else:
+        elif observed_at < deadline:
             if any(run.failed for run in runs):
                 for run in runs:
                     print(line(run))
@@ -440,8 +442,11 @@ def main(argv: list[str]) -> int:
         if remaining <= 0:
             for run in runs:
                 print(line(run))
-            names = ", ".join(run.name or run.path for run in runs if not run.done) or "none"
-            print(f"ci-wait: TIMEOUT after {args.timeout}s; still going: {names}. CI is unfinished, not green.")
+            names = ", ".join(run.name or run.path for run in runs if not run.done)
+            if names:
+                print(f"ci-wait: TIMEOUT after {args.timeout}s; still going: {names}. CI is unfinished, not green.")
+            else:
+                print(f"ci-wait: TIMEOUT after {args.timeout}s; no CI result confirmed within the deadline.")
             return EXIT_TIMEOUT
         sleep(min(args.interval, remaining))
 

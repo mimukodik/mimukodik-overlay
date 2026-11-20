@@ -452,3 +452,39 @@ def test_guidance_keeps_the_watch_exit_code(monkeypatch, capsys, conclusion, exp
     assert watch_with_history(monkeypatch, [], conclusion=conclusion) == expected
     first = capsys.readouterr().out.splitlines()[0]
     assert "usual CI time unknown." in first
+
+
+def test_slow_history_uses_the_watch_budget(monkeypatch, clock, capsys):
+    def gh(path, what, *, timeout=None):
+        if path == HISTORY:
+            if timeout is not None and timeout < 2:
+                clock["t"] += timeout
+                raise subprocess.TimeoutExpired("gh", timeout)
+            clock["t"] += 2
+            return {"workflow_runs": [history_run("a", "10:09:00")]}
+        if "/pulls/" in path:
+            return {"head": {"sha": SHA}}
+        assert "head_sha=" in path
+        status = "in_progress" if clock["t"] < 1.75 else "completed"
+        return {"workflow_runs": [run(1, "CI", status=status)]}
+
+    assert invoke(monkeypatch, gh, "--timeout", "1") == 124
+    out = capsys.readouterr().out
+    assert out.startswith("ci-wait: usual CI time unknown.")
+    assert "TIMEOUT after 1s" in out
+    assert "GREEN" not in out
+    assert clock["t"] == 1
+
+
+def test_success_observed_after_the_deadline_times_out(monkeypatch, clock, capsys):
+    watch = FakeGitHub([[run(1, "CI")]])
+
+    def gh(path, what, *, timeout=None):
+        if "head_sha=" in path:
+            clock["t"] += 1.1
+        return watch(path, what)
+
+    assert invoke(monkeypatch, gh, "--timeout", "1") == 124
+    out = capsys.readouterr().out
+    assert "TIMEOUT after 1s" in out
+    assert "GREEN" not in out
