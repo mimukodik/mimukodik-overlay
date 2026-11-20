@@ -122,7 +122,7 @@ def test_tick_refuses_green_unreviewed_pr_and_checkpoints_no_body(monkeypatch, b
     assert not ctx.starts
     assert not t.writes()
     assert not normalized(ctx.store["value"])["fifo"]
-    projected = ctx.memo["mq:1:/pulls"]["value"][0]
+    projected = ctx.memo["mq:tick-pulls"]["value"][0]
     assert projected["review"] == reason
     assert "body" not in projected
 
@@ -141,7 +141,7 @@ def test_tick_admits_only_accepted_head_and_reports_only_green_candidates(monkey
         {"pr": 2, "head_sha": t.batch_members[2], "reason": "no-block"}
     ]
     assert ctx.starts[0][0]["members"] == [{"pr": 1, "head_sha": t.batch_members[1]}]
-    assert all("body" not in p for p in ctx.memo["mq:1:/pulls"]["value"])
+    assert all("body" not in p for p in ctx.memo["mq:tick-pulls"]["value"])
     assert not t.writes()
 
 
@@ -150,7 +150,7 @@ def test_tick_old_projection_without_review_fails_closed(monkeypatch):
     ctx.store["value"] = None
     pull = b.pull()
     del pull["body"]
-    ctx.memo["mq:1:/pulls"] = {"value": [pull]}
+    ctx.memo["mq:tick-pulls"] = {"value": [pull]}
     result = asyncio.run(Queue(ctx, t.gh).tick())
     assert not result["started"]
     assert result["review_refused"][0]["reason"] == "no-block"

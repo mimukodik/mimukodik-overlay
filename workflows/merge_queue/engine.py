@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 import inspect
+from itertools import count
+import json
 
 from workflows.merge_queue.github import GitHub, GitHubError, REPO, ROOT
 from workflows.merge_queue.logic import (
@@ -54,6 +56,22 @@ def clock():
     return datetime.now(timezone.utc).timestamp()
 
 
+def checkpoint_key(label, *inputs):
+    # Legacy checkpoints had a numeric component before the operation name.
+    name = f"mq:{label}"
+    if inputs:
+        name += ":" + json.dumps(inputs, separators=(",", ":"))
+    return name
+
+
+def train_scope(train):
+    return train["pr"], train["tip"], tuple(map(identity, train.get("members", ())))
+
+
+def landing_scope(pr, sha, train):
+    return train_scope(train), pr, sha, train["base"], train["tree"]
+
+
 class MemberChanged(Stop):
     def __init__(self, member, terminal):
         super().__init__(terminal.text, terminal.tag, terminal.target_url)
@@ -64,12 +82,9 @@ class Queue:
     def __init__(self, ctx, github):
         self.ctx = ctx
         self.gh = github
-        self.seq = 0
         self.journal = Journal(ctx, github)
 
-    async def step(self, label, fn):
-        self.seq += 1
-
+    async def step(self, label, fn, *inputs):
         async def run():
             try:
                 value = fn()
@@ -91,7 +106,7 @@ class Queue:
             except Exception as exc:
                 return {"error": f"{type(exc).__name__}: {exc}", "kind": "unexpected"}
 
-        answer = await self.ctx.step(f"mq:{self.seq}:{label}", run)
+        answer = await self.ctx.step(checkpoint_key(label, *inputs), run)
         if "error" in answer:
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
@@ -110,17 +125,17 @@ class Queue:
             raise RuntimeError(answer["error"])
         return answer["value"]
 
-    async def now(self):
-        return await self.step("clock", clock)
+    async def now(self, *scope):
+        return await self.step("clock", clock, *scope)
 
-    async def api(self, method, path, pins=None, **kwargs):
-        async def call():
-            if method != "GET":
-                plan = plan_for(method, path, kwargs.get("json", {}), pins)
-                return await self.journal.execute(plan)
-            return self.gh.request(method, ROOT + path, **kwargs)
-
-        return await self.step(f"{method}:{path}", call)
+    async def api(self, scope, method, path, *, pins=None, json=None):
+        label = f"{method}:{path}"
+        if method == "GET":
+            return await self.step(
+                label, lambda: self.gh.request(method, ROOT + path), scope
+            )
+        plan = plan_for(method, path, json or {}, pins)
+        return await self.step(label, lambda: self.journal.execute(plan), scope, plan.key)
 
     def lookup(self, path):
         try:
@@ -130,16 +145,10 @@ class Queue:
                 raise
             return None
 
-    async def pages(self, path, key=None, **params):
-        return await self.step(path, lambda: self.gh.pages(path, key, **params))
+    async def pages(self, scope, path, **params):
+        return await self.step(path, lambda: self.gh.pages(path, **params), scope)
 
-    async def pull(self, pr):
-        return await self.api("GET", f"/pulls/{pr}")
-
-    async def runs(self, sha, train=False):
-        return await self.step("runs", lambda: self.gh.runs(sha, train))
-
-    async def cas(self, label, change):
+    async def cas(self, label, change, *inputs):
         async def update():
             for _ in range(100):
                 old = await self.ctx.kv_get(KEY)
@@ -152,11 +161,11 @@ class Queue:
                     return value
             raise Stop("lane contention")
 
-        return await self.step(label, update)
+        return await self.step(label, update, *inputs)
 
     async def tick(self):
         pulls = await self.step(
-            "/pulls",
+            "tick-pulls",
             lambda: [
                 entrant(pull)
                 for pull in self.gh.pages("/pulls", state="open", base="main")
@@ -171,11 +180,14 @@ class Queue:
         for pull in pulls:
             if not candidate(pull):
                 continue
+            pr, sha = pull["number"], pull["head"]["sha"]
             runs = await self.step(
-                "runs",
+                "tick-runs",
                 lambda: [
-                    admission_run(run) for run in self.gh.runs(pull["head"]["sha"])
+                    admission_run(run) for run in self.gh.runs(sha)
                 ],
+                pr,
+                sha,
             )
             # Re-project legacy full-pull checkpoints; old projections fail closed.
             if "review" not in pull:
@@ -200,8 +212,10 @@ class Queue:
                     digest = await self.step(
                         "deferred-digest",
                         lambda: input_digest(
-                            self.gh.pull(pull["number"]), settings, runs
+                            self.gh.pull(pr), settings, runs
                         ),
+                        pr,
+                        sha,
                     )
                 candidates.append(
                     {
@@ -211,7 +225,7 @@ class Queue:
                         "digest": digest,
                     }
                 )
-        now = await self.now()
+        now = await self.now("tick")
 
         async def change(old):
             new = refresh(old, candidates, now)
@@ -250,6 +264,8 @@ class Queue:
                             terminal.status((dead.get("train") or {}).get("html_url")),
                         )
                     ),
+                    dead["task_id"],
+                    identity(member),
                 )
             return {
                 "started": False,
@@ -258,6 +274,7 @@ class Queue:
                 "review_refused": review_refused,
             }
         if holder:
+            reservation_key = land_key(holder)
             await self.step(
                 "start",
                 lambda: self.ctx.start_workflow(
@@ -267,8 +284,9 @@ class Queue:
                         "members": members(holder),
                         "reservation": holder["since"],
                     },
-                    idempotency_key=land_key(holder),
+                    idempotency_key=reservation_key,
                 ),
+                reservation_key,
             )
         missed = [
             miss
@@ -312,7 +330,7 @@ class Queue:
             old["holder"] = None
             return old, {"released": task_id}
 
-        released = await self.cas("release-stop", release)
+        released = await self.cas("release-stop", release, task_id)
         await self.next_tick()
         return released
 
@@ -330,10 +348,12 @@ class Queue:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
-    async def wait(self, topic, label):
-        correlation = f"{self.ctx.task_id}:{self.seq}:{label}"
+    async def wait(self, topic, scope):
+        correlation = f"{self.ctx.task_id}:{checkpoint_key('claim-slot', *scope)}"
         await self.step(
-            "subscribe", lambda: self.ctx.subscribe_bell(BELL, correlation, [topic])
+            "subscribe-slot",
+            lambda: self.ctx.subscribe_bell(BELL, correlation, [topic]),
+            correlation,
         )
         return correlation
 
@@ -349,14 +369,16 @@ class Queue:
                     raise
                 return "timeout"
 
-        reason = await self.step("wake", wait_once)
+        reason = await self.step("wake", wait_once, correlation)
         self.ctx.log("merge_queue_wake", reason=reason)
         return reason
 
     async def claim(self, chosen, reservation):
-        while True:
+        reservation_key = land_key({"members": chosen, "since": reservation})
+        for observation in count():
+            scope = (reservation_key, observation)
             correlation = await self.wait(
-                {"kind": "slot", "tracker": "agent-native"}, "slot"
+                {"kind": "slot", "tracker": "agent-native"}, scope
             )
 
             async def change(old):
@@ -392,11 +414,11 @@ class Queue:
                 old["errors"] = []
                 return old, {"kind": "owned"}
 
-            result = await self.cas("claim", change)
+            result = await self.cas("claim", change, *scope)
             if result["kind"] == "wait":
                 holder = result["task_id"]
                 await self.step(
-                    "subscribe",
+                    "subscribe-holder",
                     lambda: self.ctx.subscribe_bell(
                         BELL,
                         correlation,
@@ -405,27 +427,35 @@ class Queue:
                             {"kind": "task_end", "task_id": holder},
                         ],
                     ),
+                    correlation,
+                    holder,
                 )
                 status = await self.step(
-                    "holder-status", lambda: self.ctx.run_status(holder)
+                    "holder-status",
+                    lambda: self.ctx.run_status(holder),
+                    correlation,
+                    holder,
                 )
                 if status["active"]:
                     await self.wake(correlation, HOLDER_FALLBACK_SECONDS)
                 continue
             return result
 
-    async def owned(self):
-        record = await self.step("ownership", lambda: self.ctx.kv_get(KEY))
+    async def owned(self, scope):
+        record = await self.step("ownership", lambda: self.ctx.kv_get(KEY), scope)
         if (
             not record
             or (record.get("holder") or {}).get("task_id") != self.ctx.task_id
         ):
             raise Stop("lane lost")
 
-    async def clean_branch(self, name):
+    async def clean_branch(self, name, stage):
+        scope = (stage, name)
         errors = []
         try:
-            pulls = await self.pages("/pulls", state="all", head="mimukodik:" + name)
+            pulls = await self.pages(
+                scope, "/pulls", state="all", head="mimukodik:" + name
+            )
         except Exception as exc:
             pulls = []
             errors.append("list: " + str(exc))
@@ -433,12 +463,12 @@ class Queue:
             if pull["head"]["ref"] == name and pull["state"] != "closed":
                 try:
                     await self.api(
-                        "PATCH", f"/pulls/{pull['number']}", json={"state": "closed"}
+                        scope, "PATCH", f"/pulls/{pull['number']}", json={"state": "closed"}
                     )
                 except Exception as exc:
                     errors.append("close: " + str(exc))
         try:
-            await self.api("DELETE", "/git/refs/heads/" + name)
+            await self.api(scope, "DELETE", "/git/refs/heads/" + name)
         except Exception as exc:
             errors.append("delete: " + str(exc))
         if errors:
@@ -474,14 +504,20 @@ class Queue:
                 {"pr": inputs.pull["number"], "head_sha": sha}, terminal
             )
 
-    async def check(self, pr, sha):
-        pull = await self.pull(pr)
-        runs = await self.runs(sha)
+    async def runs(self, pr, sha, build_scope):
+        return await self.step("member-runs", lambda: self.gh.runs(sha), (build_scope, pr, sha))
+
+    async def check(self, pr, sha, build_scope):
+        scope = (build_scope, pr, sha)
+        pull = await self.api(scope, "GET", f"/pulls/{pr}")
+        runs = await self.runs(pr, sha, build_scope)
         inputs = MemberInputs(
             pull,
-            await self.api("GET", ""),
+            await self.step(
+                "member-settings", lambda: self.gh.request("GET", ROOT), scope
+            ),
             runs,
-            await self.pages(f"/pulls/{pr}/commits"),
+            await self.pages(scope, f"/pulls/{pr}/commits"),
         )
         await self.checked_member(inputs, sha, MemberStage.INITIAL)
         return inputs.runs
@@ -502,7 +538,8 @@ class Queue:
 
     async def build(self, chosen, seed, attempt):
         name = branch(seed["pr"], seed["head_sha"], attempt)
-        base = (await self.api("GET", "/git/ref/heads/main"))["object"]["sha"]
+        scope = (name, tuple(map(identity, chosen)))
+        base = (await self.api(scope, "GET", "/git/ref/heads/main"))["object"]["sha"]
         held = await self.journal.read()
         for member in chosen:
             if not any(
@@ -517,13 +554,14 @@ class Queue:
                     ),
                 )
         await self.api(
-            "POST", "/git/refs", json={"ref": "refs/heads/" + name, "sha": base}
+            scope, "POST", "/git/refs", json={"ref": "refs/heads/" + name, "sha": base}
         )
         merges = []
         tip = base
         for member in chosen:
             try:
                 merged = await self.api(
+                    scope,
                     "POST",
                     "/merges",
                     pins={"base": tip},
@@ -556,6 +594,7 @@ class Queue:
         )
         title = ", ".join(f"#{m['pr']}" for m in prefix)
         train = await self.api(
+            scope,
             "POST",
             "/pulls",
             json={
@@ -574,8 +613,9 @@ class Queue:
             "html_url": train["html_url"],
         }
 
-    async def rerun_once(self, run):
+    async def rerun_once(self, run, scope):
         answer = await self.api(
+            scope,
             "POST",
             f"/actions/runs/{run['id']}/rerun",
             pins={"attempt": run.get("run_attempt", 1)},
@@ -587,10 +627,11 @@ class Queue:
         )
 
     async def test(self, train):
-        deadline = await self.now() + 3600
+        scope = train_scope(train)
+        deadline = await self.now("train-ci", scope) + 3600
         rerun = False
         rerun_attempts = {}
-        while True:
+        for observation in count():
 
             async def observe():
                 if clock() >= deadline:
@@ -613,7 +654,7 @@ class Queue:
                     )
                 return {"now": clock(), "runs": runs}
 
-            observed = await self.step("observe-ci", observe)
+            observed = await self.step("observe-ci", observe, scope, observation)
             if observed["now"] >= deadline:
                 raise Stop(
                     "rerun uncertain: attempt did not advance"
@@ -659,17 +700,17 @@ class Queue:
                 for run in current:
                     if run["conclusion"] == "cancelled":
                         rerun_attempts[run["id"]] = run.get("run_attempt", 1)
-                        await self.rerun_once(run)
-            name = f"mq:ci:{train['tip']}:{self.seq}"
+                        await self.rerun_once(run, scope)
+            name = checkpoint_key("ci-timer", scope, observation)
 
             async def poll():
                 remaining = min(CI_POLL_SECONDS, deadline - clock())
                 if remaining > 0:
                     await self.ctx.sleep(name, remaining)
 
-            await self.step("ci-poll", poll)
+            await self.step("ci-poll", poll, scope, observation)
 
-    async def merge_attempt(self, pr, sha, train):
+    async def merge_attempt(self, pr, sha, train, observation):
         async def attempt():
             await self.journal.read()
             prior = await self.journal.squashes(pr)
@@ -723,31 +764,40 @@ class Queue:
                 )
             return {"kind": "retry", "error": answer.get("message", "uncertain")}
 
-        return await self.step("merge-attempt", attempt)
+        return await self.step(
+            "merge-attempt", attempt, landing_scope(pr, sha, train), observation
+        )
 
     async def land(self, pr, sha, train):
+        scope = landing_scope(pr, sha, train)
         writes = 0
-        while writes < 6:
-            answer = await self.merge_attempt(pr, sha, train)
+        for observation in count():
+            answer = await self.merge_attempt(pr, sha, train, observation)
             if answer["kind"] == "landed":
                 return answer["sha"]
             if answer["kind"] == "rebuild":
                 return None
             if answer["kind"] == "wait":
-                name = f"mq:image:{train['tip']}:{self.seq}"
+                name = checkpoint_key(
+                    "member-image-timer", scope, observation, answer["until"]
+                )
                 await self.step(
                     "image-window",
                     lambda: self.ctx.sleep_until(
                         name, datetime.fromisoformat(answer["until"])
                     ),
+                    scope,
+                    observation,
+                    answer["until"],
                 )
                 continue
             writes += 1
-            if writes < 6:
-                await self.step(
-                    "merge-backoff",
-                    lambda: self.ctx.sleep(f"mq:merge:{writes}", 5 * writes),
-                )
+            if writes == 6:
+                break
+            name = checkpoint_key("merge-timer", scope, writes)
+            await self.step(
+                "merge-backoff", lambda: self.ctx.sleep(name, 5 * writes), scope, writes
+            )
         raise MemberChanged(
             {"pr": pr, "head_sha": sha},
             Disposition(Tag.REFUSED, "merge refused: retries exhausted"),
@@ -770,15 +820,22 @@ class Queue:
         return wake.isoformat() if wake else None
 
     async def land_train(self, chosen, train):
-        while True:
-            wake = await self.step("precheck", lambda: self.precheck(chosen, train))
+        scope = (train_scope(train), tuple(map(identity, chosen)))
+        for observation in count():
+            wake = await self.step(
+                "precheck", lambda: self.precheck(chosen, train), scope, observation
+            )
             if not wake:
                 break
             await self.step(
-                "image-window",
+                "train-image-window",
                 lambda: self.ctx.sleep_until(
-                    f"mq:image:{train['tip']}:{self.seq}", datetime.fromisoformat(wake)
+                    checkpoint_key("train-image-timer", scope, observation, wake),
+                    datetime.fromisoformat(wake),
                 ),
+                scope,
+                observation,
+                wake,
             )
         parent = train["base"]
         for member in train["members"]:
@@ -846,9 +903,11 @@ class Queue:
         if terminal.tag in {Tag.STOP, Tag.UNCERTAIN}:
             self.ctx.log("merge_queue_stop", level="error", reason=terminal.text)
         errors = list(record.get("errors", []))
+        scope = ("complete", train_scope(train) if train else None)
         for member in outcomes:
             try:
                 await self.api(
+                    (*scope, identity(member)),
                     "POST",
                     f"/statuses/{member['head_sha']}",
                     json=Disposition.load(member).status((train or {}).get("html_url")),
@@ -867,7 +926,7 @@ class Queue:
         )
         for name in sorted(names):
             try:
-                await self.clean_branch(name)
+                await self.clean_branch(name, ("complete", tuple(map(identity, chosen))))
             except Exception as exc:
                 errors.append("cleanup: " + str(exc))
         for _ in range(100):
@@ -931,19 +990,20 @@ class Queue:
         try:
             active = list(chosen)
             for attempt in range(3):
-                # Checkpoints replay this loop in the original order. Only own squash
-                # intents, never cached reads, authorize recognising an own landing.
+                # Only own squash intents authorize recognising an own landing.
+                name = branch(chosen[0]["pr"], chosen[0]["head_sha"], attempt)
+                scope = (name, tuple(map(identity, active)))
                 remaining = []
                 for member in active:
                     try:
-                        await self.check(member["pr"], member["head_sha"])
+                        await self.check(member["pr"], member["head_sha"], scope)
                         remaining.append(member)
                     except Stop as exc:
                         await self.journal.finish(exc.terminal, pr=member["pr"])
                 active = remaining
                 if not active:
                     break
-                await self.owned()
+                await self.owned((name, tuple(map(identity, active))))
                 try:
                     train = await self.build(active, chosen[0], attempt)
                     await self.journal.change(lambda held: held.update(train=train))
@@ -957,7 +1017,7 @@ class Queue:
                     if not active:
                         break
                 if train:
-                    await self.clean_branch(train["branch"])
+                    await self.clean_branch(train["branch"], ("rebuild", scope))
             else:
                 raise Stop("main kept moving")
             terminal = Disposition(

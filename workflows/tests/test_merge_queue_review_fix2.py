@@ -59,7 +59,7 @@ def test_tick_run_checkpoint_projection_and_memo_size(monkeypatch):
     before = len(t.calls)
     assert not asyncio.run(Queue(tick, t.gh).tick())["started"]
     gets = t.calls[before:]
-    checkpoints = [(k, v) for k, v in tick.memo.items() if k.endswith(":runs")]
+    checkpoints = [(k, v) for k, v in tick.memo.items() if k.startswith("mq:tick-runs:")]
     print("GETs", len(gets), "settings", sum(c[1] == "" for c in gets))
     print("memo total", len(json.dumps(tick.memo)))
     print("run checkpoint total", sum(len(json.dumps({k: v})) for k, v in checkpoints))
@@ -124,7 +124,8 @@ def test_tick_projection_preserves_latest_runs_and_admission(runs):
 
 def test_land_run_records_keep_rerun_and_diagnostic_fields(monkeypatch):
     ctx, t = b.setup(monkeypatch)
-    runs = asyncio.run(Queue(ctx, t.gh).runs(b.HEAD))
+    build_scope = ("merge-train/q-1-build-0", ((1, b.HEAD),))
+    runs = asyncio.run(Queue(ctx, t.gh).runs(1, b.HEAD, build_scope))
     assert runs == t.member_runs
     assert runs[0]["run_attempt"] == 1
     assert runs[0]["html_url"]

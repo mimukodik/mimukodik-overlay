@@ -845,7 +845,7 @@ def test_image_sleep_until(monkeypatch):
 )
 def test_restart_after_write(monkeypatch, checkpoint):
     ctx, t = setup(monkeypatch)
-    ctx.crash = lambda name: name.endswith(checkpoint)
+    ctx.crash = lambda name: name.startswith(f"mq:{checkpoint}:")
     with pytest.raises(Crash):
         land(ctx, t)
     path = (

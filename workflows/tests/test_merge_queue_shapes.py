@@ -29,7 +29,7 @@ def test_train_tree_uses_documented_commit_shape(monkeypatch, interrupted):
             b.land(ctx, t)
     assert b.land(ctx, t)["success"]
     assert ctx.store["value"]["terminal"]["tag"] == "landed"
-    merge = next(v["value"] for k, v in ctx.memo.items() if k.endswith("POST:/merges"))
+    merge = next(v["value"] for k, v in ctx.memo.items() if k.startswith("mq:POST:/merges:"))
     assert merge["sha"] == b.TIP
     assert merge["commit"]["tree"]["sha"] == b.TREE
     assert "tree" not in merge
