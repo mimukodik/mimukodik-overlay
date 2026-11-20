@@ -10,7 +10,9 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import os
+import selectors
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +33,7 @@ def load():
 ci = load()
 REPO = "mimukodik/demo"
 SHA = "a" * 40
+HISTORY = f"repos/{REPO}/actions/runs?status=success&per_page=20"
 
 
 def run(run_id, name, status="completed", conclusion="success", *, workflow_id=None, number=1, started="2026-10-20T10:00:00Z", title=None, path=None):
@@ -58,8 +61,10 @@ class FakeGitHub:
         self.poll = -1
         self.paths = []
 
-    def __call__(self, path, what):
+    def __call__(self, path, what, *, timeout=None):
         self.paths.append(path)
+        if path == HISTORY:
+            return {"workflow_runs": []}
         assert "/check-runs" not in path and "graphql" not in path and "/status" not in path
         if path.startswith(f"repos/{REPO}/pulls/"):
             self.poll += 1
@@ -100,8 +105,8 @@ def test_all_green_exits_0_and_prints_one_line_per_workflow(monkeypatch, clock, 
 def test_only_the_actions_rest_api_is_read(monkeypatch, clock):
     fake = FakeGitHub([[run(1, "CI")]])
     invoke(monkeypatch, fake)
-    assert fake.paths[0] == f"repos/{REPO}/pulls/7"
-    assert fake.paths[1].startswith(f"repos/{REPO}/actions/runs?head_sha={SHA}&")
+    assert fake.paths[:2] == [HISTORY, f"repos/{REPO}/pulls/7"]
+    assert fake.paths[2].startswith(f"repos/{REPO}/actions/runs?head_sha={SHA}&")
 
 
 def test_waits_while_running_then_passes(monkeypatch, clock, capsys):
@@ -248,8 +253,10 @@ class PagedGitHub:
     def __init__(self, pages, total=None):
         self.pages, self.total, self.paths = pages, total, []
 
-    def __call__(self, path, what):
+    def __call__(self, path, what, *, timeout=None):
         self.paths.append(path)
+        if path == HISTORY:
+            return {"workflow_runs": []}
         if path.startswith(f"repos/{REPO}/pulls/"):
             return {"head": {"sha": SHA}, "state": "open"}
         page = int(path.rsplit("&page=", 1)[1])
@@ -295,11 +302,11 @@ def test_403_on_the_runs_exits_4_and_names_the_missing_permission(monkeypatch, t
     calls = []
     real = ci.gh_api
 
-    def pull_then_runs(path, what):
+    def pull_then_runs(path, what, *, timeout=None):
         calls.append(path)
         if "/pulls/" in path:
             return {"head": {"sha": SHA}}
-        return real(path, what)
+        return real(path, what, timeout=timeout)
 
     monkeypatch.setattr(ci, "gh_api", pull_then_runs)
     assert ci.main(["--repo", REPO, "7"]) == 4
@@ -328,8 +335,8 @@ def test_transient_errors_are_retried_then_succeed(monkeypatch, clock):
     answers = iter([ci.GitHubReadError("reading the Actions runs", 502, "Bad Gateway"), None])
     ok = FakeGitHub([[run(1, "CI")]])
 
-    def flaky(path, what):
-        if "/actions/runs?" in path:
+    def flaky(path, what, *, timeout=None):
+        if "head_sha=" in path:
             err = next(answers)
             if err:
                 raise err
@@ -347,3 +354,100 @@ def test_bad_arguments_exit_2():
 
 def test_default_poll_interval_is_90_seconds():
     assert ci.parse_args(["--repo", REPO, "7"]).interval == 90
+
+
+def history_run(sha, completed):
+    return {
+        "head_sha": sha,
+        "run_started_at": "2026-10-20T10:00:00Z",
+        "updated_at": f"2026-10-20T{completed}Z",
+    }
+
+
+def watch_with_history(monkeypatch, history, *, conclusion="success"):
+    watch = FakeGitHub([[run(1, "CI", conclusion=conclusion)]], jobs={1: []})
+
+    def gh(path, what, *, timeout=None):
+        if path == HISTORY:
+            if isinstance(history, Exception):
+                raise history
+            return {"workflow_runs": history}
+        return watch(path, what)
+
+    return invoke(monkeypatch, gh)
+
+
+def test_guidance_is_flushed_before_the_first_pr_api_wait(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch)
+    gh = tmp_path / "bin" / "gh"
+    release = tmp_path / "release"
+    monkeypatch.setenv("CI_WAIT_TEST_RELEASE", str(release))
+    gh.write_text("""#!/bin/sh
+case "$4" in
+  *status=success*) printf '%s' '{"workflow_runs":[]}' ;;
+  */pulls/*)
+    while [ ! -f "$CI_WAIT_TEST_RELEASE" ]; do sleep 0.02; done
+    printf '%s' '{"head":{"sha":"abc"}}' ;;
+  *head_sha=*) printf '%s' '{"workflow_runs":[]}' ;;
+  *) exit 1 ;;
+esac
+""")
+    with subprocess.Popen(
+        [sys.executable, str(SCRIPT), "--repo", REPO, "7", "--grace", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    ) as proc:
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                assert selector.select(timeout=3), "no guidance while the PR request was blocked"
+            first = proc.stdout.readline().decode()
+            assert first.startswith("ci-wait: usual CI time unknown.")
+            assert """tools.write_stdin({session_id: <this session's id>, chars: "", yield_time_ms: 60000})""" in first
+            assert 'until exit_code is present. In an exec cell, start with // @exec: {"yield_time_ms": 1200000}' in first
+            assert proc.poll() is None
+        finally:
+            release.touch()
+            proc.communicate(timeout=5)
+        assert proc.returncode == 3
+
+
+def test_guidance_uses_the_median_of_the_longest_run_per_head(monkeypatch, capsys):
+    history = [
+        history_run("a", "10:01:00"),
+        history_run("a", "10:14:00"),
+        history_run("b", "10:04:00"),
+        history_run("c", "10:09:00"),
+    ]
+    assert watch_with_history(monkeypatch, history) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert "usual CI time ~9 min." in first
+    assert "yield_time_ms: 540000" in first
+
+
+@pytest.mark.parametrize("history", [
+    [],
+    [history_run("a", "unreadable")],
+    ci.GitHubReadError("reading the Actions history", 403, "denied"),
+    subprocess.TimeoutExpired("gh", 3),
+])
+def test_guidance_says_unknown_when_history_is_empty_or_unreadable(monkeypatch, capsys, history):
+    assert watch_with_history(monkeypatch, history) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert "usual CI time unknown." in first
+    assert "yield_time_ms: 60000" in first
+
+
+@pytest.mark.parametrize(("completed", "minutes", "yield_ms"), [("10:00:10", 0, 60000), ("10:45:00", 45, 1200000)])
+def test_guidance_clamps_the_poll_wait(monkeypatch, capsys, completed, minutes, yield_ms):
+    assert watch_with_history(monkeypatch, [history_run("a", completed)]) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert f"usual CI time ~{minutes} min." in first
+    assert f"yield_time_ms: {yield_ms}" in first
+
+
+@pytest.mark.parametrize(("conclusion", "expected"), [("success", 0), ("failure", 1)])
+def test_guidance_keeps_the_watch_exit_code(monkeypatch, capsys, conclusion, expected):
+    assert watch_with_history(monkeypatch, [], conclusion=conclusion) == expected
+    first = capsys.readouterr().out.splitlines()[0]
+    assert "usual CI time unknown." in first

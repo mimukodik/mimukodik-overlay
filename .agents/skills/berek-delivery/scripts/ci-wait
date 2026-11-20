@@ -9,9 +9,14 @@ permission to GitHub Apps only, so `gh pr checks`, `gh run view` and the GraphQL
 repository permission "Actions: Read-only" does exist for such a token, and with it the
 Actions REST API works. This command uses only that API, through `gh api`:
 
+    GET /repos/{repo}/actions/runs?status=success   the recent successful runs
     GET /repos/{repo}/pulls/{N}                      the head sha
     GET /repos/{repo}/actions/runs?head_sha=<sha>    the runs of that commit
     GET /repos/{repo}/actions/runs/{id}/jobs         the failed jobs of a failed run
+
+Before polling the PR, the first line gives the usual CI time (the median of the
+longest recent successful workflow per head, or unknown) and the Codex call to
+wait for this command. Follow that line when the command is still running.
 
 It keeps the newest run of each workflow (grouped by workflow id, the way the
 mi-issue-forge merge gate counts them), prints one line per workflow, and polls every
@@ -42,6 +47,8 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
+from statistics import median
 
 API_VERSION = "2022-11-28"
 PER_PAGE = 100
@@ -172,11 +179,11 @@ def newest_per_workflow(runs: list[Run]) -> list[Run]:
     return [run for run in unique if best[key(run)] is run]
 
 
-def gh_api(path: str, what: str) -> object:
+def gh_api(path: str, what: str, *, timeout: float | None = None) -> object:
     """GET one API path through gh and return the parsed JSON. Never prints the token."""
     cmd = ["gh", "api", "-H", f"X-GitHub-Api-Version: {API_VERSION}", path]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
     except FileNotFoundError:
         raise GitHubReadError(what, None, "the gh command is not installed", permanent=True) from None
     if proc.returncode == 0:
@@ -195,6 +202,45 @@ def gh_api(path: str, what: str) -> object:
     if not message:
         message = proc.stderr.strip().splitlines()[0][:200] if proc.stderr.strip() else "no message"
     raise GitHubReadError(what, status, message[:200])
+
+
+def usual_ci_minutes(repo: str) -> int | None:
+    """Estimate from a single bounded history read before the PR watch starts."""
+    try:
+        body = gh_api(f"repos/{repo}/actions/runs?status=success&per_page=20", "reading the Actions history", timeout=3)
+    except (GitHubReadError, subprocess.TimeoutExpired):
+        return None
+    items = body.get("workflow_runs") if isinstance(body, dict) else None
+    if not isinstance(items, list) or not items:
+        return None
+
+    longest_by_head: dict[str, float] = {}
+    for item in items[:20]:
+        if not isinstance(item, dict) or not (sha := _str(item.get("head_sha"))):
+            return None
+        start = _str(item.get("run_started_at")) or _str(item.get("created_at"))
+        end = _str(item.get("updated_at"))
+        try:
+            duration = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+        except (TypeError, ValueError):
+            return None
+        if duration < 0:
+            return None
+        longest_by_head[sha] = max(duration, longest_by_head.get(sha, 0))
+    return round(median(longest_by_head.values()) / 60)
+
+
+def print_wait_guidance(repo: str) -> None:
+    minutes = usual_ci_minutes(repo)
+    estimate = f"~{minutes} min" if minutes is not None else "unknown"
+    yield_ms = min(1200000, max(60000, (minutes or 0) * 60000))
+    print(
+        f"ci-wait: usual CI time {estimate}. "
+        f"Run tools.write_stdin({{session_id: <this session's id>, chars: \"\", yield_time_ms: {yield_ms}}}) "
+        "until exit_code is present. "
+        'In an exec cell, start with // @exec: {"yield_time_ms": 1200000} and loop that poll inside the cell.',
+        flush=True,
+    )
 
 
 def fetch_head(repo: str, number: int) -> tuple[str, str]:
@@ -321,6 +367,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     repo, number = args.repo, args.number
+    print_wait_guidance(repo)
     start = now()
     deadline = start + args.timeout
     grace_end = start + min(args.grace, args.timeout)

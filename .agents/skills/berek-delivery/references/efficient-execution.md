@@ -170,8 +170,9 @@ any later change to that default.
   is read again, so the cost of a wait is the number of model calls in it, not
   its length. Polling once a minute cost BER-1981 about 45M tokens.
   - A wait that can block is one call that returns on completion: a blocking
-    command, `ci-wait`, or, in Codex, one `exec` call whose JavaScript loops
-    the polls (the persona gives the loop). For a 30-minute berek gate, use
+    command or, in Codex, one `exec` call whose JavaScript loops the polls
+    (the persona gives the loop). Follow `ci-wait`'s first line for the
+    repository's usual CI time and the exact poll to loop until exit. For a 30-minute berek gate, use
     `// @exec: {"yield_time_ms": 1200000}` on the first line. If the call
     returns a running cell ID, pass `yield_time_ms: 1200000` to `wait` on that
     cell. The 20-minute limit per call leaves time before berek's 30-minute

@@ -319,11 +319,17 @@ mirror their links and captions in Hungarian. Follow
 and published rendering checks; the mimukodik body uses the new folds.
 
 Then wait for CI, one bounded watch per PR. Wait for the command to exit even
-if the harness backgrounds it. Use an artifact path outside tracked inputs:
+if the harness backgrounds it. Keep the first line visible and save the output
+with the other verification receipts.
 
 ```sh
-"$BD/ci-wait" --repo mimukodik/<repo> <N> > <artifacts>/ci.log 2>&1
+"$BD/ci-wait" --repo mimukodik/<repo> <N>
 ```
+
+The first line gives the repository's usual CI time from recent successful
+Actions runs, or `unknown` when history is unavailable. If Codex returns a
+running session, follow the line's `tools.write_stdin` instruction and loop the
+poll inside the exec cell it describes until `exit_code` is present.
 
 `ci-wait` uses Actions REST runs, not `gh pr checks`, `gh run view` or the
 GraphQL check status: a fine-grained PAT needs **Actions: Read-only** and
