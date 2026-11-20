@@ -147,20 +147,34 @@ def test_tick_reads_second_page_of_reviews(monkeypatch):
     ] == ["1", "2"]
 
 
-def test_review_change_after_train_starts_blocks_squash(monkeypatch):
+@pytest.mark.parametrize("replay", [False, True])
+def test_review_change_after_train_starts_blocks_squash(monkeypatch, replay):
     ctx, transport = b.setup(monkeypatch)
+    transport.reviews[1] = [review("APPROVED")]
     transport.train_runs[0]["status"] = "in_progress"
 
     def review_during_ci(_):
-        transport.reviews[1] = [review("CHANGES_REQUESTED")]
+        transport.reviews[1].append(review("CHANGES_REQUESTED"))
         transport.train_runs[0]["status"] = "completed"
 
     ctx.on_wake = review_during_ci
+    if replay:
+        ctx.crash = lambda name: name.endswith(":precheck")
+        with pytest.raises(b.Crash):
+            b.land(ctx, transport)
+        rejecting_inputs = ctx.store["value"]["holder"]["inputs"]["1"]
+        ctx.crash = None
+
     result = b.land(ctx, transport)
 
     assert result["tag"] == "refused"
     assert not transport.writes("/pulls/1/merge")
     assert "maintainer CHANGES_REQUESTED" in transport.statuses[-1]["description"]
+    if replay:
+        assert ctx.store["value"]["deferred"]["1"] == rejecting_inputs
+
+    transport.reviews[1].append(review("APPROVED"))
+    assert tick(ctx, transport, "after-train-approval")[0]["started"]
 
 
 def test_post_merge_review_label_does_not_change_deferral(monkeypatch):

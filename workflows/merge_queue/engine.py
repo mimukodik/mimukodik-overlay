@@ -69,8 +69,9 @@ class Queue:
         self.seq = 0
         self.journal = Journal(ctx, github)
 
-    async def step(self, label, fn):
-        self.seq += 1
+    async def step(self, label, fn, *, advance=True):
+        if advance:
+            self.seq += 1
 
         async def run():
             try:
@@ -489,18 +490,20 @@ class Queue:
 
     async def check(self, pr, sha):
         pull = await self.step(f"GET:/pulls/{pr}", lambda: self.reviewed_pull(pr))
-        if "github_reviews" not in pull:
-            # A pre-deploy pull checkpoint did not observe GitHub reviews.
-            pull = self.reviewed_pull(pr)
         runs = await self.runs(sha)
-        inputs = MemberInputs(
-            pull,
-            await self.api("GET", ""),
-            runs,
-            await self.pages(f"/pulls/{pr}/commits"),
-        )
-        await self.checked_member(inputs, sha, MemberStage.INITIAL)
-        return inputs.runs
+        settings = await self.api("GET", "")
+        commits = await self.pages(f"/pulls/{pr}/commits")
+
+        async def check_initial():
+            # A pre-deploy pull checkpoint did not observe GitHub reviews.
+            reviewed = pull if "github_reviews" in pull else self.reviewed_pull(pr)
+            inputs = MemberInputs(reviewed, settings, runs, commits)
+            await self.checked_member(inputs, sha, MemberStage.INITIAL)
+
+        # Replaying an early check must leave later refusal inputs intact.
+        # Keep subsequent checkpoint names stable for runs already in flight.
+        await self.step("initial-check", check_initial, advance=False)
+        return runs
 
     def check_train(self, train, pull, runs, count):
         if pull["head"]["sha"] != train["tip"]:
