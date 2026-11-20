@@ -188,7 +188,9 @@ class Queue:
             # Re-project legacy full-pull checkpoints; old projections fail closed.
             if "review" not in pull:
                 pull = entrant(pull)
-            if verdict(runs) == "green" and pull["review"] != "accepted":
+            green = verdict(runs) == "green"
+            blockers = pull.get("github_reviews", [])
+            if green and pull["review"] != "accepted":
                 review_refused.append(
                     {
                         "pr": pull["number"],
@@ -196,7 +198,40 @@ class Queue:
                         "reason": pull["review"],
                     }
                 )
-            if verdict(runs) == "green":
+            if eligible(pull, runs):
+                digest = None
+                if str(pull["number"]) in record.get("deferred", {}):
+                    if settings is None:
+                        settings = await self.step(
+                            "deferred-settings",
+                            lambda: squash_settings(self.gh.request("GET", ROOT)),
+                        )
+
+                    def deferred_digest():
+                        full_pull = self.gh.pull(pull["number"])
+                        # A legacy list checkpoint still uses the legacy digest.
+                        if "github_reviews" in pull:
+                            full_pull = self.with_github_reviews(full_pull)
+                            if full_pull["github_reviews"]:
+                                return {"github_reviews": full_pull["github_reviews"]}
+                        return input_digest(full_pull, settings, runs)
+
+                    saved = await self.step("deferred-digest", deferred_digest)
+                    if isinstance(saved, dict):
+                        blockers = saved["github_reviews"]
+                    else:
+                        digest = saved
+                if not blockers:
+                    greened[(pull["number"], pull["head"]["sha"])] = runs
+                    candidates.append(
+                        {
+                            "pr": pull["number"],
+                            "head_sha": pull["head"]["sha"],
+                            "green_at": green_completed(runs),
+                            "digest": digest,
+                        }
+                    )
+            if green:
                 review_refused.extend(
                     {
                         "pr": pull["number"],
@@ -205,33 +240,7 @@ class Queue:
                         "reviewer": login,
                         "state": state,
                     }
-                    for login, state in pull.get("github_reviews", [])
-                )
-            if eligible(pull, runs):
-                greened[(pull["number"], pull["head"]["sha"])] = runs
-                digest = None
-                if str(pull["number"]) in record.get("deferred", {}):
-                    if settings is None:
-                        settings = await self.step(
-                            "deferred-settings",
-                            lambda: squash_settings(self.gh.request("GET", ROOT)),
-                        )
-                    def deferred_digest():
-                        full_pull = self.gh.pull(pull["number"])
-                        # An old /pulls checkpoint also uses the old digest if
-                        # the tick paused before recording this step.
-                        if "github_reviews" in pull:
-                            full_pull = self.with_github_reviews(full_pull)
-                        return input_digest(full_pull, settings, runs)
-
-                    digest = await self.step("deferred-digest", deferred_digest)
-                candidates.append(
-                    {
-                        "pr": pull["number"],
-                        "head_sha": pull["head"]["sha"],
-                        "green_at": green_completed(runs),
-                        "digest": digest,
-                    }
+                    for login, state in blockers
                 )
         now = await self.now()
 

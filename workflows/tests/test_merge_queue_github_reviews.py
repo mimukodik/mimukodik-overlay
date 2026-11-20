@@ -117,6 +117,31 @@ def test_review_change_readmits_deferred_head_without_pr_edit(monkeypatch):
     assert run.starts[0][0]["members"] == [{"pr": 1, "head_sha": b.HEAD}]
 
 
+def test_admission_uses_review_observed_by_deferred_digest(monkeypatch):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"]["holder"] = None
+    ctx.store["value"]["deferred"] = {
+        "1": {"head_sha": b.HEAD, "digest": "earlier refusal", "at": ctx.now}
+    }
+
+    def request_changes(method, path, *_):
+        if (method, path) == ("GET", "/pulls/1"):
+            transport.reviews[1] = [review("CHANGES_REQUESTED")]
+
+    transport.hook = request_changes
+    result, run = tick(ctx, transport)
+
+    assert not result["started"]
+    assert not run.starts
+    assert result["review_refused"] == [{
+        "pr": 1,
+        "head_sha": b.HEAD,
+        "reason": "github-review",
+        "reviewer": "maintainer",
+        "state": "CHANGES_REQUESTED",
+    }]
+
+
 def test_latest_decisions_are_independent_of_comments_and_other_reviewers():
     from workflows.merge_queue.logic import github_review_gate
 
