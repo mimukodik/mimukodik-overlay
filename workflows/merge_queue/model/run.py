@@ -29,7 +29,14 @@ def run(config, timeout, graph):
     if timeout is None:
         timeout = 600 if module == "Design" else 120
     source = module + ".tla"
-    for path in (config, ROOT / source, ROOT / "run.py"):
+    module_path = ROOT / source
+    # Keep the published Step 2b Spec and WitnessNext entry points replayable.
+    # Step 2c selects RefSpec in the current Design.tla.
+    if module == "Design" and re.search(
+        r"^(?:SPECIFICATION Spec|NEXT WitnessNext)$", config.read_text(), re.M
+    ):
+        module_path = ROOT / "step2b" / source
+    for path in (config, module_path, ROOT / "run.py"):
         shutil.copyfile(path, out / path.name)
     classpath = os.pathsep.join(str(ROOT / "tools" / jar) for jar in PINS)
     command = [

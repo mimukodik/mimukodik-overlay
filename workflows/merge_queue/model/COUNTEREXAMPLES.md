@@ -1,6 +1,6 @@
 # Counterexamples
 
-TLC found all five reported failures. The traces below count model actions, excluding the initial state. Safety traces use single-worker breadth-first search. For H-2 and H-a, shortest paths were checked on the exported state graphs. H-2 ends in a fair stutter. H-a repeats a six-action cycle that continues to run recovery workers.
+TLC found the five Step 1 failures and the sixth failure under a concurrent target write. The traces below count model actions, excluding the initial state. Safety traces use single-worker breadth-first search. For H-2 and H-a, shortest paths were checked on the exported state graphs. H-2 ends in a fair stutter. H-a repeats a six-action cycle that continues to run recovery workers.
 
 ## H-b · another PR's green answer · P2 · emergent
 
@@ -52,6 +52,12 @@ The shortest fair lasso has 34 actions leading to cleaned resources and a repeat
 `InitialCheck-Deferral.cfg` places the initial digest write inside its own checkpoint. Replaying the initial check now leaves the held-input digest intact, so removing the hold permits immediate admission. The control graph contains the same schedule with one additional initial-check save. Action 43 reserves PR 1. Its mutation removes only that checkpoint and reproduces the 42-action failure. The control uses the mechanism of [the earlier BER-2299 change](https://github.com/mimukodik/mimukodik-overlay/commit/eee1304a17b91d57dee1d1ba9c418dd602cf8670).
 
 A local reproduction exercised the actual `83a44cf` Python handler with the repository's mock GitHub transport. It interrupted immediately after `mq:16:precheck`, confirmed the held digest in the holder and the original clear digest after release, and observed zero squash requests. With the hold removed, fresh ticks skipped the PR at ages 0 and 21,599 seconds. A tick started it at 21,600 seconds. Editing only its title also started it at age zero. This confirms the addendum's hold case. Base classifies it as `withdrawn`. Release uses the same deferral branch for both withdrawn and refused members.
+
+## 6 · main changes after the final parent check · P1 · emergent (bounded)
+
+PRs 1, 2 and 3 build and pass CI together on main 0. The queue checks the merge. Another writer adds commit 5 to main before the provider squashes PR 1. PR 1 actually lands on parent 5 with tree `[0,5,1]`. Its tested first prefix had parent 0 and tree `[0,1]`. The green run still belongs to the right train. Verification can detect the difference only after the write.
+
+`Base-TargetAdvance.cfg` reaches this result in 23 actions with the ordinary queue guards. TLC explores the interleaving of the independent write, intent and squash. The commits and trees are symbolic, and the run exercises no live provider. The current queue's P1 depends on main staying stable between the last parent check and the actual squash. [Current queue's documented limit](../README.md#L266) · [Run and redesign controls](STEP-2C.md)
 
 ## A further base P4 result
 

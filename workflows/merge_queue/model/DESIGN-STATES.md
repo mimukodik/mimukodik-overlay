@@ -1,8 +1,10 @@
 # Checking the redesigned lane
 
+For Step 2c, see the [Git publication state map and receipts](STEP-2C.md).
+
 The tables below describe Step 2 at `6daddc9`. Step 2b splits T6 submission from provider application, models an independent target write, and finds a P1 counterexample. [Updated model and receipts](STEP-2B.md)
 
-[Design.tla](Design.tla) implements the numbered transitions in [DESIGN.md](DESIGN.md). All passing configs check P1–P6 and the decision and shape invariants. Only the five reachability configs select the order-restricted `WitnessNext`.
+The [preserved Step 2b module](step2b/Design.tla) implements the transitions in the [historical design](https://github.com/mimukodik/mimukodik-overlay/blob/6c5dab10f793dfdccde81da6a7b38ae9cc3c41a3/workflows/merge_queue/model/DESIGN.md). All passing configs check P1–P6 and the decision and shape invariants. Only the five reachability configs select the order-restricted `WitnessNext`.
 
 ## State and transition map
 
