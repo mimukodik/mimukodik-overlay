@@ -227,12 +227,16 @@ LandRead(op,s,v) == Answer("land",land.pos,op,s,v)
 Branch == land.attempt
 BuildScope == <<Branch,land.active>>
 Partial == gh.merged # {} /\ lane.trained \ gh.merged # {}
+SkipResumedSuffix == FALSE
+DropRunnableSuffix == FALSE
 LandEntry ==
     /\ land.pc = "entry"
     /\ land' = IF lane.holder # "running" THEN
                    LandGoto(IF lane.terminal # "none" /\ (lane.verified # {} \/ lane.owner = "recovery") THEN "wake" ELSE "done")
                ELSE IF Recovery /\ env.version # lane.version THEN LandGoto("takeover")
                ELSE IF lane.terminal # "none" THEN [land EXCEPT !.pc = "complete", !.terminal = lane.terminal]
+               ELSE IF SkipResumedSuffix /\ env.crashed /\ Partial
+                    THEN [land EXCEPT !.pc = "complete", !.terminal = "retry"]
                ELSE IF ResumeTrain /\ lane.intent # {} /\ lane.branch < 2
                     THEN [land EXCEPT !.pc = "precheck", !.active = lane.trained,
                           !.attempt = lane.branch, !.base = lane.base]
@@ -488,7 +492,8 @@ Release ==
     IN /\ land.pc = "release"
        /\ lane' = IF blocked THEN lane ELSE
                   [lane EXCEPT !.holder = "free",
-                   !.fifo = IF rollover THEN @ \ lane.members ELSE @ \ lane.verified,
+                   !.fifo = IF rollover \/ (DropRunnableSuffix /\ SkipResumedSuffix /\ env.crashed /\ Partial)
+                               THEN @ \ lane.members ELSE @ \ lane.verified,
                    !.deferred = IF rollover THEN @ \ lane.members ELSE @ \cup refused,
                    !.deferDigest = ReleaseDigests(refused),
                    !.pending = IF DurableDispatch /\ wake THEN @ \cup {"tick"} ELSE @]
@@ -586,4 +591,74 @@ BeforeBackstop == IF lane.holder # "replacement" /\ lane'.holder = "replacement"
                   THEN tick.pc = "done" ELSE TRUE
 \* Extra reachability probe extends the P2 witness through actual lane admission.
 Admission == 2 \notin history.admitted
+
+\* Re-entry after the prior prefix is verified. The next free-lane tick
+\* services the actual retained FIFO, in increasing order in this fixture.
+SuffixCut == IF ~env.crashed /\ env'.crashed THEN lane.verified = {1} /\ Partial ELSE TRUE
+NextSurvivor ==
+    LET pool == (lane.fifo \ lane.deferred) \ history.admitted
+    IN /\ lane.holder = "free" /\ env.crashed /\ pool # {}
+       /\ history' = [history EXCEPT !.admitted = @ \cup {First(pool)}]
+       /\ UNCHANGED <<tick,land,lane,gh,env,cache>>
+SuffixRun == Init /\ [][(Next /\ SuffixCut) \/ NextSurvivor]_vars
+             /\ WF_vars(LandStep) /\ WF_vars(NextSurvivor)
+ReleasedSuffix == lane.holder = "free" /\ env.crashed /\ {2,3} \subseteq (lane.trained \ gh.merged)
+NoSkippedAttempt == ~ReleasedSuffix
+EventuallySelected == ReleasedSuffix ~> ({2,3} \subseteq history.admitted)
+
+\* Replay the original queue's cache lookup and provenance audit on two
+\* revisions of one PR. A fresh read of the second head would be red.
+HeadReplayInit == /\ tick = "first" /\ gh = 1 /\ cache = {} /\ land = 0 /\ lane = 0
+                  /\ env = [version |-> "current"] /\ history = [lastSource |-> 0, lastAsk |-> 0]
+HeadRead ==
+    LET subject == <<1,gh>>
+        e == Answer("tick",4,"runs",subject,gh = 1)
+    IN /\ tick \in {"first","again"} /\ Remember(e,"runs",subject)
+       /\ tick' = IF tick = "first" THEN "resume" ELSE "decided"
+       /\ UNCHANGED <<gh,land,lane,env>>
+HeadReplayNext == HeadRead \/ (/\ tick = "resume" /\ gh' \in {1,2} /\ tick' = "again"
+                               /\ UNCHANGED <<land,lane,cache,env,history>>)
+HeadReplaySpec == HeadReplayInit /\ [][HeadReplayNext]_vars
+
+\* Two generations, two independent reconcilers. The current dispatcher
+\* holds its post-CAS send in volatile state. The design persists the key.
+Overlap == FALSE
+EnableOverlap == TRUE
+Delivery == INSTANCE Dispatch WITH Durable <- DurableDispatch, Rolling <- Overlap, Fault <- Workload,
+             journal <- lane, clients <- tick, service <- history
+DeliverySpec == Delivery!Init /\ land = 0 /\ gh = 0 /\ cache = 0 /\ env = 0
+                /\ [][Delivery!Next /\ UNCHANGED <<land,gh,cache,env>>]_vars /\ Delivery!Fair
+P3Delivery == Delivery!Progress
+P4Release == Delivery!Released
+ExactAck == Delivery!AckSafe
+OneJob == Delivery!Single
+
+Choice == INSTANCE Eligibility WITH Modern <- FALSE, Fault <- Workload, book <- lane
+ChoiceSpec(initial,step) == initial /\ tick = 0 /\ land = 0 /\ gh = 0 /\ cache = 0 /\ env = 0 /\ history = 0
+    /\ [][step /\ UNCHANGED <<tick,land,gh,cache,env,history>>]_vars
+    /\ WF_vars(step /\ UNCHANGED <<tick,land,gh,cache,env,history>>)
+QueueSpec == ChoiceSpec(Choice!QueueInit,Choice!QueueNext)
+ExpirySpec == ChoiceSpec(Choice!ExpiryInit,Choice!ExpiryNext)
+NoticeSpec == ChoiceSpec(Choice!NoticeInit,Choice!NoticeNext)
+P5Suffix == Choice!SuffixProgress
+NoOmission == Choice!NoSkippedSuffix
+P6Boundary == Choice!ExpiryCorrect
+P8Notice == Choice!Explained
+
+CurrentReview == INSTANCE ReviewGate WITH Sandwich <- FALSE, Fault <- Workload,
+                   MemberCount <- 1, AppendOnly <- TRUE
+ReviewInit == tick \in CurrentReview!Starts /\ land = "read" /\ lane = 0 /\ gh = 0
+              /\ env = 0 /\ cache = 0 /\ history = 0
+ReviewNext ==
+    /\ UNCHANGED <<lane,gh,env,cache,history>>
+    /\ \/ /\ land # "applied"
+          /\ tick' \in CurrentReview!Change(tick,land = "pending") /\ UNCHANGED land
+       \/ /\ land = "read" /\ tick' \in CurrentReview!Read(tick,FALSE) /\ UNCHANGED land
+       \/ /\ land = "read" /\ tick.pc = "approved" /\ land' = "intent" /\ UNCHANGED tick
+       \/ /\ land = "intent" /\ land' = "pending" /\ UNCHANGED tick
+       \/ /\ land = "pending" /\ land' = "applied" /\ UNCHANGED tick
+ReviewSpec == ReviewInit /\ [][ReviewNext]_vars
+P7Coherent == land = "applied" => tick.everClear
+P7FirstRead == land = "applied" => tick.sampleClear \/ tick.changedSince
+
 =============================================================================

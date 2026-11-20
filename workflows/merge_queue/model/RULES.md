@@ -15,8 +15,6 @@ P1 applies when the provider updates the target. A later diagnosis of an unteste
 
 The operational requirement behind P2 is to retain the operation and subject of every saved answer, including the head for CI. P3 and P4 assume a functioning periodic reader and eventually definitive external outcomes. Manual recovery additionally requires an authorized operator to act. P6's six-hour deferral is fresh before age 21,600 seconds and expired at that age.
 
-The requested redesign bound for P7 is a blocking change between each member’s last coherent snapshot and application of the ref update. The REST double collection has a candidate snapshot instant at the **middle details read**. Equality of the review lists can establish consistency at that instant under the stated review-history assumption. Request changes are a separate input. The exact final-read bound remains open.
+P7 covers each pinned PR at its own last coherent snapshot. A blocking change after that PR's middle details read and before the provider moves main can still land. Equality of both complete review collections justifies that instant under append-only reviews with irreversible dismissals. Earlier members remain exposed while later members are checked. The current details-first gate has a wider bound beginning with its first read.
 
-The [Step 2b results](STEP-2B.md) identify the priority-1 design stop. The pre-existing P2–P6 predicates and their Step 1/2 bounds still apply to their historical configs. The stronger author-facing contracts above describe the acceptance target. The standalone snapshot check covers read consistency only.
-
-Step 2c checks P1 for whole-tip fast-forward publication. P8 specifies a logical notice per (PR, head, reason). The P7 landing window and P8 notice mutations remain unverified at the design stop. [Step 2c results](STEP-2C.md)
+P8 counts one author-visible notice for each distinct (PR, head, reason), including after a lost publication receipt. Two different reasons on one head have distinct keys. An unresolved review collection can report that the review gate could not get a stable decision. [Step 2c results and mutations](STEP-2C.md)

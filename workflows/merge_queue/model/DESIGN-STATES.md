@@ -1,6 +1,6 @@
 # Checking the redesigned lane
 
-For Step 2c, see the [Git publication state map and receipts](STEP-2C.md).
+Step 2c's `ReviewNext` composes the REST reader, the persisted green intent, submission, provider application and refusal settlement. `DeliverySpec` checks reservations and concurrent workers. The FIFO, head, expiry and notice projections exercise the transition that makes each author-visible decision. [State map, controls and receipts](STEP-2C.md)
 
 The tables below describe Step 2 at `6daddc9`. Step 2b splits T6 submission from provider application, models an independent target write, and finds a P1 counterexample. [Updated model and receipts](STEP-2B.md)
 

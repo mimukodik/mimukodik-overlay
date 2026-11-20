@@ -31,12 +31,14 @@ def run(config, timeout, graph):
     source = module + ".tla"
     module_path = ROOT / source
     # Keep the published Step 2b Spec and WitnessNext entry points replayable.
-    # Step 2c selects RefSpec in the current Design.tla.
+    # Other Design specs select the current module.
     if module == "Design" and re.search(
         r"^(?:SPECIFICATION Spec|NEXT WitnessNext)$", config.read_text(), re.M
     ):
         module_path = ROOT / "step2b" / source
-    for path in (config, module_path, ROOT / "run.py"):
+    instances = re.findall(r"^\w+ == INSTANCE (\w+)", module_path.read_text(), re.M)
+    dependencies = [ROOT / (name + ".tla") for name in sorted(set(instances))]
+    for path in (config, module_path, ROOT / "run.py", *dependencies):
         shutil.copyfile(path, out / path.name)
     classpath = os.pathsep.join(str(ROOT / "tools" / jar) for jar in PINS)
     command = [
@@ -62,7 +64,10 @@ def run(config, timeout, graph):
     violation = re.search(r"Invariant (\w+) is violated|Temporal property (\w+) was violated", output)
     rule = next(filter(None, violation.groups())) if violation else None
     if not rule and "Temporal properties were violated" in output:
-        properties = re.findall(r"^PROPERTY[ \t]+(\w+)", config.read_text(), re.M)
+        properties = [
+            name for declaration in re.findall(r"^PROPERTY[ \t]+(.+)$", config.read_text(), re.M)
+            for name in declaration.split()
+        ]
         if len(properties) == 1:
             rule = properties[0]
     result = dict(utc=stamp.isoformat(), config=config.name, exit=code,
@@ -70,6 +75,9 @@ def run(config, timeout, graph):
                   seconds=round(time.monotonic() - start, 3), rule=rule,
                   module_sha256=hashlib.sha256((out / source).read_bytes()).hexdigest(),
                   config_sha256=hashlib.sha256((out / config.name).read_bytes()).hexdigest())
+    if dependencies:
+        result["dependencies_sha256"] = {p.name: hashlib.sha256((out / p.name).read_bytes()).hexdigest()
+                                         for p in dependencies}
     line = json.dumps(result)
     with (ROOT / "cost.log").open("a") as log:
         print(line, file=log)
