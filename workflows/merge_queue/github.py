@@ -76,6 +76,9 @@ class GitHub:
     def pull(self, pr):
         return self.request("GET", f"{ROOT}/pulls/{pr}")
 
+    def reviews(self, pr):
+        return self.pages(f"/pulls/{pr}/reviews")
+
     def runs(self, sha, train=False):
         params = {"head_sha": sha}
         if train:

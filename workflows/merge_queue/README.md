@@ -155,7 +155,7 @@ actually ran on the member. Green completion order uses the selected
 runs' latest `updated_at`, the completion timestamp available on Actions
 workflow-run responses. Equal times are ordered by PR number.
 
-This review rule fails closed, without a transition window. A missing or
+The body-verdict rule fails closed. A missing or
 null body or absent `json` fence returns `no-block`; an unclosed fence,
 unparsable JSON (including non-JSON `NaN`/`Infinity` constants) or a
 non-object returns `malformed`; a missing verdict or
@@ -165,9 +165,16 @@ Only the first triple-backtick `json` block counts, including Markdown
 fences indented by up to three spaces, even if a later block accepts the head.
 Literal JSON examples inside other fenced code blocks do not count as review
 blocks.
-Each tick includes `review_refused` (always present, `[]` when empty):
-`{pr, head_sha, reason}` for each otherwise candidate and green PR refused
-by this rule. This adds no GitHub writes. `hold` remains a person's
+The queue also checks the paginated GitHub reviews and pending user and
+team review requests. A reviewer's latest decision of CHANGES_REQUESTED
+blocks admission, even on an older head. Approval or dismissal clears the
+objection. Commented and unpublished reviews leave the last decision in
+place. The `post-merge-review` label schedules human follow-up.
+
+Each tick includes `review_refused` (always present, `[]` when empty).
+For an otherwise candidate and green PR it reports `{pr, head_sha, reason}`
+for a body verdict, or includes `reviewer` and `state` for a GitHub review
+blocker. Admission refusals do not write to GitHub. `hold` remains a person's
 "don't merge" marker; exact-head review acceptance is the queue's review
 guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
@@ -285,8 +292,8 @@ Withdrawn and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
 title, body when squash settings use PR_BODY, labels, base ref/SHA, head
 branch, draft/state/merged, the two squash-text settings and effective member
-CI verdict/gate coverage and review result (even when squash text omits the
-body). Repository metadata, run identities, attempts,
+CI verdict/gate coverage, body-verdict result and GitHub review blockers.
+The digest ignores `post-merge-review`. Repository metadata, run identities, attempts,
 timestamps and superseded runs do not change that semantic digest. Commit
 messages are pinned by the head. Each member check evaluates one snapshot
 of pull, settings, runs and commits; the writer stores exactly its digest

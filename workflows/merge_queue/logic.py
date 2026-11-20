@@ -8,6 +8,7 @@ import json
 from typing import Literal
 
 from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
+from workflows.merge_queue.github import REPO
 
 PASSING = {"success", "neutral", "skipped"}
 ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
@@ -164,6 +165,30 @@ def accepted_review(pull) -> ReviewResult:
     return "accepted"
 
 
+def github_review_gate(pull, reviews):
+    """Return the current blockers from GitHub's chronological review list."""
+    decisions = {}
+    for review in reviews:
+        state = review["state"]
+        if state in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            # GitHub can omit the user for a deleted account.
+            login = (review.get("user") or {}).get("login")
+            if not login or login == "ghost":
+                login = f"ghost (review {review['id']})"
+            decisions[login] = state
+    blockers = [
+        [login, state] for login, state in decisions.items() if state == "CHANGES_REQUESTED"
+    ]
+    blockers.extend(
+        [user["login"], "REQUESTED"] for user in pull.get("requested_reviewers") or []
+    )
+    owner = REPO.split("/")[0]
+    blockers.extend(
+        [f"{owner}/{team['slug']}", "REQUESTED"] for team in pull.get("requested_teams") or []
+    )
+    return sorted(blockers)
+
+
 def entrant(pull):
     return {
         "number": pull["number"],
@@ -174,6 +199,7 @@ def entrant(pull):
         "head": {"ref": pull["head"]["ref"], "sha": pull["head"]["sha"]},
         "labels": [{"name": label["name"]} for label in pull["labels"]],
         "review": accepted_review(pull),
+        **({"github_reviews": pull["github_reviews"]} if "github_reviews" in pull else {}),
     }
 
 
@@ -201,6 +227,7 @@ def eligible(pull, runs):
         candidate(pull)
         and verdict(runs) == "green"
         and pull.get("review", accepted_review(pull)) == "accepted"
+        and not pull.get("github_reviews")
     )
 
 
@@ -292,6 +319,11 @@ def input_digest(pull, settings, runs):
         "merged": pull.get("merged", False),
         "settings": squash_settings(settings),
     }
+    if "github_reviews" in pull:
+        # Preserve the digest of a legacy pull checkpoint on replay.
+        inputs["labels"] = [label for label in inputs["labels"] if label != "post-merge-review"]
+        if pull["github_reviews"]:
+            inputs["github_reviews"] = pull["github_reviews"]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
@@ -319,6 +351,9 @@ def member_check(inputs, sha, stage, train_runs=None):
                 "member red: " + ", ".join(str(r["id"]) for r in failed),
                 failed[0].get("html_url"),
             )
+        if blockers := pull.get("github_reviews"):
+            details = ", ".join(f"{login}: {state}" for login, state in blockers)
+            return Disposition(Tag.WITHDRAWN, f"GitHub review: {details}")
         return Disposition(Tag.WITHDRAWN, "member not eligible")
     if train_runs is not None and (missing := uncovered_gates(runs, train_runs)):
         text = (

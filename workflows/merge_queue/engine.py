@@ -12,6 +12,7 @@ from workflows.merge_queue.logic import (
     admission_run,
     entry_missed,
     green_completed,
+    github_review_gate,
     image_wake,
     input_digest,
     latest_runs,
@@ -113,12 +114,13 @@ class Queue:
     async def now(self):
         return await self.step("clock", clock)
 
-    async def api(self, method, path, pins=None, **kwargs):
+    async def api(self, method, path, pins=None, *, review=False, **kwargs):
         async def call():
             if method != "GET":
                 plan = plan_for(method, path, kwargs.get("json", {}), pins)
                 return await self.journal.execute(plan)
-            return self.gh.request(method, ROOT + path, **kwargs)
+            result = self.gh.request(method, ROOT + path, **kwargs)
+            return self.with_github_reviews(result) if review else result
 
         return await self.step(f"{method}:{path}", call)
 
@@ -133,8 +135,14 @@ class Queue:
     async def pages(self, path, key=None, **params):
         return await self.step(path, lambda: self.gh.pages(path, key, **params))
 
+    def with_github_reviews(self, pull):
+        return {
+            **pull,
+            "github_reviews": github_review_gate(pull, self.gh.reviews(pull["number"])),
+        }
+
     async def pull(self, pr):
-        return await self.api("GET", f"/pulls/{pr}")
+        return await self.api("GET", f"/pulls/{pr}", review=True)
 
     async def runs(self, sha, train=False):
         return await self.step("runs", lambda: self.gh.runs(sha, train))
@@ -158,7 +166,7 @@ class Queue:
         pulls = await self.step(
             "/pulls",
             lambda: [
-                entrant(pull)
+                entrant(self.with_github_reviews(pull))
                 for pull in self.gh.pages("/pulls", state="open", base="main")
                 if candidate(pull)
             ],
@@ -188,6 +196,17 @@ class Queue:
                         "reason": pull["review"],
                     }
                 )
+            if verdict(runs) == "green":
+                review_refused.extend(
+                    {
+                        "pr": pull["number"],
+                        "head_sha": pull["head"]["sha"],
+                        "reason": "github-review",
+                        "reviewer": login,
+                        "state": state,
+                    }
+                    for login, state in pull.get("github_reviews", [])
+                )
             if eligible(pull, runs):
                 greened[(pull["number"], pull["head"]["sha"])] = runs
                 digest = None
@@ -197,12 +216,15 @@ class Queue:
                             "deferred-settings",
                             lambda: squash_settings(self.gh.request("GET", ROOT)),
                         )
-                    digest = await self.step(
-                        "deferred-digest",
-                        lambda: input_digest(
-                            self.gh.pull(pull["number"]), settings, runs
-                        ),
-                    )
+                    def deferred_digest():
+                        full_pull = self.gh.pull(pull["number"])
+                        # An old /pulls checkpoint also uses the old digest if
+                        # the tick paused before recording this step.
+                        if "github_reviews" in pull:
+                            full_pull = self.with_github_reviews(full_pull)
+                        return input_digest(full_pull, settings, runs)
+
+                    digest = await self.step("deferred-digest", deferred_digest)
                 candidates.append(
                     {
                         "pr": pull["number"],
@@ -458,7 +480,7 @@ class Queue:
 
     def member_inputs(self, pr, sha):
         return MemberInputs(
-            self.gh.pull(pr),
+            self.with_github_reviews(self.gh.pull(pr)),
             self.gh.request("GET", ROOT),
             self.gh.runs(sha),
             self.gh.pages(f"/pulls/{pr}/commits"),

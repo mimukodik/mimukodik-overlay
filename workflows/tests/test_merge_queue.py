@@ -91,6 +91,8 @@ def pull(number=1, sha=HEAD):
         "head": {**value["head"], "sha": sha, "ref": f"feature-{number}"},
         "base": {**value["base"], "ref": "main"},
         "labels": [],
+        "requested_reviewers": [],
+        "requested_teams": [],
         "title": "Implement feature",
         "body": review_body(sha),
     }
@@ -230,6 +232,7 @@ class Transport:
         self.move_train = False
         self.fail_status = False
         self.statuses = []
+        self.reviews = {}
         self.statuses_by_sha = {}
         self.hook = None
         self.gh = GitHub(
@@ -305,6 +308,8 @@ class Transport:
                     {
                         **template,
                         **{k: p[k] for k in fields},
+                        "requested_reviewers": p.get("requested_reviewers", []),
+                        "requested_teams": p.get("requested_teams", []),
                         "head": {
                             **template["head"],
                             "sha": p["head"]["sha"],
@@ -332,6 +337,9 @@ class Transport:
         if path.startswith("/pulls/"):
             bits = path.split("/")
             n = int(bits[2])
+            if method == "GET" and len(bits) == 4 and bits[3] == "reviews":
+                start = (int(params["page"]) - 1) * int(params["per_page"])
+                return response(self.reviews.get(n, [])[start : start + int(params["per_page"])])
             if len(bits) == 4 and bits[3] == "commits":
                 return response(
                     self.messages[
