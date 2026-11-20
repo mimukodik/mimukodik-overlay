@@ -88,7 +88,8 @@ def test_publication_uses_verdict_and_one_open_readiness_choice() -> None:
     text = skill_text()
     assert "review-and-verdict.md" in text
     assert "accepted commit other than the selected head" in text
-    assert "Do not push in a separate step" in text
+    assert 'Open with `"$BD/pr-open"` (below), which pushes once at publication.' in text
+    assert "Checkpoint pushes store commits on the issue branch without opening a PR." in text
     assert "A draft opens before the review with **Review: pending**" in text
     assert "--update <N>" in text
     assert "A ready PR has no refresh step or separate `gh pr ready` step" in text

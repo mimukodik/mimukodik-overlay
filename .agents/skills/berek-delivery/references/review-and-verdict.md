@@ -142,10 +142,11 @@ A verdict is a named review record, not an attestation
 that a model ran or proof that a receipt is true. A reviewer may accept a
 formal gap proportional to risk and must state its limits.
 
-## 5. Fix before the push
+## 5. Fix before publication
 
-Fix rounds commit on top. Update affected evidence and both briefs, then
-get a new review on the new head (`evidence-bound-to-the-exact-version`).
+Fix rounds commit on top and push the checkpoint per SKILL.md. Update
+affected evidence and both briefs, then get a new review on the new head
+(`evidence-bound-to-the-exact-version`).
 Do not amend the verdict to a new commit without review. Respect the issue's
 fix-round limit; a limit calls in a person and never approves the change.
 
@@ -226,9 +227,10 @@ means publication did not start. Neither is a body completeness rule.
 
 Run `ci-wait` on the PR's head. Preserve the result, including unread or
 unfinished CI; never claim it passed. On red, read its printed job logs,
-commit the fix on top, update the evidence and briefs, and get a new verdict
-on the new head. A red your change did not cause is still this round, without
-asking whether a second push is allowed. The default branch moving triggers
+commit the fix on top, push the checkpoint, update the evidence and briefs,
+and get a new verdict on the new head. A red your change did not cause is
+still this round, without asking whether a second push is allowed. The
+default branch moving triggers
 nothing by itself. Merge it in, re-check, take a new verdict and push again
 only for a conflict, a merge queue rejection, or red CI in a job that passes
 at the default branch's tip; SKILL.md's "default branch moving" paragraph

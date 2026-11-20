@@ -31,6 +31,7 @@
 
 [Delivery]
 |Use one issue-named branch and one pull request per repository. Request review or merge only when explicitly asked.
+|After every completed set or checkpoint commit, push the issue branch with `git push -u origin <branch>`. A checkpoint push needs no PR, review or verdict. Fix rounds commit on top. Never amend or rebase a pushed checkpoint. Name the pushed SHA in the turn-end report. If commits remain unpushed, say so in the first line.
 |A `BLOCKED by the pre-push hook` refusal is final: stop, keep the work on the PR branch, and report it; never retry the push, never add `--no-verify`, and never write refs or file contents through the GitHub API.
 |For substantial website direction, difficult UX or content decisions, or an explicit design request, use `design-delegation` with the bundled `impeccable` guidance and an available native design role. Keep one Pixi parent responsible for edits, verification, delivery, and external replies.
 |For dhammaorg repositories, use `portal-delivery`; its stage, base, tracking, and plan-location rules override the generic delivery defaults, and its plan-location rule also overrides the Plan-app rule above.

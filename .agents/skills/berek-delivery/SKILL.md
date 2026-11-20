@@ -176,14 +176,23 @@ After reading the task and repository guide, before substantial edits:
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
-6. Commit intentional files using `git-commit` and the task's commit rules;
-   never commit scratch briefs, evidence or verdicts. Fix rounds commit on top.
+6. Commit intentional files using `git-commit` and the task's commit rules.
+   Keep scratch briefs, evidence and verdicts outside the commit. After every
+   completed set or checkpoint commit, push the issue branch with
+   `git push -u origin <branch>`. A checkpoint push needs no PR, review or
+   verdict. Push promptly because a paused sandbox and its state volume are
+   deleted once the pause exceeds the configured idle retention (berek
+   `apiRs.sandboxIdleRetentionSecs`), or immediately when the issue goes Done
+   or Canceled. Fix rounds commit on top. Never amend or rebase a pushed
+   checkpoint, since the publication push is a plain, non-forced push.
 7. Finish the evidence and both briefs, then get an accepting verdict on the
    exact commit to publish, as the review reference below describes. A task
    that opens a draft before its review publishes with `--draft` and gets
    that verdict before the PR is marked ready.
-8. Open with `"$BD/pr-open"` (below), which pushes once. A
-   `BLOCKED by the pre-push hook` refusal is final. Never `gh stack submit`:
+8. Open with `"$BD/pr-open"` (below), which pushes once at publication.
+   Name the pushed SHA in the turn-end report. If commits remain unpushed,
+   say so in the first line. A `BLOCKED by the pre-push hook` refusal is final.
+   Never `gh stack submit`:
    it writes a placeholder body and Linear keeps the body it saw at creation.
 
 ## Opening the PR
@@ -192,7 +201,7 @@ Follow all eight steps in
 [references/review-and-verdict.md](references/review-and-verdict.md): numbered
 outcomes, evidence while working, the repository gate with its cached fill
 and explicit Left-to-CI work, both finished briefs, independent review and
-verdict, fix rounds before push, publication and CI, then acceptance after
+verdict, fix rounds, publication and CI, then acceptance after
 merge. That reference defines the evidence
 fields, writing rules and review handoff. The principles review stays in
 `engineering-principles/references/review.md`.
@@ -278,13 +287,24 @@ ready by the sequence below.
 
 The helper canonicalizes `[HOST/]OWNER/NAME` and case variants, checks the
 verdict and actor, and binds origin's effective push URL to that repository.
-Forks are not supported. It pushes once with plain
+Forks are not supported. At publication `pr-open` checks that the selected
+local head matches the verdict's SHA for a ready PR, pushes once with plain
 `git push -u origin <head>`, then verifies the named repository's published
-branch head before opening the PR. Updates also check the named PR's head
+branch head before opening the PR. Git exits successfully when the branch
+is already up to date or when the push fast-forwards an earlier checkpoint.
+Updates also check the named PR's head
 repository/ref before push and its SHA afterwards, before editing the body.
 These target checks are exact-head safety checks, not Missing gaps. A
 post-push failure leaves the push recorded but creates/edits no PR.
-Do not push in a separate step. `--base` overrides the default (`deploy` for porta, `main`
+Checkpoint pushes store commits on the issue branch without opening a PR.
+The sandbox pre-push hook checks protected remotes and refs and allows
+ordinary issue branch pushes without a verdict. Push-triggered workflows
+for branches target `main` or `deploy`. A checkpoint before PR creation
+therefore starts no CI, except when its paths match porta's
+`validate-agent-plugin` trigger. A checkpoint on a branch with an open PR
+can trigger that PR's CI.
+
+`--base` overrides the default (`deploy` for porta, `main`
 otherwise); `--head` selects a local branch. `--fixes` means merge is the
 proof. `--partial` marks remaining acceptance in both briefs and keeps the
 Linear link; it cannot combine with `--fixes`. After merge, verify the actual
@@ -337,8 +357,9 @@ lookup. A named flake is not a pass or permission to merge; do not rerun to gree
 A review or CI finding on your own PR is part of this delivery, not new scope,
 so fixing it needs no further permission; a brief that says to commit or push
 once means one PR, not one round.
-Fix new failures in a normal round: commit on top, update evidence and both
-briefs, get a new accepting verdict on the new head, then the update below.
+Fix new failures in a normal round: commit on top, push the checkpoint,
+update evidence and both briefs, get a new accepting verdict on the new
+head, then run the update below.
 **A red your change did not cause is still a normal round, not a scope
 question.** Do not stop to ask whether a second push is allowed.
 Only agent-native has a merge queue, which tests a head merged with the
