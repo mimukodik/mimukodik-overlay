@@ -305,6 +305,11 @@ causes, such as repository configuration returning 405, must get a bounded
 retry even without a PR edit. This interval limits repeated CI cost while
 allowing recovery. Deferral alone never chains a release tick.
 
+After an interrupted land run, a re-approved PR can wait up to six hours.
+Editing the title lets the next tick reconsider it. Toggling `hold` preserves
+the deferral because the labels return to their original values. Follow the
+replay fix in [BER-2312](https://linear.app/3px/issue/BER-2312/design-one-state-model-for-the-merge-queue-with-owed-dispatches-as).
+
 ## Webhook setup (admin-owned; not performed by this build)
 
 The webhook is `POST https://hq.berek.dev/api/webhooks/merge-queue`. api-rs
