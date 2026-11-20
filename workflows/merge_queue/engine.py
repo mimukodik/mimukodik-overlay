@@ -24,6 +24,7 @@ from workflows.merge_queue.logic import (
     members,
     identity,
     release,
+    release_version,
     land_key,
     combined_tree,
     TRAIN_CAP,
@@ -45,6 +46,7 @@ from workflows.merge_queue.domain import (
     CompletionError,
 )
 from workflows.merge_queue.effects import Journal, plan_for
+from workflows.merge_queue.version import QUEUE_VERSION
 
 KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
@@ -63,15 +65,15 @@ class MemberChanged(Stop):
 
 
 class Queue:
-    def __init__(self, ctx, github):
+    def __init__(self, ctx, github, *, recovery=False):
         self.ctx = ctx
         self.gh = github
         self.seq = 0
+        self.checkpoint_prefix = f"mq:{QUEUE_VERSION}" + (":recovery" if recovery else "")
         self.journal = Journal(ctx, github)
 
-    async def step(self, label, fn, *, advance=True):
-        if advance:
-            self.seq += 1
+    async def step(self, label, fn):
+        self.seq += 1
 
         async def run():
             try:
@@ -94,7 +96,7 @@ class Queue:
             except Exception as exc:
                 return {"error": f"{type(exc).__name__}: {exc}", "kind": "unexpected"}
 
-        answer = await self.ctx.step(f"mq:{self.seq}:{label}", run)
+        answer = await self.ctx.step(f"{self.checkpoint_prefix}:{self.seq}:{label}", run)
         if "error" in answer:
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
@@ -170,6 +172,7 @@ class Queue:
         }
 
     async def tick(self):
+        await self.reconcile_foreign()
         pulls = await self.step(
             "/pulls",
             lambda: [
@@ -228,9 +231,25 @@ class Queue:
         now = await self.now()
 
         async def change(old):
+            prior = old["holder"]
+            if prior and prior.get("version") != QUEUE_VERSION:
+                if prior.get("task_id"):
+                    # An active owner or unresolved squash still owns this lane.
+                    return old, {"holder": None, "version_release": old.get("version_release")}
+                old = release_version(old, QUEUE_VERSION)
             new = refresh(old, candidates, now)
             holder = new["holder"]
-            start = holder if holder and (old["holder"] != holder) else None
+            start = None
+            if holder and "version" not in holder:
+                holder.update(version=QUEUE_VERSION, reserved_by=self.ctx.task_id)
+            if (
+                holder
+                and holder["state"] == "starting"
+                and holder.get("reserved_by") == self.ctx.task_id
+                and all(identity(member) in greened for member in members(holder))
+            ):
+                # Also resume a reservation whose CAS committed before dispatch.
+                start = holder
             if holder and holder.get("task_id"):
                 status = await self.ctx.run_status(holder["task_id"])
                 if holder["state"] == "stopped" or not status["active"]:
@@ -240,10 +259,17 @@ class Queue:
                             "task_id": holder["task_id"],
                             **self.dead_stop(holder).record(),
                         }
-                    return new, {"stopped": holder}
-            return new, start
+                    start = {"stopped": holder}
+            return new, {"holder": start, "version_release": new.get("version_release")}
 
-        holder = await self.cas("tick", change)
+        result = await self.cas("tick", change)
+        holder = result["holder"]
+        released = result["version_release"]
+        version_output = (
+            {"version_release": released}
+            if released and released["current"] == QUEUE_VERSION
+            else {}
+        )
         if holder and holder.get("stopped"):
             dead = holder["stopped"]
             terminal = self.dead_stop(dead)
@@ -270,6 +296,7 @@ class Queue:
                 "stopped": dead["task_id"],
                 "entry_workflow_missed": [],
                 "review_refused": review_refused,
+                **version_output,
             }
         if holder:
             await self.step(
@@ -280,6 +307,7 @@ class Queue:
                         "repo": REPO,
                         "members": members(holder),
                         "reservation": holder["since"],
+                        "version": holder["version"],
                     },
                     idempotency_key=land_key(holder),
                 ),
@@ -295,7 +323,44 @@ class Queue:
             "started": bool(holder),
             "entry_workflow_missed": missed,
             "review_refused": review_refused,
+            **version_output,
         }
+
+    async def reconcile_foreign(self):
+        """Resolve foreign GitHub effects before allowing another owner to land."""
+        for _ in range(100):
+            raw = await self.ctx.kv_get(KEY)
+            record = normalized(raw)
+            holder = record["holder"] or {}
+            owner = holder.get("task_id")
+            if not owner or holder.get("version") == QUEUE_VERSION:
+                return False
+            if owner == self.ctx.task_id and holder["state"] == "running":
+                break
+            if owner != self.ctx.task_id and (await self.ctx.run_status(owner))["active"]:
+                return False
+            holder.update(task_id=self.ctx.task_id, state="running")
+            if (record.get("terminal") or {}).get("task_id") == owner:
+                record["terminal"]["task_id"] = self.ctx.task_id
+            if await self.ctx.kv_put(KEY, record, expected=raw, notify_slot="agent-native"):
+                break
+        else:
+            raise Stop("version recovery contention")
+
+        # A tick can replay after releasing the holder. Recovery must keep a
+        # separate sequence so those cleanup reads never become admission reads.
+        recovery = Queue(self.ctx, self.gh, recovery=True)
+        try:
+            await recovery.complete(
+                members(holder),
+                Disposition(Tag.RETRY, "queue version changed; re-admit from fresh inputs"),
+                holder.get("train"),
+                rollover=True,
+            )
+        except PendingVerification as exc:
+            self.ctx.log("merge_queue_stop", level="error", reason=str(exc))
+            return False
+        return True
 
     def dead_stop(self, holder):
         return Disposition(
@@ -323,7 +388,10 @@ class Queue:
                         raise Stop(
                             "release refused: asynchronous merge pending or unknown; reconcile it first"
                         )
-            old["holder"] = None
+            if holder.get("version") != QUEUE_VERSION:
+                old = release_version(old, QUEUE_VERSION)
+            else:
+                old["holder"] = None
             return old, {"released": task_id}
 
         released = await self.cas("release-stop", release)
@@ -345,7 +413,7 @@ class Queue:
             )
 
     async def wait(self, topic, label):
-        correlation = f"{self.ctx.task_id}:{self.seq}:{label}"
+        correlation = f"{self.ctx.task_id}:{QUEUE_VERSION}:{self.seq}:{label}"
         await self.step(
             "subscribe", lambda: self.ctx.subscribe_bell(BELL, correlation, [topic])
         )
@@ -375,6 +443,8 @@ class Queue:
 
             async def change(old):
                 holder = old["holder"]
+                if holder and holder.get("version") != QUEUE_VERSION:
+                    return old, {"kind": "gone"}
                 if holder and holder.get("task_id") == self.ctx.task_id:
                     return old, {
                         "kind": "owned" if holder["state"] == "running" else "gone"
@@ -401,6 +471,7 @@ class Queue:
                     "since": reservation,
                     "state": "running",
                     "task_id": self.ctx.task_id,
+                    "version": QUEUE_VERSION,
                 }
                 old["terminal"] = None
                 old["errors"] = []
@@ -464,17 +535,11 @@ class Queue:
             "digest": input_digest(inputs.pull, inputs.settings, inputs.runs),
             "at": clock(),
         }
-        pr = str(inputs.pull["number"])
-
-        def store(holder):
-            snapshots = holder.setdefault("inputs", {})
-            if "github_reviews" in inputs.pull:
-                snapshots[pr] = value
-            else:
-                # A legacy initial check can replay after a later snapshot was stored.
-                snapshots.setdefault(pr, value)
-
-        await self.journal.change(store)
+        await self.journal.change(
+            lambda holder: holder.setdefault("inputs", {}).update(
+                {str(inputs.pull["number"]): value}
+            )
+        )
 
     def member_inputs(self, pr, sha):
         return MemberInputs(
@@ -501,15 +566,11 @@ class Queue:
         commits = await self.pages(f"/pulls/{pr}/commits")
 
         async def check_initial():
-            # Replay a legacy pull as observed so its later checkpoints still
-            # refer to the original members. Fresh pre-squash checks read reviews
-            # and rebuild on a new attempt if a member is refused.
             inputs = MemberInputs(pull, settings, runs, commits)
             await self.checked_member(inputs, sha, MemberStage.INITIAL)
 
         # Replaying an early check must leave later refusal inputs intact.
-        # Keep subsequent checkpoint names stable for runs already in flight.
-        await self.step("initial-check", check_initial, advance=False)
+        await self.step("initial-check", check_initial)
         return runs
 
     def check_train(self, train, pull, runs, count):
@@ -686,7 +747,7 @@ class Queue:
                     if run["conclusion"] == "cancelled":
                         rerun_attempts[run["id"]] = run.get("run_attempt", 1)
                         await self.rerun_once(run)
-            name = f"mq:ci:{train['tip']}:{self.seq}"
+            name = f"mq:{QUEUE_VERSION}:ci:{train['tip']}:{self.seq}"
 
             async def poll():
                 remaining = min(CI_POLL_SECONDS, deadline - clock())
@@ -760,7 +821,7 @@ class Queue:
             if answer["kind"] == "rebuild":
                 return None
             if answer["kind"] == "wait":
-                name = f"mq:image:{train['tip']}:{self.seq}"
+                name = f"mq:{QUEUE_VERSION}:image:{train['tip']}:{self.seq}"
                 await self.step(
                     "image-window",
                     lambda: self.ctx.sleep_until(
@@ -772,7 +833,7 @@ class Queue:
             if writes < 6:
                 await self.step(
                     "merge-backoff",
-                    lambda: self.ctx.sleep(f"mq:merge:{writes}", 5 * writes),
+                    lambda: self.ctx.sleep(f"mq:{QUEUE_VERSION}:merge:{writes}", 5 * writes),
                 )
         raise MemberChanged(
             {"pr": pr, "head_sha": sha},
@@ -803,7 +864,7 @@ class Queue:
             await self.step(
                 "image-window",
                 lambda: self.ctx.sleep_until(
-                    f"mq:image:{train['tip']}:{self.seq}", datetime.fromisoformat(wake)
+                    f"mq:{QUEUE_VERSION}:image:{train['tip']}:{self.seq}", datetime.fromisoformat(wake)
                 ),
             )
         parent = train["base"]
@@ -838,14 +899,14 @@ class Queue:
             parent = landed
         return True
 
-    async def complete(self, chosen, terminal, train, errors=()):
+    async def complete(self, chosen, terminal, train, errors=(), *, rollover=False):
         record = await self.ctx.kv_get(KEY)
         stored = self.journal.terminal(record)
         holder = (record or {}).get("holder")
         if not holder:
             if not stored:
                 raise Stop("lane lost")
-            if release_tick(record):
+            if self.wake_after_release(record):
                 await self.next_tick()
             return self.completed(record, stored, replay=True)
         if holder.get("task_id") != self.ctx.task_id:
@@ -853,7 +914,12 @@ class Queue:
         # Reconcile each pending own squash before releasing any train evidence.
         try:
             for member in chosen:
-                await self.journal.squashes(member["pr"])
+                try:
+                    await self.journal.squashes(member["pr"])
+                except Stop as exc:
+                    if not rollover or exc.terminal.tag is not Tag.STOP:
+                        raise
+                    terminal = exc.terminal
             if stored and stored.tag is Tag.UNCERTAIN:
                 terminal = Disposition(
                     Tag.REFUSED, "uncertain squash resolved: not merged"
@@ -861,6 +927,8 @@ class Queue:
         except Stop as exc:
             terminal = exc.terminal
             if terminal.tag is Tag.UNCERTAIN:
+                if rollover:
+                    raise
                 # Only the member with the unresolved squash is uncertain. The
                 # unattempted suffix must remain queued without a false deferral.
                 await self.journal.finish(
@@ -899,7 +967,13 @@ class Queue:
         for _ in range(100):
             old = await self.ctx.kv_get(KEY)
             self.journal.target(old)
-            new = release(old, outcomes, (train or {}).get("members", chosen), clock())
+            if rollover:
+                if errors:
+                    raise CompletionError(errors)
+                new = release_version(old, QUEUE_VERSION)
+                new["terminal"]["wake"] = "version-release"
+            else:
+                new = release(old, outcomes, (train or {}).get("members", chosen), clock())
             new["errors"] = list(dict.fromkeys(errors))
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
@@ -908,6 +982,9 @@ class Queue:
                     await self.next_tick()
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
+
+    def wake_after_release(self, record):
+        return release_tick(record) or (record.get("terminal") or {}).get("wake") == "version-release"
 
     def completed(self, record, terminal, *, replay=False):
         if record.get("errors"):
@@ -936,6 +1013,13 @@ class Queue:
         terminal = self.journal.terminal(record)
         holder = (record or {}).get("holder")
         outcomes = self.journal.outcomes(record)
+        if holder and holder.get("task_id") == self.ctx.task_id and holder.get("version") != QUEUE_VERSION:
+            if await self.reconcile_foreign():
+                await self.next_tick()
+                return {"reason": "queue version changed", "version_release": {
+                    "previous": holder.get("version"), "current": QUEUE_VERSION,
+                }}
+            return {"reason": "queue version reconciliation pending"}
         if (
             holder
             and holder.get("task_id") == self.ctx.task_id
@@ -949,6 +1033,9 @@ class Queue:
             and (not holder or complete)
         ):
             return await self.complete(chosen, terminal, (holder or {}).get("train"))
+        if params.get("version") != QUEUE_VERSION:
+            await self.next_tick()
+            return {"reason": "queue version changed"}
         claim = await self.claim(chosen, params.get("reservation"))
         if claim["kind"] != "owned":
             return {"reason": "not FIFO head"}

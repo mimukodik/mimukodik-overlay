@@ -233,7 +233,7 @@ def test_tick_checkpoints_only_candidates(monkeypatch):
     t.pulls[2] = {**b.pull(2), "draft": True}
     t.pulls[3] = {**b.pull(3), "labels": [{"name": "hold", "id": 7, "color": "fff"}]}
     assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
-    assert ctx.memo["mq:1:/pulls"] == {
+    assert ctx.memo[f"mq:{b.engine.QUEUE_VERSION}:1:/pulls"] == {
         "value": [
             {
                 "number": 1,
@@ -253,7 +253,7 @@ def test_tick_replays_a_full_pulls_checkpoint(monkeypatch):
     ctx, t = b.setup(monkeypatch)
     ctx.store["value"] = None
     held = {**b.pull(2), "labels": [{"name": "hold"}]}
-    ctx.memo["mq:1:/pulls"] = {"value": [held, b.pull(1)]}
+    ctx.memo[f"mq:{b.engine.QUEUE_VERSION}:1:/pulls"] = {"value": [held, b.pull(1)]}
     assert asyncio.run(Queue(ctx, t.gh).tick())["started"]
     assert [e["pr"] for e in ctx.store["value"]["fifo"]] == [1]
     assert not [c for c in t.calls if c[1] == "/pulls"]
@@ -450,7 +450,7 @@ def test_a_dispatched_green_head_records_a_miss_on_a_later_tick(monkeypatch):
     miss = {"pr": 1, "head_sha": b.HEAD, "path": CI, "run_event": "workflow_dispatch", "waited_s": 1500}
     assert result == {"started": True, "entry_workflow_missed": [miss], "review_refused": []}
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
-    assert ctx.memo["mq:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
+    assert ctx.memo[f"mq:{b.engine.QUEUE_VERSION}:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
     assert [(method, path) for method, path, *_ in t.calls] == [
         ("GET", "/pulls"), ("GET", "/actions/runs"),
         ("GET", "/pulls/1"), ("GET", "/pulls/1/reviews"),

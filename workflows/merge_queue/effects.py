@@ -17,6 +17,7 @@ from workflows.merge_queue.domain import (
 )
 from workflows.merge_queue.github import GitHubError, ROOT
 from workflows.merge_queue.logic import landed_matches, members, squash_pins
+from workflows.merge_queue.version import QUEUE_VERSION
 
 KEY = "slots:agent-native"
 READ_ATTEMPTS = 3
@@ -138,7 +139,7 @@ class Journal:
                 if not squash and exc.status and exc.status < 500:
                     raise
             if attempt + 1 < READ_ATTEMPTS:
-                await self.ctx.sleep(f"mq:reconcile:{key}:{attempt}", attempt + 1)
+                await self.ctx.sleep(f"mq:{QUEUE_VERSION}:reconcile:{key}:{attempt}", attempt + 1)
         if squash:
             raise PendingVerification(
                 f"STOP: uncertain squash {key}; verification pending: {error}"
@@ -370,7 +371,7 @@ class Journal:
             if state == "failed":
                 await self.save(key, async_failed=True, state="absent")
                 return {"merged": False, "status": 405, "message": value}
-            await self.ctx.sleep(f"mq:async:{key}:{poll}", 5)
+            await self.ctx.sleep(f"mq:{QUEUE_VERSION}:async:{key}:{poll}", 5)
         raise PendingVerification(f"STOP: async merge {uuid} still pending; keep lane held")
 
     async def execute(self, plan):

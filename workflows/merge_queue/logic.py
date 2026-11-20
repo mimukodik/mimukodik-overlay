@@ -497,8 +497,31 @@ def release(record, outcomes, tested, now):
     return record
 
 
+def release_version(record, version):
+    """Retire the old reservation and make each held head enter from fresh reads."""
+    record = normalized(record)
+    holder = record["holder"]
+    held = {identity(member) for member in members(holder)}
+    record["fifo"] = [item for item in record["fifo"] if identity(item) not in held]
+    record["bisect"] = bisect_remaining(record["bisect"], record["fifo"])
+    for pr, sha in held:
+        key = str(pr)
+        if record["deferred"].get(key, {}).get("head_sha") == sha:
+            record["deferred"].pop(key)
+        if record["finished"].get(key) == sha:
+            record["finished"].pop(key)
+    record["version_release"] = {
+        "previous": holder.get("version"),
+        "current": version,
+    }
+    record["holder"] = None
+    return record
+
+
 def land_key(value):
     payload = {"members": members(value), "reservation": value["since"]}
+    if "version" in value:
+        payload["version"] = value["version"]
     return (
         "merge-queue:"
         + hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()

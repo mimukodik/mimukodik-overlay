@@ -30,8 +30,9 @@ def setup(monkeypatch, count=3):
         "members": chosen,
         "state": "starting",
         "since": ctx.now,
+        "version": b.engine.QUEUE_VERSION,
     }
-    params = {"repo": b.REPO, "members": chosen, "reservation": ctx.now}
+    params = {"repo": b.REPO, "members": chosen, "reservation": ctx.now, "version": b.engine.QUEUE_VERSION}
     return ctx, t, params
 
 

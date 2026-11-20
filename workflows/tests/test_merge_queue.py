@@ -531,7 +531,7 @@ def setup(monkeypatch):
     ctx, transport = Context(), Transport()
     ctx.store["value"] = {
         "fifo": [entry()],
-        "holder": {**entry(), "state": "starting", "since": ctx.now},
+        "holder": {**entry(), "state": "starting", "since": ctx.now, "version": engine.QUEUE_VERSION},
         "finished": {},
         "terminal": None,
         "errors": [],
@@ -545,7 +545,7 @@ def land(ctx, transport):
         ctx.initial = ctx.now
     return asyncio.run(
         Queue(ctx, transport.gh).run(
-            {"repo": REPO, "pr": 1, "head_sha": HEAD, "reservation": ctx.initial}
+            {"repo": REPO, "pr": 1, "head_sha": HEAD, "reservation": ctx.initial, "version": engine.QUEUE_VERSION}
         )
     )
 
@@ -744,7 +744,7 @@ def test_stale_starting_and_late_child(monkeypatch):
     assert ctx.store["value"]["holder"]["since"] == ctx.now
     assert (
         asyncio.run(
-            Queue(ctx, t.gh).run({"pr": 1, "head_sha": HEAD, "reservation": old})
+            Queue(ctx, t.gh).run({"pr": 1, "head_sha": HEAD, "reservation": old, "version": engine.QUEUE_VERSION})
         )["reason"]
         == "not FIFO head"
     )

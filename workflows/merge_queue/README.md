@@ -360,6 +360,17 @@ replaced by the proxy; no real token is loaded here.
 
 ## Durable execution
 
+A source digest versions the queue's checkpoint names and each persisted
+reservation. The same version resumes its stored steps. A new version
+reads admission inputs again and replaces an unclaimed foreign reservation.
+For a claimed reservation, the new version waits for its active owner or
+reconciles its saved squash intents before cleaning up the train. An unknown
+squash keeps the lane held. The old reservation and its admission data are
+released together, and the remaining PRs enter from fresh GitHub reads.
+The tick reports the latest release for its version in `version_release`
+with `previous` and `current` digests. An unversioned reservation reports
+`previous: null`. A rollout can cost one rerun per in-flight train.
+
 One record, `slots:agent-native`, contains `fifo`, `holder`, `finished`,
 `deferred`, `bisect`, `terminal` and separate `errors`. All mutations use compare-and-swap with
 `notify_slot="agent-native"`. A terminal value contains the task ID and ordered per-member dispositions:

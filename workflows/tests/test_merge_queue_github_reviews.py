@@ -187,34 +187,34 @@ def test_post_merge_review_label_does_not_change_deferral(monkeypatch):
     assert not tick(ctx, transport)[0]["started"]
 
 
-def test_rollout_replay_rebuilds_for_member_that_clears_review_gate(monkeypatch):
+def test_rollout_replays_no_foreign_train_checkpoints(monkeypatch):
     from workflows.tests import test_merge_queue_batch as batch
 
     ctx, transport, params = batch.setup(monkeypatch, 2)
+    previous = "old-source-digest"
+    params["version"] = previous
+    ctx.store["value"]["holder"]["version"] = previous
     ctx.crash = lambda name: name.endswith(":precheck")
     with monkeypatch.context() as legacy:
-        legacy.setattr(Queue, "reviewed_pull", lambda self, pr: self.gh.pull(pr))
+        legacy.setattr(b.engine, "QUEUE_VERSION", previous)
         with pytest.raises(b.Crash):
             batch.land(ctx, transport, params)
 
-    # The released workflow kept the raw initial pulls and had no initial-check step.
-    ctx.memo = {key: value for key, value in ctx.memo.items() if not key.endswith(":initial-check")}
-    assert {key.split(":")[-1] for key in ctx.memo if ":GET:/pulls/" in key} >= {
-        "/pulls/1", "/pulls/2",
-    }
     assert len(transport.writes("/merges")) == 2
     ctx.crash = None
     transport.reviews[1] = [review("CHANGES_REQUESTED")]
 
-    batch.land(ctx, transport, params)
-
-    outcomes = ctx.store["value"]["terminal"]["members"]
-    assert [(m["pr"], m["tag"]) for m in outcomes] == [(1, "refused"), (2, "landed")]
+    assert batch.land(ctx, transport, params)["reason"] == "queue version changed"
+    assert ctx.store["value"]["holder"] is None
     assert not transport.writes("/pulls/1/merge")
+    result, run = tick(ctx, transport)
+    assert result["version_release"] == {
+        "previous": previous, "current": b.engine.QUEUE_VERSION,
+    }
+    fresh = run.starts[0][0]
+    assert [member["pr"] for member in fresh["members"]] == [2]
+    assert batch.land(b.Context(ctx.store, "fresh-land"), transport, fresh)["success"]
     assert len(transport.writes("/pulls/2/merge")) == 1
-    merges = transport.writes("/merges")
-    assert [c[2]["head"] for c in merges] == [
+    assert [c[2]["head"] for c in transport.writes("/merges")] == [
         transport.batch_members[n] for n in (1, 2, 2)
     ]
-    assert merges[-1][2]["base"] != merges[0][2]["base"]
-    assert set(ctx.store["value"]["deferred"]) == {"1"}
