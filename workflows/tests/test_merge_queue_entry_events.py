@@ -452,7 +452,8 @@ def test_a_dispatched_green_head_records_a_miss_on_a_later_tick(monkeypatch):
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
     assert ctx.memo["mq:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
     assert [(method, path) for method, path, *_ in t.calls] == [
-        ("GET", "/pulls"), ("GET", "/actions/runs")
+        ("GET", "/pulls"), ("GET", "/actions/runs"),
+        ("GET", "/pulls/1"), ("GET", "/pulls/1/reviews"),
     ]
     replay = b.Context(ctx.store, ctx.task_id)
     replay.memo = ctx.memo

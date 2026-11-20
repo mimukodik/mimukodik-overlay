@@ -8,6 +8,7 @@ import json
 from typing import Literal
 
 from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
+from workflows.merge_queue.github import REPO
 
 PASSING = {"success", "neutral", "skipped"}
 ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
@@ -164,6 +165,37 @@ def accepted_review(pull) -> ReviewResult:
     return "accepted"
 
 
+def latest_review_states(reviews):
+    """Reduce GitHub's chronological review list to its decisions per reviewer."""
+    states = {}
+    for review in reviews:
+        state = review["state"]
+        if state in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            # GitHub can omit the user for a deleted account.
+            login = (review.get("user") or {}).get("login")
+            if not login or login == "ghost":
+                login = f"ghost (review {review['id']})"
+            states[login] = state
+    return states
+
+
+def github_review_snapshot(pull, reviews):
+    """Keep only the review inputs shared by eligibility and deferral."""
+    decisions = latest_review_states(reviews)
+    requested = [user["login"] for user in pull.get("requested_reviewers", [])]
+    owner = REPO.split("/")[0]
+    requested += [f"{owner}/{team['slug']}" for team in pull.get("requested_teams", [])]
+    return sorted(list(decisions.items()) + [(login, "REQUESTED") for login in requested])
+
+
+def github_review_refusals(pull):
+    return [
+        (login, state)
+        for login, state in pull.get("github_reviews", [])
+        if state in {"CHANGES_REQUESTED", "REQUESTED"}
+    ]
+
+
 def entrant(pull):
     return {
         "number": pull["number"],
@@ -201,6 +233,7 @@ def eligible(pull, runs):
         candidate(pull)
         and verdict(runs) == "green"
         and pull.get("review", accepted_review(pull)) == "accepted"
+        and not github_review_refusals(pull)
     )
 
 
@@ -280,11 +313,14 @@ def input_digest(pull, settings, runs):
             "gates": sorted(gate_coverage(runs)),
         },
         "review": accepted_review(pull),
+        "github_reviews": pull.get("github_reviews", []),
         "title": pull["title"],
         "body": (pull.get("body") or "")
         if settings["squash_merge_commit_message"] == "PR_BODY"
         else None,
-        "labels": sorted({label["name"] for label in pull["labels"]}),
+        "labels": sorted(
+            {label["name"] for label in pull["labels"] if label["name"] != "post-merge-review"}
+        ),
         "base": {key: pull["base"].get(key) for key in ("ref", "sha")},
         "head_ref": pull["head"]["ref"],
         "draft": pull["draft"],
@@ -305,6 +341,11 @@ def member_check(inputs, sha, stage, train_runs=None):
         )
     if pull["head"]["sha"] != sha:
         return Disposition(Tag.REFUSED, "head moved, re-queue")
+    if candidate(pull) and (refusals := github_review_refusals(pull)):
+        return Disposition(
+            Tag.REFUSED,
+            "GitHub review: " + ", ".join(f"{login} {state}" for login, state in refusals),
+        )
     if not eligible(pull, runs):
         if stage is MemberStage.INITIAL and candidate(pull) and verdict(runs) == "red":
             failed = [

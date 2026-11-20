@@ -142,13 +142,22 @@ entry rule reads, not the whole `GET /pulls` answer (93 KB for 3 open PRs on
 2026-11-07). Inside that read step, `accepted_review` checks the body and
 `entrant` stores only its small `review` result, never the body. Legacy full
 checkpoints are checked on replay; old projections without a review result
-fail closed.
+fail closed. For green candidates with an accepted body verdict, the tick
+reads PR details and paginated GitHub reviews together. It validates the
+same head and checkpoints the projected admission inputs and any deferral
+digest from that read.
 
 An open PR enters when it is ready (not draft), targets main, is not on a
 `merge-train/*` branch, has no `hold` label, its current head has a green
 full CI verdict, and its body's first fenced `json` block is an object with
 `verdict == "ACCEPT"` and `accepted_commit` equal to the current full
-40-character head SHA. Latest-run selection, light-plan handling, skip markers
+40-character head SHA. It also needs no outstanding GitHub review request
+for a user or team and no reviewer's latest decisive state of
+`CHANGES_REQUESTED`. A later approval or dismissal from that reviewer clears
+the objection. A comment or unpublished draft review leaves the previous
+decision in force, and pushing a new head leaves older objections in force.
+A cleared review can enter on the next tick, including the scheduled tick.
+Latest-run selection, light-plan handling, skip markers
 and gate coverage follow `scripts/merge-train.ts`. Success, neutral and
 skipped conclusions pass; a skipped workflow does not cover a gate that
 actually ran on the member. Green completion order uses the selected
@@ -167,9 +176,13 @@ Literal JSON examples inside other fenced code blocks do not count as review
 blocks.
 Each tick includes `review_refused` (always present, `[]` when empty):
 `{pr, head_sha, reason}` for each otherwise candidate and green PR refused
-by this rule. This adds no GitHub writes. `hold` remains a person's
-"don't merge" marker; exact-head review acceptance is the queue's review
-guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
+by the body verdict. GitHub review refusals add `reviewer` (login or
+`owner/team-slug`) and `state` (`CHANGES_REQUESTED` or `REQUESTED`), with one
+record per blocker. Admission refusals appear only in the tick output.
+Refusals after admission use the existing journaled commit status.
+`hold` remains a person's "don't merge" marker. `post-merge-review` signals a
+human follow-up after merge and has no effect on eligibility or deferral.
+Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
 full green and accepted, at which point it re-enters at the back. Existing
 eligible FIFO entries keep their order; new entrants follow in
@@ -210,8 +223,8 @@ remain, bisect is resolved so it cannot fence out new arrivals. Other new
 arrivals wait while a selectable bisect member remains.
 
 Before the first squash, fresh reads check **every** member: not merged,
-pinned head unchanged, still eligible (including the same review rule on
-the fresh body), no squash skip markers and all gates
+pinned head unchanged, still eligible (including the fresh body verdict,
+GitHub reviews and requested reviewers or teams), no squash skip markers and all gates
 covered by train runs. They also check the train PR's pinned head, its green
 verdict and the image window. A member failure rebuilds without it before
 anything lands. A replay or image wake rechecks all members, even if the
@@ -285,14 +298,13 @@ Withdrawn and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
 title, body when squash settings use PR_BODY, labels, base ref/SHA, head
 branch, draft/state/merged, the two squash-text settings and effective member
-CI verdict/gate coverage and review result (even when squash text omits the
-body). Repository metadata, run identities, attempts,
-timestamps and superseded runs do not change that semantic digest. Commit
-messages are pinned by the head. Each member check evaluates one snapshot
-of pull, settings, runs and commits; the writer stores exactly its digest
-without refetching. Tick reads full PRs only for deferred candidates and
-settings lazily once per tick, checkpointing only digest/settings fields;
-entry checkpoints remain the small projection above. Changes to the head or digest allow
+CI verdict/gate coverage, body verdict and effective GitHub review states
+and requests. The digest omits the `post-merge-review` label. Repository metadata,
+run identities, attempts, timestamps and superseded runs do not change that
+semantic digest. Commit messages are pinned by the head. Each member check
+evaluates one snapshot of pull, settings, runs, commits and reviews. The writer
+stores exactly its digest without refetching. The tick reads settings lazily
+once per tick, when it encounters a deferred candidate. Changes to the head or digest allow
 admission again. Every deferral also expires after six hours: external
 causes, such as repository configuration returning 405, must get a bounded
 retry even without a PR edit. This interval limits repeated CI cost while

@@ -12,6 +12,8 @@ from workflows.merge_queue.logic import (
     admission_run,
     entry_missed,
     green_completed,
+    github_review_refusals,
+    github_review_snapshot,
     image_wake,
     input_digest,
     latest_runs,
@@ -154,6 +156,18 @@ class Queue:
 
         return await self.step(label, update)
 
+    def reviewed_pull(self, pr):
+        pull = self.gh.pull(pr)
+        reviews = self.gh.pages(f"/pulls/{pr}/reviews")
+        return {**pull, "github_reviews": github_review_snapshot(pull, reviews)}
+
+    def admission_inputs(self, pr, runs, settings):
+        pull = self.reviewed_pull(pr)
+        return {
+            "pull": {**entrant(pull), "github_reviews": pull["github_reviews"]},
+            "digest": input_digest(pull, settings, runs) if settings is not None else None,
+        }
+
     async def tick(self):
         pulls = await self.step(
             "/pulls",
@@ -180,36 +194,35 @@ class Queue:
             # Re-project legacy full-pull checkpoints; old projections fail closed.
             if "review" not in pull:
                 pull = entrant(pull)
-            if verdict(runs) == "green" and pull["review"] != "accepted":
-                review_refused.append(
-                    {
-                        "pr": pull["number"],
-                        "head_sha": pull["head"]["sha"],
-                        "reason": pull["review"],
-                    }
-                )
-            if eligible(pull, runs):
-                greened[(pull["number"], pull["head"]["sha"])] = runs
-                digest = None
-                if str(pull["number"]) in record.get("deferred", {}):
-                    if settings is None:
-                        settings = await self.step(
-                            "deferred-settings",
-                            lambda: squash_settings(self.gh.request("GET", ROOT)),
-                        )
-                    digest = await self.step(
-                        "deferred-digest",
-                        lambda: input_digest(
-                            self.gh.pull(pull["number"]), settings, runs
-                        ),
+            if verdict(runs) != "green":
+                continue
+            pr, sha = pull["number"], pull["head"]["sha"]
+            digest = None
+            if pull["review"] == "accepted":
+                is_deferred = str(pr) in record["deferred"]
+                if is_deferred and settings is None:
+                    settings = await self.step(
+                        "deferred-settings",
+                        lambda: squash_settings(self.gh.request("GET", ROOT)),
                     )
+                snapshot = await self.step(
+                    "admission-inputs",
+                    lambda: self.admission_inputs(pr, runs, settings if is_deferred else None),
+                )
+                pull, digest = snapshot["pull"], snapshot["digest"]
+                if pull["head"]["sha"] != sha or not candidate(pull):
+                    continue
+            refusals = [
+                {"reason": "github-review", "reviewer": login, "state": state}
+                for login, state in github_review_refusals(pull)
+            ]
+            if pull["review"] != "accepted":
+                refusals.append({"reason": pull["review"]})
+            review_refused.extend({"pr": pr, "head_sha": sha, **why} for why in refusals)
+            if eligible(pull, runs):
+                greened[(pr, sha)] = runs
                 candidates.append(
-                    {
-                        "pr": pull["number"],
-                        "head_sha": pull["head"]["sha"],
-                        "green_at": green_completed(runs),
-                        "digest": digest,
-                    }
+                    {"pr": pr, "head_sha": sha, "green_at": green_completed(runs), "digest": digest}
                 )
         now = await self.now()
 
@@ -458,7 +471,7 @@ class Queue:
 
     def member_inputs(self, pr, sha):
         return MemberInputs(
-            self.gh.pull(pr),
+            self.reviewed_pull(pr),
             self.gh.request("GET", ROOT),
             self.gh.runs(sha),
             self.gh.pages(f"/pulls/{pr}/commits"),
@@ -475,7 +488,10 @@ class Queue:
             )
 
     async def check(self, pr, sha):
-        pull = await self.pull(pr)
+        pull = await self.step(f"GET:/pulls/{pr}", lambda: self.reviewed_pull(pr))
+        if "github_reviews" not in pull:
+            # A pre-deploy pull checkpoint did not observe GitHub reviews.
+            pull = self.reviewed_pull(pr)
         runs = await self.runs(sha)
         inputs = MemberInputs(
             pull,

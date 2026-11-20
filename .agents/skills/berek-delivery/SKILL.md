@@ -266,8 +266,9 @@ targets. The reviewer judges whether a gap matters for the risk.
 When the diff touches a CI workflow, gate script, guard or lint config
 (`CI_GATE_FILES` in `pr-open`), `pr-open` puts a fixed **Your call** line at
 the top of both languages, adds the `post-merge-review` label and requests a
-review from `pixi-mimukodik` with the run's own credential, so reviewers
-start from those files without the merge being blocked.
+review from `pixi-mimukodik` with the run's own credential. The label signals
+a human follow-up after merge. The merge queue waits for outstanding GitHub
+review requests and for reviewers to clear any requests for changes.
 
 Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Add `--draft` when the task opens the
