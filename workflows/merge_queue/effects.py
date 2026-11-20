@@ -16,13 +16,23 @@ from workflows.merge_queue.domain import (
     summary,
 )
 from workflows.merge_queue.github import GitHubError, ROOT
-from workflows.merge_queue.logic import landed_matches, members, squash_pins
+from workflows.merge_queue.logic import (
+    landed_matches,
+    members,
+    partial_landing,
+    squash_pins,
+)
 
 KEY = "slots:agent-native"
 READ_ATTEMPTS = 3
 DISPATCH_LIMIT = 3
 STACK_REFUSAL = "Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead."
 ASYNC_POLLS = 60
+
+
+class ExistingTrainMerge(Stop):
+    def __init__(self):
+        super().__init__("unexpected existing train merge")
 
 
 class Journal:
@@ -169,7 +179,7 @@ class Journal:
                 return "absent", None
             commit = self.get("/git/commits/" + tip)
             if [p["sha"] for p in commit["parents"]] != [pins["base"], data["head"]]:
-                raise Stop("unexpected existing train merge")
+                raise ExistingTrainMerge()
             # Reconciliation reads a git commit; build consumes a REST commit.
             return "done", {
                 "sha": commit["sha"],
@@ -277,12 +287,26 @@ class Journal:
         key, kind = intent["key"], Effect(intent["kind"])
         if intent.get("landed_sha"):
             return "done", await self.verify(key, intent["landed_sha"], intent["pins"])
-        state, value = await self.bounded_read(
-            key,
-            lambda: self.resolution(intent),
-            squash=kind is Effect.SQUASH,
-            retry_unknown=kind is Effect.TRAIN_MERGE,
-        )
+        try:
+            state, value = await self.bounded_read(
+                key,
+                lambda: self.resolution(intent),
+                squash=kind is Effect.SQUASH,
+                retry_unknown=kind is Effect.TRAIN_MERGE,
+            )
+        except ExistingTrainMerge as exc:
+            # A cold replay can read main after its own verified squash. The
+            # remaining members need a new train because this branch has the old base.
+            record = await self.ctx.kv_get(KEY)
+            train = self.target(record).get("train") or {}
+            if (
+                train.get("branch") == intent["payload"]["base"]
+                and train["base"] != intent["pins"]["base"]
+                and partial_landing(record)
+                and any(m["tag"] == Tag.LANDED.value for m in self.outcomes(record))
+            ):
+                raise Stop(str(exc), Tag.RETRY) from exc
+            raise
         if state == "pending":
             raise PendingVerification(
                 f"STOP: asynchronous squash {key} pending or unknown; keep lane held"

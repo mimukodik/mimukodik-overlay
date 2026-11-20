@@ -4,7 +4,7 @@ import pytest
 
 from workflows.merge_queue.engine import Queue
 from workflows.merge_queue.logic import release
-from workflows.tests.test_merge_queue import Crash
+from workflows.tests.test_merge_queue import Context, Crash
 from workflows.tests.test_merge_queue_batch import setup
 
 
@@ -76,3 +76,53 @@ def test_rollout_tick_rereads_pulls_and_ci(monkeypatch):
         ("/actions/runs", first),
         ("/actions/runs", second),
     ]
+
+
+def test_rollout_releases_partial_train_and_tick_rebuilds_from_main(monkeypatch):
+    ctx, gh, params = setup(monkeypatch, 3)
+    original_step = ctx.step
+    position = 0
+
+    async def positional_step(name, fn):
+        nonlocal position
+        position += 1
+        label = name.removeprefix("mq:").partition(":[")[0]
+        return await original_step(f"mq:{position}:{label}", fn)
+
+    # The first run writes only positional checkpoints, including the first squash.
+    ctx.step = positional_step
+    ctx.crash = lambda name: name.endswith(":merge-attempt")
+    with pytest.raises(Crash):
+        asyncio.run(Queue(ctx, gh.gh).run(params))
+    advanced_base = gh.refs["main"]
+    assert gh.pulls[1]["merged"]
+    assert not gh.pulls[2]["merged"] and not gh.pulls[3]["merged"]
+
+    ctx.step = original_step
+    ctx.crash = None
+    result = asyncio.run(Queue(ctx, gh.gh).run(params))
+    released = ctx.store["value"]
+    assert result["reason"] == "unexpected existing train merge"
+    assert released["holder"] is None
+    assert [(m["pr"], m["tag"]) for m in released["terminal"]["members"]] == [
+        (1, "landed"),
+        (2, "retry"),
+        (3, "retry"),
+    ]
+    assert ctx.ticks == [f"merge-queue:after:{ctx.task_id}"]
+
+    tick = Context(ctx.store, "rollout-tick")
+    result = asyncio.run(Queue(tick, gh.gh).run({}))
+    assert result["started"]
+    assert result["release_reason"] == "unexpected existing train merge"
+    new_params, _ = tick.starts[0]
+    assert new_params["members"] == params["members"][1:]
+
+    fresh_land = Context(ctx.store, "rollout-land")
+    assert asyncio.run(Queue(fresh_land, gh.gh).run(new_params))["success"]
+    ref_writes = gh.writes("/git/refs")
+    assert len(ref_writes) == 2
+    assert ref_writes[-1][2]["sha"] == advanced_base
+    assert [len(gh.writes(f"/pulls/{pr}/merge")) for pr in (1, 2, 3)] == [1, 1, 1]
+    assert ctx.store["value"]["holder"] is None
+    assert ctx.store["value"]["fifo"] == []

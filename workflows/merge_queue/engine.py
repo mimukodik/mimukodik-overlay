@@ -241,11 +241,20 @@ class Queue:
                             **self.dead_stop(holder).record(),
                         }
                     return new, {"stopped": holder}
-            return new, start
+            terminal = old.get("terminal") or {}
+            release_reason = (
+                terminal["text"]
+                if start
+                and not old["holder"]
+                and terminal.get("tag") == Tag.RETRY.value
+                and release_tick(old)
+                else None
+            )
+            return new, {"start": start, "release_reason": release_reason}
 
-        holder = await self.cas("tick", change)
-        if holder and holder.get("stopped"):
-            dead = holder["stopped"]
+        decision = await self.cas("tick", change)
+        if decision.get("stopped"):
+            dead = decision["stopped"]
             terminal = self.dead_stop(dead)
             self.ctx.log(
                 "merge_queue_stop",
@@ -273,6 +282,7 @@ class Queue:
                 "entry_workflow_missed": [],
                 "review_refused": review_refused,
             }
+        holder = decision["start"]
         if holder:
             reservation_key = land_key(holder)
             await self.step(
@@ -295,11 +305,14 @@ class Queue:
         ]
         for miss in missed:
             self.ctx.log("merge_queue_entry_workflow_missed", **miss)
-        return {
+        result = {
             "started": bool(holder),
             "entry_workflow_missed": missed,
             "review_refused": review_refused,
         }
+        if decision["release_reason"]:
+            result["release_reason"] = decision["release_reason"]
+        return result
 
     def dead_stop(self, holder):
         return Disposition(
