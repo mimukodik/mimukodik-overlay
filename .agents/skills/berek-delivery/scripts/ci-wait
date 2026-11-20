@@ -208,7 +208,7 @@ def usual_ci_minutes(repo: str) -> int | None:
     """Estimate from a single bounded history read before the PR watch starts."""
     try:
         body = gh_api(f"repos/{repo}/actions/runs?status=success&per_page=20", "reading the Actions history", timeout=3)
-    except (GitHubReadError, subprocess.TimeoutExpired):
+    except (GitHubReadError, subprocess.TimeoutExpired, UnicodeDecodeError):
         return None
     items = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(items, list) or not items:
@@ -236,7 +236,7 @@ def print_wait_guidance(repo: str) -> None:
     yield_ms = min(1200000, max(60000, (minutes or 0) * 60000))
     print(
         f"ci-wait: usual CI time {estimate}. "
-        f"Run tools.write_stdin({{session_id: <this session's id>, chars: \"\", yield_time_ms: {yield_ms}}}) "
+        f"Run tools.write_stdin({{session_id: <the session_id your exec_command returned>, chars: \"\", yield_time_ms: {yield_ms}}}) "
         "until exit_code is present. "
         'In an exec cell, start with // @exec: {"yield_time_ms": 1200000} and loop that poll inside the cell.',
         flush=True,

@@ -403,7 +403,7 @@ esac
                 assert selector.select(timeout=3), "no guidance while the PR request was blocked"
             first = proc.stdout.readline().decode()
             assert first.startswith("ci-wait: usual CI time unknown.")
-            assert """tools.write_stdin({session_id: <this session's id>, chars: "", yield_time_ms: 60000})""" in first
+            assert """tools.write_stdin({session_id: <the session_id your exec_command returned>, chars: "", yield_time_ms: 60000})""" in first
             assert 'until exit_code is present. In an exec cell, start with // @exec: {"yield_time_ms": 1200000}' in first
             assert proc.poll() is None
         finally:
@@ -430,6 +430,7 @@ def test_guidance_uses_the_median_of_the_longest_run_per_head(monkeypatch, capsy
     [history_run("a", "unreadable")],
     ci.GitHubReadError("reading the Actions history", 403, "denied"),
     subprocess.TimeoutExpired("gh", 3),
+    UnicodeDecodeError("utf-8", bytes([255]), 0, 1, "invalid start byte"),
 ])
 def test_guidance_says_unknown_when_history_is_empty_or_unreadable(monkeypatch, capsys, history):
     assert watch_with_history(monkeypatch, history) == 0
