@@ -84,6 +84,18 @@ def test_baseline_is_outside_checkout_and_removed() -> None:
     assert "prints a writable path under" not in text
 
 
+def test_mounted_baseline_keeps_its_virtual_store_on_the_work_mount() -> None:
+    baseline = skill_text().split("For a red baseline:", 1)[1].split("After checks, commit", 1)[0]
+    create = '`baseline_store=$(mktemp -d "$checkout/node_modules/.berek-red-baseline.XXXXXX")`'
+    configure = '`export pnpm_config_virtual_store_dir="$baseline_store"`'
+    remove = '`git -C "$checkout" clean -fdx -- "$baseline_store"`'
+    assert "mounted agent-native checkout at `~/work/agent-native`" in baseline
+    assert "same mount as the shared pnpm store" in baseline
+    assert baseline.index(create) < baseline.index(configure) < baseline.index(remove)
+    assert "keep it set for the gate" in baseline
+    assert f"After removing the worktree, remove that exact temporary directory with {remove}, including on failure." in baseline
+
+
 def test_publication_uses_verdict_and_one_open_readiness_choice() -> None:
     text = skill_text()
     assert "review-and-verdict.md" in text

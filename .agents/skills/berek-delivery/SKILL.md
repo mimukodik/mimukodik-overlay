@@ -153,6 +153,15 @@ After reading the task and repository guide, before substantial edits:
      This is relative to `~/branches`, even if the checkout is under `~/work/<repo>`.
      Locally too, never inside the checkout or under its `.tmp/`.
      Remove it with `git worktree remove` at the end.
+   - For the mounted agent-native checkout at `~/work/agent-native`, put the
+     baseline's pnpm virtual store on the same mount as the shared pnpm store.
+     Set `checkout` to the absolute path from `git-branch` and create a fresh
+     directory with `baseline_store=$(mktemp -d "$checkout/node_modules/.berek-red-baseline.XXXXXX")`.
+     In the baseline subshell, `export pnpm_config_virtual_store_dir="$baseline_store"`
+     before its frozen install and keep it set for the gate. This gives the
+     baseline its own workspace links and keeps package files on the work mount.
+     After removing the worktree, remove that exact temporary directory with
+     `git -C "$checkout" clean -fdx -- "$baseline_store"`, including on failure.
    - Run baseline commands with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`
      and `GIT_PREFIX` unset, never from inside a rebase or exec hook; fixture
      tests otherwise write into the shared repository config.
