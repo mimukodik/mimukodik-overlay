@@ -189,6 +189,13 @@ def github_review_gate(pull, reviews):
     return sorted(blockers)
 
 
+def github_review_refusal(pull):
+    if blockers := pull.get("github_reviews"):
+        details = ", ".join(f"{login}: {state}" for login, state in blockers)
+        return Disposition(Tag.WITHDRAWN, f"GitHub review: {details}")
+    return None
+
+
 def entrant(pull):
     return {
         "number": pull["number"],
@@ -351,10 +358,7 @@ def member_check(inputs, sha, stage, train_runs=None):
                 "member red: " + ", ".join(str(r["id"]) for r in failed),
                 failed[0].get("html_url"),
             )
-        if blockers := pull.get("github_reviews"):
-            details = ", ".join(f"{login}: {state}" for login, state in blockers)
-            return Disposition(Tag.WITHDRAWN, f"GitHub review: {details}")
-        return Disposition(Tag.WITHDRAWN, "member not eligible")
+        return github_review_refusal(pull) or Disposition(Tag.WITHDRAWN, "member not eligible")
     if train_runs is not None and (missing := uncovered_gates(runs, train_runs)):
         text = (
             "uncovered gate: " + ", ".join(missing)

@@ -169,7 +169,9 @@ The queue also checks the paginated GitHub reviews and pending user and
 team review requests. A reviewer's latest decision of CHANGES_REQUESTED
 blocks admission, even on an older head. Approval or dismissal clears the
 objection. Commented and unpublished reviews leave the last decision in
-place. The `post-merge-review` label schedules human follow-up.
+place. The queue reads reviews again at squash dispatch, including before
+the asynchronous fallback for stacked PRs. The `post-merge-review` label
+tracks human follow-up.
 
 Each tick includes `review_refused` (always present, `[]` when empty).
 For an otherwise candidate and green PR it reports `{pr, head_sha, reason}`

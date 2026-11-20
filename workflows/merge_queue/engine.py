@@ -13,6 +13,7 @@ from workflows.merge_queue.logic import (
     entry_missed,
     green_completed,
     github_review_gate,
+    github_review_refusal,
     image_wake,
     input_digest,
     latest_runs,
@@ -700,6 +701,15 @@ class Queue:
 
             await self.step("ci-poll", poll)
 
+    async def check_squash_reviews(self, pull, sha):
+        pull = self.with_github_reviews(pull)
+        if terminal := github_review_refusal(pull):
+            inputs = MemberInputs(
+                pull, self.gh.request("GET", ROOT), self.gh.runs(sha), []
+            )
+            await self.remember_inputs(inputs)
+            raise MemberChanged({"pr": pull["number"], "head_sha": sha}, terminal)
+
     async def merge_attempt(self, pr, sha, train):
         async def attempt():
             await self.journal.read()
@@ -740,7 +750,9 @@ class Queue:
                 plan = await self.journal.squash_plan(pr, sha, train)
             except Stop as exc:
                 raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
-            answer = await self.journal.execute(plan)
+            answer = await self.journal.execute(
+                plan, check_squash=lambda pull: self.check_squash_reviews(pull, sha)
+            )
             if answer.get("merged"):
                 return {"kind": "landed", "sha": answer["sha"]}
             status = answer.get("status", 0)

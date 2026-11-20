@@ -270,3 +270,37 @@ def test_legacy_initial_pull_passes_until_fresh_precheck(monkeypatch):
     assert b.land(ctx, transport)["tag"] == "withdrawn"
     assert transport.writes("/pulls")  # Passed the initial check and built a train.
     assert not transport.writes("/pulls/1/merge")
+
+
+@pytest.mark.parametrize("stacked_fallback", [False, True])
+def test_last_review_check_fences_squash_dispatch(monkeypatch, stacked_fallback):
+    from workflows.tests.test_merge_queue_stacks import stacked
+
+    if stacked_fallback:
+        ctx, transport, _ = stacked(monkeypatch)
+    else:
+        ctx, transport = b.setup(monkeypatch)
+    original = transport.hook
+
+    def request_review(method, path, data, params):
+        if stacked_fallback and (method, path) == ("PUT", "/pulls/1/merge"):
+            transport.reviews[1] = [review("CHANGES_REQUESTED")]
+        elif (
+            not stacked_fallback
+            and (method, path) == ("GET", "/git/ref/heads/main")
+            and sum(call[1] == "/pulls/1/reviews" for call in transport.calls) >= 3
+        ):
+            transport.pulls[1]["requested_reviewers"] = [{"login": "maintainer"}]
+        if original:
+            return original(method, path, data, params)
+
+    transport.hook = request_review
+    assert b.land(ctx, transport)["tag"] == "withdrawn"
+    assert len(transport.writes("/pulls/1/merge")) == int(stacked_fallback)
+    assert not transport.writes("/pulls/1/merge-async")
+    state = "CHANGES_REQUESTED" if stacked_fallback else "REQUESTED"
+    assert state in transport.statuses[-1]["description"]
+
+    transport.pulls[1]["requested_reviewers"] = []
+    transport.reviews[1] = [review("APPROVED")]
+    assert tick(ctx, transport, "after-dispatch-objection-cleared")[0]["started"]

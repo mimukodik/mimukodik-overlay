@@ -298,7 +298,7 @@ class Journal:
             await self.save(key, state="absent")
         return state, value
 
-    async def async_merge(self, intent):
+    async def async_merge(self, intent, check_squash):
         key, pins = intent["key"], intent["pins"]
         pull = self.gh.pull(pins["pr"])
         if (
@@ -311,6 +311,8 @@ class Journal:
                 "status": 405,
                 "message": "stack merge requires the bottom PR on main at the tested head",
             }
+        if check_squash:
+            await check_squash(pull)
         # Persist before dispatch: an unmerged PR cannot resolve an async write.
         intent = await self.save(key, async_requested=True, state="unresolved")
         try:
@@ -373,7 +375,7 @@ class Journal:
             await self.ctx.sleep(f"mq:async:{key}:{poll}", 5)
         raise PendingVerification(f"STOP: async merge {uuid} still pending; keep lane held")
 
-    async def execute(self, plan):
+    async def execute(self, plan, *, check_squash=None):
         if self.stopped_task and plan.effect is not Effect.STATUS:
             raise ValueError("stopped lane permits only failure status")
 
@@ -421,6 +423,8 @@ class Journal:
             saved["dispatches"] += 1
             return deepcopy(saved)
 
+        if plan.effect is Effect.SQUASH and check_squash:
+            await check_squash(self.gh.pull(plan.pins["pr"]))
         intent = await self.change(dispatch)
         try:
             response = self.gh.request(
@@ -437,7 +441,7 @@ class Journal:
                 return {"uncertain": True}
             if plan.effect is Effect.SQUASH:
                 if STACK_REFUSAL in str(exc):
-                    return await self.async_merge(intent)
+                    return await self.async_merge(intent, check_squash)
                 return {"merged": False, "message": str(exc), "status": exc.status}
             raise
         if plan.effect is Effect.SQUASH:
