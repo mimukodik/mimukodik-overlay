@@ -24,14 +24,18 @@ def run(config, timeout, graph):
     stamp = datetime.datetime.now(datetime.timezone.utc)
     out = ROOT / "out" / (config.stem + stamp.strftime("-%Y%m%dT%H%M%S%fZ"))
     out.mkdir()
-    for path in (config, ROOT / "Queue.tla", ROOT / "run.py"):
+    module = "Design" if config.name.startswith("Design-") else "Queue"
+    if timeout is None:
+        timeout = 600 if module == "Design" else 120
+    source = module + ".tla"
+    for path in (config, ROOT / source, ROOT / "run.py"):
         shutil.copyfile(path, out / path.name)
     classpath = os.pathsep.join(str(ROOT / "tools" / jar) for jar in PINS)
     command = [
         "mise", "exec", "java@zulu-17", "--", "java", "-Xmx2g", "-XX:+UseParallelGC",
         "-Djava.io.tmpdir=" + str(out), "-cp", classpath, "tlc2.TLC", "-workers", "1",
         "-fp", "0", "-seed", "1", "-fpmem", "0.15", "-lncheck", "final", "-noGenerateSpecTE",
-        "-metadir", "states", "-config", config.name, "-dumpTrace", "json", "trace.json", "Queue",
+        "-metadir", "states", "-config", config.name, "-dumpTrace", "json", "trace.json", module,
     ]
     if graph:
         command[-1:-1] = ["-dump", "dot,actionlabels", "graph.dot"]
@@ -50,11 +54,13 @@ def run(config, timeout, graph):
     violation = re.search(r"Invariant (\w+) is violated|Temporal property (\w+) was violated", output)
     rule = next(filter(None, violation.groups())) if violation else None
     if not rule and "Temporal properties were violated" in output:
-        rule = re.search(r"^PROPERTY\s+(\w+)", config.read_text(), re.M)[1]
+        properties = re.findall(r"^PROPERTY[ \t]+(\w+)", config.read_text(), re.M)
+        if len(properties) == 1:
+            rule = properties[0]
     result = dict(utc=stamp.isoformat(), config=config.name, exit=code,
                   states=[int(n.replace(",", "")) for n in counts[-1]] if counts else None,
                   seconds=round(time.monotonic() - start, 3), rule=rule,
-                  module_sha256=hashlib.sha256((out / "Queue.tla").read_bytes()).hexdigest(),
+                  module_sha256=hashlib.sha256((out / source).read_bytes()).hexdigest(),
                   config_sha256=hashlib.sha256((out / config.name).read_bytes()).hexdigest())
     line = json.dumps(result)
     with (ROOT / "cost.log").open("a") as log:
@@ -69,7 +75,8 @@ def run(config, timeout, graph):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("configs", nargs="*")
-    parser.add_argument("--timeout", type=int, default=120, choices=range(1, 601), metavar="1..600")
+    parser.add_argument("--timeout", type=int, choices=range(1, 601), metavar="1..600",
+                        help="per-run seconds (defaults: Design 600, Queue 120)")
     parser.add_argument("--graph", action="store_true", help="also retain the explored graph in DOT format")
     args = parser.parse_args()
     for jar, pin in PINS.items():
