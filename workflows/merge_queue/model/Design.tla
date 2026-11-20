@@ -1,5 +1,5 @@
 ------------------------------- MODULE Design -------------------------------
-EXTENDS Naturals, Sequences, FiniteSets
+EXTENDS QueueIdentity, Sequences, FiniteSets
 
 CONSTANTS Repo, LandingForm, OtherWriter, Mutation
 ASSUME LandingForm \in {"squash","merge"}
@@ -7,7 +7,8 @@ ASSUME OtherWriter \in {"none","divergent","prefix","head","all"}
 ASSUME Mutation \in {"none","force","late-squash","duplicate","stale-ack",
     "omit-legacy","legacy-write","legacy-ack","omit-head","skip-suffix","borrow-refusal",
     "inclusive","drop-notice","key-without-head","append-notice",
-    "early-read","omit-second","ids-only"}
+    "early-read","omit-second","ids-only","stale-page","stale-details","disable-submit",
+    "ignore-review-head","wrong-reason","skip-head-check","reuse-ref","keep-duplicates"}
 
 VARIABLES lane, git, provider, other, audit
 vars == <<lane,git,provider,other,audit>>
@@ -43,7 +44,7 @@ Run(ref,sha) == [repo |-> Repo, event |-> "push", ref |-> ref, sha |-> sha, atte
 Tested(b) == Run(b.ref,Tip(b))
 Patch(b) == [repo |-> Repo, generation |-> b.generation, attempt |-> b.attempt,
              ref |-> "main", sha |-> Tip(b)]
-MemberKeys(b) == {[repo |-> Repo, pr |-> b.members[i], landed |-> Node(b,i)] : i \in DOMAIN b.members}
+MemberKeys(b) == {[repo |-> Repo, pr |-> b.members[i], head |-> PRHead(b.members[i]), landed |-> Node(b,i)] : i \in DOMAIN b.members}
 Build(b,i) == [tag |-> "building", plan |-> b, next |-> i]
 Stage(tag,b) == [tag |-> tag, plan |-> b]
 Intent(b) == [tag |-> "landing", plan |-> b, owed |-> Patch(b)]
@@ -52,8 +53,8 @@ B == lane.plan
 
 Start(context) ==
     /\ lane = Build(Plan(1,Root),1)
-    /\ git = [db |-> InitialGit, main |-> Root, refs |-> {}, green |-> {}]
-    /\ provider = [state |-> "ready", attempt |-> 0, closed |-> {}]
+    /\ git = [db |-> InitialGit, main |-> Root, refs |-> {}, green |-> {}, heads |-> [p \in PRs |-> PRHead(p)]]
+    /\ provider = [state |-> "ready", attempt |-> 0, inspected |-> {}, settled |-> {}]
     /\ other = context
     /\ audit = [moves |-> {}, rejected |-> {}]
 
@@ -143,24 +144,43 @@ Reconcile ==
                    ELSE Stage("retry-later",B)
        /\ provider' = [provider EXCEPT !.state = "ready"]
        /\ UNCHANGED <<git,other,audit>>
-ClosePR ==
+MoveMemberHead ==
+    /\ lane.tag \in {"testing","landing","settling"}
+    /\ git.heads = [p \in PRs |-> PRHead(p)]
+    /\ \E p \in PRs : git' = [git EXCEPT !.heads[p] = @+100]
+    /\ UNCHANGED <<lane,provider,other,audit>>
+ReadMemberHead ==
     /\ lane.tag = "settling"
-    /\ \E k \in lane.owed \ provider.closed :
-          provider' = [provider EXCEPT !.closed = @ \cup {k}]
+    /\ \E k \in lane.owed :
+        /\ ~\E o \in provider.inspected : o.key = k
+        /\ provider' = [provider EXCEPT !.inspected = @ \cup {[key |-> k, seen |-> git.heads[k.pr]]}]
     /\ UNCHANGED <<lane,git,other,audit>>
+\* Settlement addresses only the pinned SHA. The REST close endpoint
+\* takes a PR number and has no expected-head parameter.
 AckPR ==
     /\ lane.tag = "settling"
-    /\ \E k \in lane.owed \cap provider.closed :
-          lane' = [lane EXCEPT !.owed = @ \ {k}]
-    /\ UNCHANGED <<git,provider,other,audit>>
+    /\ \E o \in provider.inspected :
+        LET k == o.key
+            disposition == IF Mutation = "skip-head-check" THEN "close-as-landed"
+                           ELSE IF o.seen = k.head THEN "ack-pinned-sha" ELSE "keep-open-recheck"
+            receipt == [key |-> k, observed |-> o.seen, live |-> git.heads[k.pr], result |-> disposition]
+        IN /\ k \in lane.owed
+           /\ lane' = [lane EXCEPT !.owed = @ \ {k}]
+           /\ provider' = [provider EXCEPT !.settled = @ \cup {receipt}]
+    /\ UNCHANGED <<git,other,audit>>
+SafeSettlement == \A r \in provider.settled :
+    /\ (r.observed # r.key.head => r.result = "keep-open-recheck")
+    /\ (r.live # r.key.head => r.result # "close-as-landed")
+NoMovedSettlement == ~\E r \in provider.settled : r.result = "keep-open-recheck"
 Finish ==
     /\ lane.tag = "settling" /\ lane.owed = {}
     /\ lane' = Stage("done",B)
     /\ UNCHANGED <<git,provider,other,audit>>
 
 Drive == BuildOne \/ PushTrain \/ CIConcludes \/ ObserveGreen \/ Submit \/ ApplyPatch
-         \/ ApplyLateSquash \/ Reconcile \/ ClosePR \/ AckPR \/ Finish
+         \/ ApplyLateSquash \/ Reconcile \/ ReadMemberHead \/ AckPR \/ Finish
 RefNext == Drive \/ IndependentUpdate \/ LoseReply
+HeadSpec == Init /\ [][RefNext \/ MoveMemberHead]_vars /\ WF_vars(Drive)
 RefSpec == Init /\ [][RefNext]_vars /\ WF_vars(Drive)
 
 \* The oracle reads the actual Git objects and run identities. Prefix
@@ -177,7 +197,7 @@ P1 == \A e \in audit.moves :
 WholeTip == \A e \in audit.moves : e.after = Tip(e.plan) /\ Len(e.ids) = Len(e.plan.members)
 PreservesMain == \A e \in audit.moves : e.before \in Ancestors(git.db,e.after)
 ExpectedOldMain == \A e \in audit.moves : e.before = e.plan.base
-AllAcknowledged == lane.tag = "done" => MemberKeys(B) \subseteq provider.closed
+AllAcknowledged == lane.tag = "done" => MemberKeys(B) \subseteq {r.key : r \in provider.settled}
 Settles == <>(lane.tag = "done")
 NoRecoveredRebuild == ~(lane.tag = "done" /\ B.attempt = 2 /\ audit.rejected # {} /\ other.lost)
 
@@ -185,7 +205,7 @@ NoRecoveredRebuild == ~(lane.tag = "done" /\ B.attempt = 2 /\ audit.rejected # {
 \* holds its post-CAS send in volatile state. The design persists the key.
 Overlap == FALSE
 EnableOverlap == TRUE
-Delivery == INSTANCE Dispatch WITH Durable <- TRUE, Rolling <- Overlap, Fault <- Mutation,
+Delivery == INSTANCE Dispatch WITH Repository <- Repo, Durable <- TRUE, Rolling <- Overlap, Fault <- Mutation,
              journal <- lane, clients <- provider, service <- audit
 DeliverySpec == Delivery!Init /\ git = 0 /\ other = 0
                 /\ [][Delivery!Next /\ UNCHANGED <<git,other>>]_vars /\ Delivery!Fair
@@ -203,16 +223,21 @@ ChoiceSpec(initial,step) == initial /\ provider = 0 /\ git = 0 /\ other = 0 /\ a
 MovingSpec == ChoiceSpec(Choice!MovingInit,Choice!MovingNext)
 QueueSpec == ChoiceSpec(Choice!QueueInit,Choice!QueueNext)
 ExpirySpec == ChoiceSpec(Choice!ExpiryInit,Choice!ExpiryNext)
-NoticeSpec == ChoiceSpec(Choice!NoticeInit,Choice!NoticeNext)
+Messages == INSTANCE Marker WITH Repository <- Repo, Fault <- Mutation, EnabledNotices <- TRUE, book <- lane
+NoticeSpec == ChoiceSpec(Messages!Init,Messages!Next)
 P2Head == Choice!BoundEvidence
 P5Suffix == Choice!SuffixProgress
 P6Boundary == Choice!ExpiryCorrect
-P8Notice == Choice!Explained
+P8Notice == Messages!Explained
+AccurateNotice == Messages!Correct
+NoDuplicateMarkers == Messages!NoDuplicates
+NoTimeoutDuplicate == Messages!NoTimeoutDuplicate
 
+FreshReads == TRUE
 MonotoneReviews == TRUE
 ReversibleReviews == FALSE
 Review == INSTANCE ReviewGate WITH Sandwich <- TRUE, Fault <- Mutation,
-            MemberCount <- Len(Members), AppendOnly <- MonotoneReviews
+            MemberCount <- Len(Members), AppendOnly <- MonotoneReviews, FreshReads <- FreshReads
 ReviewInit == \E g \in Review!Starts :
     Start([wrote |-> FALSE, lost |-> FALSE, blockedAtIntent |-> FALSE, notices |-> {}, gate |-> g])
 Gate == other.gate
@@ -226,7 +251,8 @@ GateRead ==
     /\ \E g \in Review!Read(Gate,lane.tag = "landing") :
           other' = [other EXCEPT !.gate = g]
     /\ UNCHANGED <<lane,git,provider,audit>>
-ReviewNotice == Choice!NoticeFor(Gate.member, PRHead(Gate.member),"review-blocking")
+ReviewNotice == NoticeFor(Repo,Gate.member,PRHead(Gate.member),
+    IF Review!Agree(Gate) THEN "review-blocking" ELSE "review-unstable")
 RefuseReview ==
     /\ lane.tag = "landing" /\ provider.state = "ready" /\ Gate.pc = "refused"
     /\ lane' = [tag |-> "review-declined", plan |-> B, declined |-> ReviewNotice,
@@ -236,21 +262,26 @@ RefuseReview ==
     /\ UNCHANGED <<git,provider,other,audit>>
 PublishRefusal ==
     /\ lane.tag = "review-declined" /\ lane.declined \in lane.owed
-    /\ other' = [other EXCEPT !.notices = Choice!PublishNotice(@,lane.declined)]
+    /\ other' = [other EXCEPT !.notices = IF @ = {} THEN {Comment(1,Repo,Gate.member,{lane.declined})}
+                                   ELSE PatchComment(@,Oldest(@),{lane.declined})]
     /\ UNCHANGED <<lane,git,provider,audit>>
 ReleaseRefusal ==
     /\ lane.tag = "review-declined"
-    /\ (lane.owed = {} \/ \E v \in other.notices : v.body = lane.declined)
+    /\ (lane.owed = {} \/ \E v \in other.notices : lane.declined \in v.body)
     /\ lane' = [lane EXCEPT !.tag = "released", !.owed = {}]
     /\ UNCHANGED <<git,provider,other,audit>>
 Explain == RefuseReview \/ PublishRefusal \/ ReleaseRefusal
 RecordReviewIntent ==
     /\ (Mutation # "early-read" \/ Gate.pc = "approved")
     /\ RecordGreen([other EXCEPT !.blockedAtIntent = Review!Blocked(Gate)])
+ApprovedSubmit == Gate.pc = "approved" /\ Mutation # "disable-submit" /\ Submit
 ReviewNext == BuildOne \/ PushTrain \/ CIConcludes \/ RecordReviewIntent
-    \/ Explain \/ GateRead \/ GateChange \/ (Submit /\ Gate.pc = "approved") \/ ApplyPatch
-ReviewSpec == ReviewInit /\ [][ReviewNext]_vars /\ WF_vars(Explain)
+    \/ Explain \/ GateRead \/ GateChange \/ ApprovedSubmit \/ ApplyPatch
+ReviewSpec == ReviewInit /\ [][ReviewNext]_vars /\ WF_vars(Explain) /\ WF_vars(ApprovedSubmit) /\ WF_vars(ApplyPatch)
 Published == audit.moves # {}
+ApprovedLands == (lane.tag = "landing" /\ Gate.pc = "approved") ~> Published
+P7Observed == Published => \A pr \in PRs : \E sample \in Gate.evidence :
+    sample.pr = pr /\ sample.equal /\ ~sample.requested /\ ~Review!Objection(sample.rows,PRHead(pr))
 P7Snapshot == Published => Gate.sampleClear
 P7Ordered == Published /\ other.blockedAtIntent /\ Review!Blocked(Gate) => Gate.ordered
 P7ExactCollection == Published => Gate.coherent
@@ -260,7 +291,11 @@ NoSecondReadChange == ~(Published /\ Review!Blocked(Gate) /\ Gate.interval = "se
 NoEarlierMemberChange == ~(Published /\ Review!Blocked(Gate) /\ Gate.interval = "later-member")
 RefusalSettles == (Gate.pc = "refused" /\ lane.tag = "landing") ~> (lane.tag = "released")
 P8Review == lane.tag = "released" =>
-              Cardinality({v \in other.notices : v.body = ReviewNotice}) = 1
+              \E c \in other.notices : /\ c.repo = Repo /\ c.pr = Gate.member
+                 /\ \E n \in c.body : /\ n.repo = Repo /\ n.pr = c.pr /\ n.head = PRHead(c.pr)
+                                    /\ IF Gate.left # Gate.right THEN n.reason = "review-unstable"
+                                       ELSE n.reason = "review-blocking"
+                                            /\ (Gate.reqSample \/ Review!Objection(Gate.left,n.head))
 P5Review == lane.tag = "released" => lane.fifo = SelectSeq(Members,LAMBDA p : p # Gate.observed)
 NoUnstableRefusal == ~(lane.tag = "released" /\ lane.detail = "unstable reads")
 

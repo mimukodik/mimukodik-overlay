@@ -1,5 +1,7 @@
 # Step 2c · whole-train publication and queue rules
 
+Historical results at `b4993ad`. The [Step 2e results](STEP-2E.md) supersede the overlapping migration, ideal notice receiver and REST freshness assumptions.
+
 **Corrected expectation.** The brief was wrong to predict rejection after every independent advance of main. The accepted contract is fast-forward ancestry. A queue move must publish the tested tip, preserve main's earlier history and land exactly the tested member trees. Both commit forms pass. The two traces below are allowed behavior. Exact equality to the build base is a diagnostic comparison outside P1–P8. [Design and API contract](DESIGN.md)
 
 | Step in each nine-action trace | Squash chain | Merge chain |

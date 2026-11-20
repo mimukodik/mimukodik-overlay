@@ -1,20 +1,20 @@
 # Rules a PR author can check
 
-| Rule | What the author can check |
+| Rule | What I can check |
 |---|---|
-| P1 | My landed commit has the planned parents and exactly my prefix tree from the train whose specific tip passed CI. |
-| P2 | The evidence used to admit or land my change belongs to the requested check on my PR at its exact head revision. |
-| P3 | Once services recover, my reservation gets its own land job, its completion releases that reservation, and the release gets its own follow-up queue check. Duplicate deliveries have one logical effect. |
-| P4 | Once dependencies recover and scheduled checks run, my particular reservation releases. An intentional manual stop must show the reason, preserve its evidence and identify who can release it. The redesign promises automatic release of a dead holder. |
-| P5 | Every still-eligible, unfinished head in my train stays runnable in FIFO and can be selected again, or receives a disposition justified by current evidence for that head. |
+| P1 | My landed commit has the planned parents and exactly my prefix tree from the train whose specific tip passed CI. The queue's update preserves all history then reachable from main. |
+| P2 | The evidence for admitting or landing my change belongs to the requested check on my PR at its pinned head. |
+| P3 | Once services recover, the queue services my reservation once and moves on to check for more work. A redelivery cannot lose or duplicate that work. |
+| P4 | Once dependencies recover and scheduled checks run, my reservation releases even if its worker died. If an operator must intervene, I can see the reservation, reason, evidence and who can resume it. |
+| P5 | Every still-eligible, unfinished head in my train stays runnable in FIFO and can be selected again, or receives a disposition justified by evidence for that head. |
 | P6 | Once the queue observes my hold removed, the old hold cannot exclude my otherwise eligible head from selection. Lane availability, capacity and FIFO still apply. |
-| P7 | A PR with a blocking GitHub review does not land, subject to the explicitly stated observation window. |
-| P8 | When the queue declines my PR, I receive one notice for that head and reason. The notice tells me whether my PR conflicts with main, a review blocks it, my head lacks an accepted verdict, or my PR is on hold. |
+| P7 | The queue publishes my pinned head only if the evidence it observed for me clears its review policy. Once my train is approved and remains otherwise eligible, fair processing publishes the tested tip. Only GitHub-side required reviews can make the review condition a fact about GitHub at publication. |
+| P8 | If the queue declines my PR, I can read the head and actual reason on its marker comment. After racing writes settle, the next successful queue tick leaves one marker on that PR. If I push a new head after the build, the queue never closes it claiming that head landed. |
 
-P1 applies when the provider updates the target. A later diagnosis of an untested commit is observable independently of whether the queue reports success. The new CI workloads allow a rerun to replace a green verdict between the outer and inner checks. Verdicts for a different tip do not qualify.
+For P1 and P2, retain the prefix manifest and links to the exact qualifying runs, head revisions and resulting commits. P1 measures the queue's effective update of main. Whether a run remains the qualifying result until that instant is a separate provider premise. P3 and P4 assume fair service, recovery of dependencies and eventually definitive external outcomes. For a manual STOP the authorized operator must act. Exposing those receipts and the recovery contact is an implementation obligation.
 
-The operational requirement behind P2 is to retain the operation and subject of every saved answer, including the head for CI. P3 and P4 assume a functioning periodic reader and eventually definitive external outcomes. Manual recovery additionally requires an authorized operator to act. P6's six-hour deferral is fresh before age 21,600 seconds and expired at that age.
+P5 needs the recorded FIFO, pinned heads and per-head dispositions. P6 applies at the next otherwise eligible decision after observation. A six-hour deferral is fresh before age 21,600 seconds and expired at that age.
 
-P7 covers each pinned PR at its own last coherent snapshot. A blocking change after that PR's middle details read and before the provider moves main can still land. Equality of both complete review collections justifies that instant under append-only reviews with irreversible dismissals. Earlier members remain exposed while later members are checked. The current details-first gate has a wider bound beginning with its first read.
+**P7 is observation-based.** With complete, linearizable REST reads (`FreshReads = TRUE`) and append-only decisive rows apart from irreversible dismissals, equal review collections establish what held at each member's middle details read. The exposure window begins immediately after that read and ends at the effective ref move. Stale pages or stale details can hide a blocker already present at the middle read. Keep the per-member evidence and effective publication receipt. [Review controls and counterexamples](STEP-2E.md)
 
-P8 counts one author-visible notice for each distinct (PR, head, reason), including after a lost publication receipt. Two different reasons on one head have distinct keys. An unresolved review collection can report that the review gate could not get a stable decision. [Step 2c results and mutations](STEP-2C.md)
+**P8 counts visible records.** One marker can show several heads and several reasons for the same head. A temporary duplicate is observable after concurrent creation or a lost response. Notification delivery and read receipts are outside the guarantee. The marker distinguishes conflict, blocking review, unstable review evidence, missing accepted verdict and hold. [PR text and update timing](DESIGN.md#what-the-pr-author-sees)

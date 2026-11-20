@@ -1,5 +1,5 @@
 ------------------------------- MODULE Queue -------------------------------
-EXTENDS Naturals, Sequences
+EXTENDS QueueIdentity, Sequences
 
 CONSTANTS Workload, Keys, Recovery, DurableDispatch, ResumeTrain, CurrentErrors,
           Reap, BoundTrainCI, SavedWindowOnly
@@ -624,7 +624,7 @@ HeadReplaySpec == HeadReplayInit /\ [][HeadReplayNext]_vars
 \* holds its post-CAS send in volatile state. The design persists the key.
 Overlap == FALSE
 EnableOverlap == TRUE
-Delivery == INSTANCE Dispatch WITH Durable <- DurableDispatch, Rolling <- Overlap, Fault <- Workload,
+Delivery == INSTANCE Dispatch WITH Repository <- "current-repo", Durable <- DurableDispatch, Rolling <- Overlap, Fault <- Workload,
              journal <- lane, clients <- tick, service <- history
 DeliverySpec == Delivery!Init /\ land = 0 /\ gh = 0 /\ cache = 0 /\ env = 0
                 /\ [][Delivery!Next /\ UNCHANGED <<land,gh,cache,env>>]_vars /\ Delivery!Fair
@@ -639,14 +639,18 @@ ChoiceSpec(initial,step) == initial /\ tick = 0 /\ land = 0 /\ gh = 0 /\ cache =
     /\ WF_vars(step /\ UNCHANGED <<tick,land,gh,cache,env,history>>)
 QueueSpec == ChoiceSpec(Choice!QueueInit,Choice!QueueNext)
 ExpirySpec == ChoiceSpec(Choice!ExpiryInit,Choice!ExpiryNext)
-NoticeSpec == ChoiceSpec(Choice!NoticeInit,Choice!NoticeNext)
+Messages == INSTANCE Marker WITH Repository <- "current-repo", Fault <- Workload, EnabledNotices <- FALSE, book <- lane
+NoticeSpec == ChoiceSpec(Messages!Init,Messages!Next)
 P5Suffix == Choice!SuffixProgress
 NoOmission == Choice!NoSkippedSuffix
 P6Boundary == Choice!ExpiryCorrect
-P8Notice == Choice!Explained
+P8Notice == Messages!Explained
+AccurateNotice == Messages!Correct
+NoDuplicateMarkers == Messages!NoDuplicates
+NoTimeoutDuplicate == Messages!NoTimeoutDuplicate
 
 CurrentReview == INSTANCE ReviewGate WITH Sandwich <- FALSE, Fault <- Workload,
-                   MemberCount <- 1, AppendOnly <- TRUE
+                   MemberCount <- 1, AppendOnly <- TRUE, FreshReads <- TRUE
 ReviewInit == tick \in CurrentReview!Starts /\ land = "read" /\ lane = 0 /\ gh = 0
               /\ env = 0 /\ cache = 0 /\ history = 0
 ReviewNext ==

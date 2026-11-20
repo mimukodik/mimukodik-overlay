@@ -25,7 +25,7 @@ def run(config, timeout, graph):
     out = ROOT / "out" / (config.stem + stamp.strftime("-%Y%m%dT%H%M%S%fZ"))
     out.mkdir()
     prefix = config.stem.split("-", 1)[0]
-    module = prefix if prefix in {"Design", "ReviewSnapshot"} else "Queue"
+    module = prefix if prefix in {"Design", "ReviewSnapshot", "Lifecycle", "Lanes", "Cutover"} else "Queue"
     if timeout is None:
         timeout = 600 if module == "Design" else 120
     source = module + ".tla"
@@ -36,8 +36,18 @@ def run(config, timeout, graph):
         r"^(?:SPECIFICATION Spec|NEXT WitnessNext)$", config.read_text(), re.M
     ):
         module_path = ROOT / "step2b" / source
-    instances = re.findall(r"^\w+ == INSTANCE (\w+)", module_path.read_text(), re.M)
-    dependencies = [ROOT / (name + ".tla") for name in sorted(set(instances))]
+    dependencies = []
+    pending = [module_path]
+    while pending:
+        body = pending.pop().read_text()
+        names = re.findall(r"^\w+ == INSTANCE (\w+)", body, re.M)
+        for imports in re.findall(r"^EXTENDS (.+)$", body, re.M):
+            names.extend(n.strip() for n in imports.split(","))
+        for name in names:
+            path = ROOT / (name + ".tla")
+            if path.is_file() and path not in dependencies:
+                dependencies.append(path)
+                pending.append(path)
     for path in (config, module_path, ROOT / "run.py", *dependencies):
         shutil.copyfile(path, out / path.name)
     classpath = os.pathsep.join(str(ROOT / "tools" / jar) for jar in PINS)

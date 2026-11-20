@@ -1,12 +1,12 @@
 ----------------------------- MODULE Dispatch ------------------------------
-EXTENDS Naturals, FiniteSets
-CONSTANTS Durable, Rolling, Fault
+EXTENDS QueueIdentity, FiniteSets
+CONSTANTS Durable, Rolling, Fault, Repository
 VARIABLES journal, clients, service
 state == <<journal,clients,service>>
 Actors == 1..2
 Jobs == {"start","wake"}
-Keys == (1..2) \X Jobs
-Key(g,kind) == <<g,kind>>
+Key(g,kind) == DeliveryId(Repository,g,kind)
+Keys == {Key(g,kind) : g \in 1..2, kind \in Jobs}
 Idle == [pc |-> "idle", key |-> <<0,"">>, rev |-> 0]
 Old(w) == Rolling /\ w = 1
 Legacy == [format |-> 1, rev |-> 1, gen |-> 1, phase |-> "reserved"]
@@ -89,7 +89,7 @@ Observe(w) ==
 Ack(w) ==
     LET a == clients[w]
         debts == Pending \cup service.volatile
-        aliases == {k \in debts : k[2] = a.key[2]}
+        aliases == {k \in debts : k[3] = a.key[3]}
         unsafe == Fault = "stale-ack" \/ (Fault = "legacy-ack" /\ Old(w))
         target == IF unsafe /\ aliases # {} THEN CHOOSE k \in aliases : TRUE
                   ELSE a.key

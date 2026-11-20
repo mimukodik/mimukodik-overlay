@@ -1,17 +1,17 @@
 ---------------------------- MODULE ReviewGate ----------------------------
 EXTENDS Naturals, Sequences
-CONSTANTS Sandwich, Fault, MemberCount, AppendOnly
+CONSTANTS Sandwich, Fault, MemberCount, AppendOnly, FreshReads
 
-Row(i,user,status) == [id |-> i, state |-> status, commit_id |-> 1, user |-> user, submitted_at |-> i]
+Row(i,user,status,head) == [id |-> i, state |-> status, commit_id |-> head, user |-> user, submitted_at |-> i]
 Statuses == {"APPROVED","CHANGES_REQUESTED"}
-Objection(rows) == \E i \in DOMAIN rows :
-    /\ rows[i].state = "CHANGES_REQUESTED"
-    /\ \A j \in (i+1)..Len(rows) : rows[j].user # rows[i].user
-Blocked(s) == s.request \/ Objection(s.rows)
+Objection(rows,head) == \E i \in DOMAIN rows :
+    /\ rows[i].commit_id = head /\ rows[i].state = "CHANGES_REQUESTED"
+    /\ \A j \in (i+1)..Len(rows) : rows[j].user # rows[i].user \/ rows[j].commit_id # head
+Blocked(s) == s.request \/ Objection(s.rows,s.observed)
 FirstStep == IF Sandwich THEN "left" ELSE "details"
-Starts == {[pc |-> FirstStep, member |-> 1, observed |-> p, rows |-> <<Row(1,1,status)>>,
+Starts == {[pc |-> FirstStep, member |-> 1, observed |-> p, rows |-> <<Row(1,1,status,p)>>,
             request |-> FALSE, editedRequest |-> FALSE, left |-> <<>>, right |-> <<>>,
-            reqSample |-> FALSE, sampleClear |-> FALSE, ordered |-> FALSE, detailRows |-> <<>>, coherent |-> TRUE,
+            reqSample |-> FALSE, sampleClear |-> FALSE, ordered |-> FALSE, detailRows |-> <<>>, coherent |-> TRUE, evidence |-> {},
             sampled |-> FALSE, changedSince |-> FALSE,
             everClear |-> status = "APPROVED", interval |-> "none", tries |-> 1] :
             p \in 1..MemberCount, status \in Statuses}
@@ -35,20 +35,28 @@ Agree(s) == IF Fault = "ids-only"
 Compare(s) ==
     LET matches == ~Sandwich \/ Fault = "omit-second" \/ Agree(s)
         rows == IF Sandwich THEN s.left ELSE s.right
+        receipt == [pr |-> s.member, requested |-> s.reqSample, rows |-> rows, equal |-> s.left = s.right]
         finished == s.member = MemberCount
     IN IF ~matches THEN
             IF s.tries = 2 THEN [s EXCEPT !.pc = "refused"]
             ELSE [s EXCEPT !.tries = @+1, !.pc = FirstStep, !.left = <<>>, !.right = <<>>]
-       ELSE IF s.reqSample \/ Objection(rows) THEN [s EXCEPT !.pc = "refused"]
-       ELSE IF finished THEN [s EXCEPT !.pc = "approved", !.coherent = @ /\ rows = s.detailRows]
-       ELSE [s EXCEPT !.coherent = @ /\ rows = s.detailRows, !.member = @+1, !.pc = FirstStep, !.tries = 1, !.left = <<>>, !.right = <<>>]
+       ELSE IF s.reqSample \/ Objection(IF Fault = "ignore-review-head"
+                                     THEN [i \in DOMAIN rows |-> [rows[i] EXCEPT !.commit_id = s.member]]
+                                     ELSE rows,s.member) THEN [s EXCEPT !.pc = "refused"]
+       ELSE IF finished THEN [s EXCEPT !.pc = "approved", !.evidence = @ \cup {receipt}, !.coherent = @ /\ rows = s.detailRows]
+       ELSE [s EXCEPT !.evidence = @ \cup {receipt}, !.coherent = @ /\ rows = s.detailRows, !.member = @+1, !.pc = FirstStep, !.tries = 1, !.left = <<>>, !.right = <<>>]
 Read(s,intent) ==
-    CASE s.pc \in {"left","right"} -> {ReadPage(s,s.pc)}
-      [] s.pc = "details" -> {ReadDetails(s,intent)}
+    CASE s.pc = "right" /\ ~FreshReads /\ Fault \in {"none","stale-page"} ->
+            {ReadPage(s,s.pc), [ReadPage([s EXCEPT !.rows = s.left],s.pc) EXCEPT !.rows = s.rows]}
+      [] s.pc \in {"left","right"} -> {ReadPage(s,s.pc)}
+      [] s.pc = "details" -> {ReadDetails(s,intent)} \cup
+             (IF ~FreshReads /\ Fault \in {"none","stale-details"}
+              THEN {[ReadDetails(s,intent) EXCEPT !.reqSample = FALSE]} ELSE {})
       [] s.pc = "compare" -> {Compare(s)}
       [] OTHER -> {}
 Edits(s) ==
-    (IF Len(s.rows) < 2 THEN {[s EXCEPT !.rows = Append(@,Row(2,user,status))] : user \in 1..2, status \in Statuses}
+    (IF Len(s.rows) < 2 THEN {[s EXCEPT !.rows = Append(@,Row(2,user,status,head))] :
+         user \in 1..2, status \in Statuses, head \in {0,s.observed}}
      ELSE {})
     \cup {[s EXCEPT !.rows[i].state = "DISMISSED"] :
               i \in {j \in DOMAIN s.rows : s.rows[j].state # "DISMISSED"}}

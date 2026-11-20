@@ -65,43 +65,4 @@ ExpiryNext ==
        /\ book' = [book EXCEPT !.pc = "done", !.selected = ~(same /\ fresh)]
 ExpiryCorrect == book.pc = "done" =>
     (book.selected = (book.head # 1 \/ book.digest # "old" \/ book.age \in {21600,21601}))
-
-Inputs(r) == [conflict |-> r = "conflict", objection |-> r = "review-blocking",
-              accepted |-> r # "no-accepted-verdict", hold |-> r = "hold"]
-Why(i) == CASE i.conflict -> "conflict" [] i.objection -> "review-blocking"
-            [] ~i.accepted -> "no-accepted-verdict" [] i.hold -> "hold" [] OTHER -> "clear"
-NoticeInit == book \in {[scan |-> 1, pr |-> p, head |-> 1, inputs |-> Inputs(r),
-                      owed |-> {}, visible |-> {}, declines |-> {}, sends |-> {}, lost |-> FALSE] :
-                      p \in 1..2, r \in Reasons}
-NoticeFor(p,h,r) == [pr |-> p, head |-> h, reason |-> r]
-Notice == NoticeFor(book.pr,book.head,Why(book.inputs))
-NoticeKey(n) == IF Fault = "key-without-head" THEN <<n.pr,n.reason>> ELSE <<n.pr,n.head,n.reason>>
-Decline ==
-    /\ book.scan \in {1,2,3,5} /\ Why(book.inputs) \in Reasons
-    /\ book' = [book EXCEPT !.scan = @+1, !.declines = @ \cup {Notice},
-                !.owed = IF Modern /\ Fault # "drop-notice" THEN @ \cup {Notice} ELSE @,
-                !.head = IF book.scan = 2 THEN 2 ELSE @]
-ChangeReason ==
-    /\ book.scan = 4
-    /\ \E r \in Reasons : book' = [book EXCEPT !.inputs = Inputs(r), !.scan = 5]
-PublishNotice(visible,n) ==
-    LET key == NoticeKey(n)
-        old == {v \in visible : v.key = key}
-    IN IF old = {} \/ Fault = "append-notice"
-       THEN visible \cup {[key |-> key, body |-> n, copy |-> Cardinality(old)+1]}
-       ELSE visible
-Deliver ==
-    \E n \in book.owed :
-       /\ n \notin book.sends
-       /\ book' = [book EXCEPT !.visible = PublishNotice(@,n), !.sends = @ \cup {n}]
-Confirm ==
-    \E n \in book.owed \cap book.sends :
-        book' = [book EXCEPT !.owed = @ \ {n}]
-LoseReceipt ==
-    /\ ~book.lost /\ book.sends \cap book.owed # {}
-    /\ \E n \in book.sends \cap book.owed :
-        book' = [book EXCEPT !.sends = @ \ {n}, !.lost = TRUE]
-NoticeNext == LoseReceipt \/ Decline \/ ChangeReason \/ Deliver \/ Confirm
-Once == \A n \in book.declines : Cardinality({v \in book.visible : v.body = n}) = 1
-Explained == <>(book.scan = 6 /\ book.owed = {} /\ Once)
 =============================================================================
