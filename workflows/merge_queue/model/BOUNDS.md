@@ -42,3 +42,7 @@ The source comparison uses the three named Git revisions. The four original Pyth
 Install the pinned jars beside [tools/VERSIONS.md](tools/VERSIONS.md). From this directory run `python3 run.py` for the whole matrix, or `python3 run.py Base-Replay.cfg` for one check. Use `--graph` to retain the explored state graph, or `--timeout 120` to set a per-run limit. A runner lock serializes local invocations.
 
 Each invocation writes its copied inputs, TLC log and any JSON counterexample under ignored `out/`. Exit 0 means the search completed with the configured rule satisfied, 12 denotes an invariant counterexample, and 13 denotes a temporal counterexample. A multi-config invocation runs all requested searches and returns its first nonzero exit. [cost.log](cost.log) records every TLC run, including preliminary tool or specification errors. The final matrix uses module SHA-256 `21206ab775d93f9bdefb13df4621a9a06a0058b5ff46419ec391a8208f5fb707`.
+
+## Step 2b qualification
+
+The results above refer to the historical model hashes. The strengthened P1 observes the actual applied parent, the ordered prefix tree and the CI verdict for the exact train tip. Current and redesign workloads now include an independent target advance during landing. Both can violate P1 with ordinary head-pinned provider semantics. The full configuration matrix and the status of later priorities are in the [Step 2b results](STEP-2B.md).

@@ -1,5 +1,7 @@
 # From queue code to model actions
 
+The Step 1 mapping below describes `9da1cfe`. Step 2b adds a provider commit/tree observation, an independent target update and a changing CI verdict to the P1 workloads. [Updated model and receipts](STEP-2B.md)
+
 Paths below are relative to `workflows/merge_queue/`. Each row names the source revision. For example, `git show e0e8b5f4:workflows/merge_queue/effects.py | nl -ba` displays the exact lines for the retry classifier.
 
 | Revision | Checkpoint lookup | Land replay |

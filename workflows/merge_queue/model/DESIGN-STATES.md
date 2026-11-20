@@ -1,5 +1,7 @@
 # Checking the redesigned lane
 
+The tables below describe Step 2 at `6daddc9`. Step 2b splits T6 submission from provider application, models an independent target write, and finds a P1 counterexample. [Updated model and receipts](STEP-2B.md)
+
 [Design.tla](Design.tla) implements the numbered transitions in [DESIGN.md](DESIGN.md). All passing configs check P1–P6 and the decision and shape invariants. Only the five reachability configs select the order-restricted `WitnessNext`.
 
 ## State and transition map

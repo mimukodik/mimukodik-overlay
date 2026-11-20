@@ -21,7 +21,7 @@ HeldPRs == IF gh.labelEdit = 1 THEN {1} ELSE {}
 InputDigest(p) == <<IF p \in HeldPRs THEN "hold" ELSE "clear",
                     IF p = 1 THEN gh.titleRevision ELSE 0>>
 Manual == Workload = "manual"
-Build == Workload \in {"build", "recover", "dead"}
+Build == Workload \in {"build", "recover", "dead", "landing-parent", "landing-ci", "landing-tip"}
 TickEntry == IF Scan THEN "list" ELSE IF Manual THEN "manual" ELSE "idle"
 TickLocal == [pc |-> TickEntry, pos |-> 0, i |-> 1, inputs |-> {}, seen |-> {}, settings |-> FALSE,
               action |-> "none", listed |-> {}, now |-> 0, digests |-> NoDigests]
@@ -49,7 +49,7 @@ Init ==
                verified |-> {}, retry |-> {}, refusals |-> {}, historical |-> FALSE, fifo |-> StartingMembers,
                refDone |-> {}, mergeDone |-> {}, intent |-> {}, owner |-> "old",
                pending |-> {}, terminal |-> IF Workload = "scan" THEN "refused" ELSE "none"]
-    /\ gh \in {[main |-> 0, refs |-> EmptyRefs, labelEdit |-> 0, titleRevision |-> 0, merged |-> {},
+    /\ gh \in {[main |-> 0, trees |-> [c \in 0..5 |-> <<c>>], refs |-> EmptyRefs, labelEdit |-> 0, titleRevision |-> 0, merged |-> {},
                 status |-> {}, greenRuns |-> GreenHeads, greenTip |-> color] : color \in IF Build THEN {TRUE} ELSE BOOLEAN}
     /\ cache = {}
     /\ env = [now |-> 0, crashed |-> FALSE, again |-> FALSE, version |-> IF Build \/ Keys = "roll" THEN "old" ELSE "current",
@@ -324,18 +324,27 @@ ExistingMerge ==
        /\ land' = [land EXCEPT !.pc = "complete",
                    !.terminal = IF retry THEN "retry" ELSE "refused"]
        /\ UNCHANGED <<tick,lane,gh,cache,env,history>>
+\* Commit IDs 1..4 name the unique squash of each pinned PR head. 0 and
+\* 5 name the initial and external main commits. A tree is ordered content.
+OrderedPrefix(t,p) == SelectSeq(<<1,2,3,4>>, LAMBDA q : q \in t[3] /\ q < p)
+PinnedParent(t,p) == LET prior == OrderedPrefix(t,p)
+                     IN IF prior = <<>> THEN t[1] ELSE prior[Len(prior)]
+PinnedTree(t,p) == gh.trees[t[1]] \o Append(OrderedPrefix(t,p),p)
+ReportedTip(t) == IF Workload = "landing-tip" THEN [t EXCEPT ![1] = 5] ELSE t
+SkipInnerCI == FALSE
+Enabled == TRUE
 PublishTrain ==
     /\ land.pc = "publish"
     /\ lane' = [lane EXCEPT !.branch = Branch, !.base = land.base, !.trained = land.active]
     /\ gh' = [gh EXCEPT !.greenRuns = IF gh.greenTip
-                        THEN @ \cup {<<land.base,Branch,land.active>>} ELSE @]
+                        THEN @ \cup {ReportedTip(<<land.base,Branch,land.active>>)} ELSE @]
     /\ land' = LandGoto("test")
     /\ UNCHANGED <<tick,cache,env,history>>
 
 \* Evidence is indexed by the tested integrated tree (base, branch and ordered
 \* member set). The CI service can report a different tree if queried for it.
 Tree == <<lane.base,lane.branch,lane.trained>>
-QueryTree == IF BoundTrainCI THEN Tree ELSE HeadRev(4)
+QueryTree == IF BoundTrainCI THEN ReportedTip(Tree) ELSE HeadRev(4)
 SquashSubject == <<Tree,HeadRev(First(land.todo))>>
 SquashHit == Lookup("land",land.pos,"merge-attempt",SquashSubject)
 TrainGate ==
@@ -380,7 +389,7 @@ MergeCheck ==
            prefix == Prefix(p)
            parent == IF prefix = <<>> THEN lane.base ELSE prefix[Len(prefix)]
        IN land' = LandGoto(IF p \in gh.merged /\ p \in lane.intent THEN "verify"
-                           ELSE IF QueryTree \in gh.greenRuns /\ gh.main = parent
+                           ELSE IF (SkipInnerCI \/ QueryTree \in gh.greenRuns) /\ gh.main = parent
                            THEN "plan" ELSE "complete")
     /\ UNCHANGED <<tick,lane,gh,cache,env,history>>
 PriorSquash ==
@@ -397,13 +406,18 @@ PlanSquash ==
 Squash ==
     LET p == First(land.todo)
     IN /\ land.pc = "squash" /\ p \in lane.intent
-       /\ gh' = [gh EXCEPT !.merged = @ \cup {p}, !.main = p]
-       /\ history' = [history EXCEPT !.landed = @ \cup {<<p,gh.merged \cup {p}>>}]
+       /\ gh' = [gh EXCEPT !.merged = @ \cup {p}, !.main = p,
+                         !.trees[p] = Append(gh.trees[gh.main],p)]
+       /\ history' = [history EXCEPT !.landed = @ \cup {[pr |-> p, tip |-> Tree, parent |-> gh.main,
+                         tree |-> Append(gh.trees[gh.main],p),
+                         greenTips |-> {t \in gh.greenRuns : Len(t) = 3}]}]
        /\ land' = LandGoto("verify")
        /\ UNCHANGED <<tick,lane,cache,env>>
+MatchingSquash(p) == \E e \in history.landed :
+    e.pr = p /\ e.tip = Tree /\ e.parent = PinnedParent(Tree,p) /\ e.tree = PinnedTree(Tree,p)
 Verify ==
     LET p == First(land.todo)
-    IN /\ land.pc = "verify" /\ p \in gh.merged
+    IN /\ land.pc = "verify" /\ p \in gh.merged /\ MatchingSquash(p)
        /\ lane' = [lane EXCEPT !.verified = @ \cup {p}]
        /\ land' = LandGoto("save-squash")
        /\ UNCHANGED <<tick,gh,cache,env,history>>
@@ -536,16 +550,25 @@ LandStep == ResumeLand \/ LandEntry \/ CheckMember \/ RecordInputs \/ SaveInitia
             \/ PublishTrain \/ TrainGate \/ PrecheckMember \/ ReturnPrecheck \/ FinishChangedMember \/ MergeCheck \/ PriorSquash \/ PlanSquash \/ Squash \/ Verify
             \/ SaveSquash \/ RetryFinish \/ ReconcileSquash \/ Complete \/ PostStatus \/ CleanRef
             \/ ReadyRelease \/ Release \/ Wake \/ Takeover
-Next == TickStep \/ LandStep \/ FinishOld \/ DeliverIntent \/ Claim \/ Expire
+OutsideMain ==
+    /\ Workload = "landing-parent" /\ land.pc \in {"test","precheck","merge-check","plan","squash"}
+    /\ gh.main # 5 /\ gh.trees[5] = <<5>>
+    /\ gh' = [gh EXCEPT !.main = 5, !.trees[5] = Append(gh.trees[gh.main],5)]
+    /\ UNCHANGED <<tick,land,lane,cache,env,history>>
+ChangedVerdict ==
+    /\ Workload = "landing-ci" /\ land.pc = "merge-check" /\ Tree \in gh.greenRuns
+    /\ gh' = [gh EXCEPT !.greenRuns = @ \ {Tree}]
+    /\ UNCHANGED <<tick,land,lane,cache,env,history>>
+Next == OutsideMain \/ ChangedVerdict \/ TickStep \/ LandStep \/ FinishOld \/ DeliverIntent \/ Claim \/ Expire
         \/ CrashTick \/ CrashLand \/ OtherTick \/ StorageFailure \/ StatusError
         \/ EditHold \/ EditTitle \/ ReachExpiry \/ ScheduledTick \/ OwnerEnds \/ MarkStopped \/ ForeignTick \/ RecoveryTick
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(TickStep) /\ WF_vars(LandStep)
         /\ WF_vars(FinishOld) /\ WF_vars(Claim) /\ WF_vars(Expire)
         /\ WF_vars(DeliverIntent) /\ WF_vars(MarkStopped) /\ WF_vars(RecoveryTick)
-P1 == \A entry \in history.landed :
-         \E t \in {tree \in gh.greenRuns : Len(tree) = 3} :
-            entry[1] \in t[3] /\ entry[2] \subseteq t[3]
+P1 == \A e \in history.landed :
+    /\ e.tip \in e.greenTips /\ e.pr \in e.tip[3]
+    /\ e.parent = PinnedParent(e.tip,e.pr) /\ e.tree = PinnedTree(e.tip,e.pr)
 P2 == history.lastSource = history.lastAsk
 P3 == \A d \in {"land","tick","release"} : (d \in history.requested) ~> (d \in history.sent)
 Reserved == lane.holder \in {"finishing","starting","running","stopped"}

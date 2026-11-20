@@ -74,3 +74,7 @@ At admission and at each land authorization, fetch the PR's current requested us
 ## Implementation boundary
 
 Reuse `identity`, `gate_coverage`, `verdict`, `input_digest`, `combined_tree` and `landed_matches` from `logic.py`. Keep the typed dispositions and effect-plan pins from `domain.py`. Adapt `Journal.resolution`, `reconcile`, `squashes` and `verify` in `effects.py` to operate on the phase-owned journal. Parameterize the client and repository paths in `github.py`, add review pagination and push-run filtering. At `e0e8b5f4`, `engine.checkpoint_key(label, *inputs)`, `train_scope` and `landing_scope` bind a saved answer to the operation and its inputs. Keep those subjects, add the reader digest and observation ID, and keep the resulting read key separate from the cross-version effect key. The handler in `engine.py` dispatches on the persisted phase. Keep the one-hour bound from `Queue.test` as an absolute deadline in Testing. A restart keeps that deadline. FIFO selection, webhook entry and the `*/30` backstop use this same record.
+
+## Step 2b decision required
+
+Exact-parent landing is blocked under concurrent writes to the target. T6 checks the parent locally and T7 can detect an unexpected applied commit. The merge operation itself needs an atomic expected-target condition or an enforceable guarantee that every target writer is serialized through this lane. The existing design supplies neither guarantee for an independent writer. P1 applies to the commit already on main. [Step 2b results](STEP-2B.md)

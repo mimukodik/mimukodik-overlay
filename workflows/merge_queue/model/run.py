@@ -24,7 +24,8 @@ def run(config, timeout, graph):
     stamp = datetime.datetime.now(datetime.timezone.utc)
     out = ROOT / "out" / (config.stem + stamp.strftime("-%Y%m%dT%H%M%S%fZ"))
     out.mkdir()
-    module = "Design" if config.name.startswith("Design-") else "Queue"
+    prefix = config.stem.split("-", 1)[0]
+    module = prefix if prefix in {"Design", "ReviewSnapshot"} else "Queue"
     if timeout is None:
         timeout = 600 if module == "Design" else 120
     source = module + ".tla"

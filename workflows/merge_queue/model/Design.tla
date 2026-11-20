@@ -52,7 +52,7 @@ Box == CASE Core.tag = "idle" -> Core.wake [] Core.tag = "reserved" -> Core.star
 Front == IF Box = <<>> THEN Simple("empty",G) ELSE Head(Box)
 Verified == IF Core.tag = "landing" THEN Core.verified ELSE {}
 GenerationLimit == IF Scenario = "deferral" THEN 2 ELSE 1
-FromReserved == Scenario \in {"retry","foreign","dead","red","member","no-ci","overlap"}
+FromReserved == Scenario \in {"retry","foreign","dead","red","member","no-ci","overlap","landing-parent","landing-ci","landing-tip"}
 ClearDigest == <<FALSE,TRUE,0>>
 OldRefusal == Decline(1,ClearDigest)
 
@@ -100,7 +100,8 @@ Init ==
        /\ scan = Cursor(IF FromReserved THEN "done" ELSE "new")
        /\ memo = {}
        /\ world = [receipts |-> {}, refs |-> {}, ci |-> {}, green |-> {},
-                   merged |-> {}, base |-> 0, actual |-> {}, duplicateStarts |-> {}]
+                   merged |-> {}, base |-> 0, main |-> <<0>>, contents |-> <<0>>,
+                   flight |-> None, superseded |-> {}, actual |-> {}, duplicateStarts |-> {}]
        /\ env = [version |-> 0, crash |-> FALSE, secondCrash |-> FALSE,
                  review |-> "approved", hold |-> 0, title |-> 0, expired |-> FALSE,
                  dead |-> FALSE, cold |-> FALSE, resumedDisposition |-> FALSE]
@@ -197,22 +198,41 @@ DropHandle ==
     /\ reader' = None
     /\ UNCHANGED <<lane,scan,memo,world,env,unsaved,audit>>
 Prefix(b,p) == {q \in b.members : q < p}
+ExpectedParent(b,p) == <<b.base>> \o Order(Prefix(b,p))
+ExpectedTree(b,p) == Append(ExpectedParent(b,p),p)
+ObservedTip(b) == IF Scenario = "landing-tip" THEN [b EXCEPT !.base = 5] ELSE b
+Green(b) ==
+    CASE Mutation = "tip" -> b \in world.ci
+      [] Mutation = "reuse-build" -> \E old \in world.green : [old EXCEPT !.gen = b.gen] = b
+      [] OTHER -> ObservedTip(b) \in world.green
 ReviewGate(p) == Mutation = "land-review" \/ ReviewOK(p)
 MaySubmit(k) ==
     IF k.op # "squash" THEN TRUE
     ELSE ~Held(k.pr) /\ ReviewGate(k.pr) /\ world.base = k.build.base
-         /\ world.merged = Prefix(k.build,k.pr)
+         /\ world.main = ExpectedParent(k.build,k.pr)
+         /\ (Mutation = "skip-inner-ci" \/ k.build \notin world.superseded)
 Send(k) ==
     /\ CanDrive /\ Box # <<>> /\ k = Front /\ k.op # "release"
     /\ k \notin world.receipts /\ MaySubmit(k)
-    /\ world' = [world EXCEPT !.receipts = @ \cup {k},
-                 !.refs = CASE k.op = "push" -> @ \cup {k.build}
-                            [] k.op = "cleanup" -> @ \ {k.build} [] OTHER -> @,
-                 !.merged = IF k.op = "squash" THEN @ \cup {k.pr} ELSE @,
-                 !.actual = IF k.op = "squash" THEN
-                         @ \cup {<<world.base,world.merged \cup {k.pr}>>} ELSE @]
+    /\ world.flight = None
+    /\ world' = IF k.op = "squash" THEN [world EXCEPT !.flight = k]
+                ELSE [world EXCEPT !.receipts = @ \cup {k},
+                       !.refs = CASE k.op = "push" -> @ \cup {k.build}
+                                  [] k.op = "cleanup" -> @ \ {k.build} [] OTHER -> @]
     /\ audit' = [audit EXCEPT !.reviewOK = @ /\ (k.op # "squash" \/ ReviewOK(k.pr))]
     /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved>>
+\* The remote request pins the member head. The application of the squash
+\* uses the target commit and its actual contents at provider execution.
+ApplySquash ==
+    LET k == world.flight
+    IN /\ k # None
+       /\ world' = [world EXCEPT !.flight = None, !.receipts = @ \cup {k},
+                    !.actual = @ \cup {[intent |-> k, parent |-> world.main,
+                                       tree |-> Append(world.contents,k.pr),
+                                       greenTips |-> world.green \ world.superseded]},
+                    !.merged = @ \cup {k.pr}, !.main = Append(@,k.pr),
+                    !.contents = Append(@,k.pr)]
+       /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved,audit>>
 \* A second caller may already have read "absent" when the first write
 \* commits. Retrying that start key returns the existing workflow identity.
 DuplicateStart ==
@@ -251,11 +271,11 @@ FinishCI ==
     /\ Scenario # "no-ci"
     /\ \E b \in world.refs \ world.ci :
        \E color \in (IF Scenario \in {"red","overlap"} THEN BOOLEAN ELSE {TRUE}) :
-         /\ world' = [world EXCEPT !.ci = @ \cup {b}, !.green = IF color THEN @ \cup {b} ELSE @]
+         /\ world' = [world EXCEPT !.ci = @ \cup {b}, !.green = IF color THEN @ \cup {ObservedTip(b)} ELSE @]
          /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved,audit>>
 MoveBase ==
     /\ Scenario = "retry" /\ Phase.tag = "testing" /\ world.base = 0
-    /\ world' = [world EXCEPT !.base = 1]
+    /\ world' = [world EXCEPT !.base = 1, !.main = <<1>>, !.contents = <<1>>]
     /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved,audit>>
 Rebuild ==
     LET b == [Core.build EXCEPT !.attempt = @+1, !.base = world.base]
@@ -264,10 +284,6 @@ Rebuild ==
        /\ lane' = [Install(Building(b),<<>>,add) EXCEPT !.artifacts = @ \cup {b}]
        /\ unsaved' = LocalTail(add) /\ audit' = Owes(add)
        /\ UNCHANGED <<scan,memo,world,env,reader>>
-Green(b) ==
-    CASE Mutation = "tip" -> b \in world.ci
-      [] Mutation = "reuse-build" -> \E old \in world.green : [old EXCEPT !.gen = b.gen] = b
-      [] OTHER -> b \in world.green
 AcceptCI ==
     /\ CanDrive /\ ~env.dead /\ Phase.tag = "testing" /\ Core.build.base = world.base /\ Green(Core.build)
     /\ lane' = Install(Landing(Core.build,{}),<<>>,<<>>)
@@ -326,13 +342,15 @@ DeclineMember ==
     /\ Reject(NextMember)
 DeclineUnsent ==
     /\ CanDrive /\ Core.tag = "landing" /\ Box # <<>> /\ Front.op = "squash"
-    /\ Front \notin world.receipts /\ (Held(Front.pr) \/ ~ReviewGate(Front.pr))
+    /\ Front \notin world.receipts /\ world.flight = None /\ (Held(Front.pr) \/ ~ReviewGate(Front.pr))
     /\ Reject(Front.pr)
 AckSquash ==
     /\ CanDrive /\ Core.tag = "landing" /\ Box # <<>> /\ Front.op = "squash"
     /\ Front \in world.receipts /\ Front.build = Core.build
     /\ world.merged = Prefix(Core.build,Front.pr) \cup {Front.pr}
-    /\ <<Core.build.base,world.merged>> \in world.actual
+    /\ \E e \in world.actual :
+          e.intent = Front /\ e.parent = ExpectedParent(Core.build,Front.pr)
+                           /\ e.tree = ExpectedTree(Core.build,Front.pr)
     /\ lane' = Install(Wrap(Landing(Core.build,Core.verified \cup {Front.pr})),<<>>,<<>>)
     /\ UNCHANGED <<scan,memo,world,env,reader,unsaved,audit>>
 FinishLand ==
@@ -431,15 +449,27 @@ Adopt ==
 \* Productive shared work can be driven by either a live task or the periodic
 \* ticker. No fairness on a specific owner, crash, input edit or rollout.
 Drive == BeginScan \/ CIRead \/ DeferralRead \/ Reserve \/ PublishTail \/ Deliver
-         \/ StartBuild \/ AckPush \/ AcceptCI \/ Rebuild \/ RedCI \/ Authorize
+         \/ ApplySquash \/ StartBuild \/ AckPush \/ AcceptCI \/ Rebuild \/ RedCI \/ Authorize
          \/ DeclineMember \/ DeclineUnsent \/ AckSquash \/ FinishLand
          \/ DetectDead \/ TimeoutCI \/ ReleaseStopped \/ AckOutput \/ Release \/ AckWake \/ Adopt \/ NextTick \/ EarlyPush
-Next == Drive \/ Borrow \/ DropHandle \/ Crash \/ Rollout \/ OwnerDies \/ Diagnostic
+OutsideMain ==
+    /\ Scenario = "landing-parent" /\ Phase.tag = "landing" /\ world.base # 5
+    /\ world' = [world EXCEPT !.base = 5, !.main = Append(@,5), !.contents = Append(@,5)]
+    /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved,audit>>
+ChangedVerdict ==
+    /\ Scenario = "landing-ci" /\ Phase.tag = "landing" /\ world.flight = None
+    /\ Core.build \notin world.superseded /\ Core.build \in world.green
+    /\ world' = [world EXCEPT !.superseded = @ \cup {Core.build}]
+    /\ UNCHANGED <<lane,scan,memo,env,reader,unsaved,audit>>
+Next == OutsideMain \/ ChangedVerdict \/ Drive \/ Borrow \/ DropHandle \/ Crash \/ Rollout \/ OwnerDies \/ Diagnostic
         \/ FinishCI \/ MoveBase \/ EditHold \/ EditReview \/ AfterReleaseInput \/ DuplicateStart
 Spec == Init /\ [][Next]_vars /\ WF_vars(Drive)
 
-P1 == \A landed \in world.actual :
-        \E b \in world.green : b.base = landed[1] /\ landed[2] \subseteq b.members
+P1 == \A e \in world.actual :
+        LET b == e.intent.build
+            p == e.intent.pr
+        IN /\ b \in e.greenTips /\ p \in b.members
+           /\ e.parent = ExpectedParent(b,p) /\ e.tree = ExpectedTree(b,p)
 P2 == audit.subjectOK
 P3 == []<>(audit.owed \subseteq world.receipts \cup audit.released \cup audit.canceled)
 P4 == \A g \in 0..GenerationLimit :
