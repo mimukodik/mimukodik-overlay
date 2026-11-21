@@ -1,6 +1,11 @@
-# Stop-rule guard for briefed Pixi runs (BER-1784). The rules are Bob's
-# .bob/briefs/pixi-run-stop-rules.md; the body below is its guard script,
-# unchanged, so a brief names this file instead of pasting the script.
+# Stop-rule guard for briefed Pixi runs (BER-1784).
+#
+# The memory rules stop a run when its cgroup hits its limit or memory pressure
+# threatens the run. They use increases in the cgroup's max, oom or oom_kill
+# events, sustained cgroup full PSI, low node MemAvailable and swap in use.
+# The node-wide oom_kill counter includes kills in unrelated cgroups. If a
+# global OOM affects this run, the guard can act on a kill in its own cgroup or
+# on pressure that crosses the MemAvailable or cgroup PSI thresholds.
 #
 # Usage, from the brief's bash:
 #   SCRATCH=/tmp/<issue>-scratch G=$HOME/state/<issue>-guard
@@ -14,7 +19,7 @@ fi
 G=${G:-$HOME/state/guard}; mkdir -p "$G"; rm -f "$G/stop" "$HOME/state/guard.stop"
 psi() { awk -v k="$2" '$1==k{split($2,x,"="); print x[2]+0}' "$1" 2>/dev/null || echo 0; }
 ev() { awk -v k="$1" '$1==k{print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || echo 0; }
-MAX0=$(ev max); OOM0=$(ev oom); OK0=$(ev oom_kill); NOOM0=$(awk '$1=="oom_kill"{print $2}' /proc/vmstat 2>/dev/null || echo 0)
+MAX0=$(ev max); OOM0=$(ev oom); OK0=$(ev oom_kill)
 ( CF=""
   while :; do
     r=""; now=$(date +%s)
@@ -22,7 +27,6 @@ MAX0=$(ev max); OOM0=$(ev oom); OK0=$(ev oom_kill); NOOM0=$(awk '$1=="oom_kill"{
     sw=$(awk '/^SwapTotal/{t=$2} /^SwapFree/{f=$2} END{print t-f}' /proc/meminfo); [ "${sw:-0}" -gt 0 ] && r="$r swap_used_k=$sw"
     [ "$(ev max)" -gt "$MAX0" ] && r="$r cgroup_memory_max_events=$(ev max)"
     [ "$(ev oom)" -gt "$OOM0" ] || [ "$(ev oom_kill)" -gt "$OK0" ] && r="$r cgroup_oom=$(ev oom)/$(ev oom_kill)"
-    no=$(awk '$1=="oom_kill"{print $2}' /proc/vmstat 2>/dev/null || echo 0); [ "${no:-0}" -gt "$NOOM0" ] && r="$r node_oom_kill=$no"
     dg=$(df -Pk /home/agent/work | awk 'NR==2{print int($4/1048576)}'); [ "${dg:-0}" -lt 60 ] && r="$r disk_avail_gib=$dg"
     cf=$(psi /sys/fs/cgroup/memory.pressure full)
     if awk -v v="$cf" 'BEGIN{exit !(v>20)}'; then CF=${CF:-$now}; [ $((now-CF)) -ge 60 ] && r="$r cgroup_mem_full_avg10=$cf for 60s"; else CF=""; fi

@@ -12,9 +12,12 @@ The guard stops on these conditions:
 - a new cgroup `memory.events` max, oom or oom_kill event;
 - low node MemAvailable;
 - any swap in use;
-- a new node OOM kill;
 - low free space on the work disk;
 - an external stop file at `$HOME/state/guard.stop`.
+
+The node-wide OOM kill counter includes kills in unrelated cgroups.
+The guard uses the run's cgroup events and memory pressure to detect threats
+to the run during a node OOM.
 
 The sandbox lane writes that external file to stop a run from the host.
 Node memory and I/O PSI are capacity data. They do not stop the run by
