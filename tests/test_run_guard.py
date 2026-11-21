@@ -115,18 +115,19 @@ def quiet(body: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("readings", "reason"),
+    ("readings", "expected_stop"),
     [
         pytest.param({"node_kills": 465}, None, id="other-slice-oom-kill"),
-        pytest.param({"node_kills": 465, "events": (0, 0, 1)}, "cgroup_oom=0/1", id="own-oom-kill"),
-        pytest.param({"events": (0, 1, 0)}, "cgroup_oom=1/0", id="own-oom"),
-        pytest.param({"events": (1, 0, 0)}, "cgroup_memory_max_events=1", id="own-max"),
-        pytest.param({"available_kib": 3_145_727}, "memavail_k=3145727", id="node-floor"),
-        pytest.param({"node_kills": 465, "available_kib": 2_097_152}, "memavail_k=2097152", id="global-oom-low-memory"),
-        pytest.param({"full": 21}, "cgroup_mem_full_avg10=21 for 60s", id="sustained-pressure"),
+        pytest.param({"node_kills": 465, "events": (0, 0, 1)}, (160, "cgroup_oom=0/1"), id="own-oom-kill"),
+        pytest.param({"events": (0, 1, 0)}, (160, "cgroup_oom=1/0"), id="own-oom"),
+        pytest.param({"events": (1, 0, 0)}, (160, "cgroup_memory_max_events=1"), id="own-max"),
+        pytest.param({"available_kib": 3_145_727}, (160, "memavail_k=3145727"), id="node-floor"),
+        pytest.param({"node_kills": 465, "available_kib": 2_097_152}, (160, "memavail_k=2097152"), id="global-oom-low-memory"),
+        # Pressure first rises at 160. The guard must wait another 60 seconds.
+        pytest.param({"full": 21}, (220, "cgroup_mem_full_avg10=21 for 60s"), id="sustained-pressure"),
     ],
 )
-def test_memory_stop_rules(tmp_path, readings, reason):
+def test_memory_stop_rules(tmp_path, readings, expected_stop):
     memory_readings(tmp_path / "kernel" / "next", **readings)
     result = shell(tmp_path, r'''
 for ((attempt=0; attempt<200; attempt++)); do
@@ -138,13 +139,14 @@ chk build
 [ "$polls" -ge 3 ] && kill -0 "$GUARD" && echo PASSED
 ''')
 
-    if reason is None:
+    if expected_stop is None:
         assert result.returncode == 0, result.stdout + result.stderr
         assert result.stdout.strip() == "PASSED"
         assert not (tmp_path / "pkill.log").exists()
     else:
+        stop_at, reason = expected_stop
         assert result.returncode == 2, result.stdout + result.stderr
-        assert re.search(rf"^STOPPED-BEFORE build: \d+ .*{re.escape(reason)}(?: |$)", result.stdout, re.M), result.stdout
+        assert re.search(rf"^STOPPED-BEFORE build: {stop_at} .*{re.escape(reason)}(?: |$)", result.stdout, re.M), result.stdout
         assert (tmp_path / "pkill.log").exists()
 
 
