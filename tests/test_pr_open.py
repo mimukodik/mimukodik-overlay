@@ -329,6 +329,21 @@ def test_unverifiable_review_refuses_before_any_publication(tmp_path, monkeypatc
     assert ('AcceptedCommitNotHead' if case == 'stale' else 'NoAcceptingVerdict') in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('prefix, warns', [
+    ('', True),
+    ('class: stale_read; ', True),
+    ('class: stale-read; ', False),
+])
+def test_pr_open_warns_about_unclassified_findings_but_publishes(tmp_path, monkeypatch, capsys, prefix, warns):
+    args = delivery_args(tmp_path)
+    finding = prefix + 'evidence-bound-to-the-exact-version: check.py:12 reads a stale snapshot.'
+    change_verdict(args, findings=[finding])
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['findings'] == [finding]
+    assert ("warning: finding 1 needs a 'class: <kebab-case-slug>;' prefix" in capsys.readouterr().err) == warns
+
+
 @pytest.mark.parametrize('gap', ['hungarian', 'proof', 'evidence', 'branch'])
 def test_formal_gap_opens_with_bilingual_missing_and_json(tmp_path, monkeypatch, capsys, gap):
     args = delivery_args(tmp_path)

@@ -36,6 +36,10 @@ Budget: 60 min, 30M tokens
 ```
 
 [brief-format.md](brief-format.md) gives the exact form the program parses.
+The coordinator sets the token figure to the measured median of earlier
+runs of the same kind. Name the measurement source on its own line after
+the budget line so the parser can still read `Budget:`.
+
 A brief without a valid line falls back to 120 minutes and 60M tokens. The
 budget covers one turn, summed over the main thread and every subagent,
 including cached input tokens.
@@ -55,6 +59,14 @@ thread and do not treat it as zero. The program posts or edits an alarm at eithe
 stops the run. Follow an explicit stop instruction in the issue when it
 reaches its limit; otherwise push a checkpoint, post the state, and ask for
 the coordinator's decision before starting another work or review round.
+
+After each rejected review or other review with findings, record the
+reviewed commit and the classified findings on the issue before starting
+a fix round. Use the issue's review history and any reviews linked from
+it to compare findings across turns.
+If a finding repeats a class from an earlier review on the same issue, park
+the run before starting a fix round. Push a checkpoint, post both findings
+and their shared class on the issue, and ask the coordinator for a design turn.
 
 Commit and push intentional work at least every 30 minutes while making code
 changes.

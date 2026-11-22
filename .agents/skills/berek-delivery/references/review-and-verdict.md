@@ -133,8 +133,12 @@ write that format. This example documents it:
 }
 ```
 
-Use `REJECT` for changes requested and list findings as strings with
-principle id, file:line and evidence. Only exact `ACCEPT` authorizes a ready
+Use `REJECT` for changes requested. Start each finding string with
+`class: <kebab-case-slug>;`, then give the principle id, file:line and
+evidence. Name the failure kind, for example `class: stale-read;`, so the
+class applies across files and reviews. `pr-open` warns about findings
+without a valid class prefix and still publishes an otherwise valid verdict.
+Only exact `ACCEPT` authorizes a ready
 publication; a draft without it publishes as Review: pending (section 6). String accepted commits are trimmed and lowercased, then
 checked as full 40-character hexadecimal commits and stored in that canonical
 form. Short ids, other commits and non-string values are refused.
@@ -144,11 +148,14 @@ formal gap proportional to risk and must state its limits.
 
 ## 5. Fix before publication
 
+Before fixing a rejected review, record the commit and classified findings
+on the issue as required by the
+[repeated finding stop rule](../../../../services/sandbox/run-stop-rules.md#turn-budget-and-pushed-checkpoints).
 Fix rounds commit on top and push the checkpoint per SKILL.md. Update
 affected evidence and both briefs, then get a new review on the new head
 (`evidence-bound-to-the-exact-version`).
 Do not amend the verdict to a new commit without review. Respect the issue's
-fix-round limit; a limit calls in a person and never approves the change.
+fix-round limit. A limit calls in a person and never approves the change.
 
 ## 6. Compose, push once, open
 

@@ -194,6 +194,11 @@ def compose_body(
 
 
 class Verdict(NamedTuple):
+    """Each finding starts with 'class: <kebab-case-slug>;', then gives the
+    principle id, file:line and evidence. The slug names the failure kind.
+    Legacy findings warn and remain publishable.
+    """
+
     reviewer: str
     model: str
     effort: str
@@ -237,8 +242,13 @@ def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
               for field in Verdict._fields[:-1]}
     fields["accepted_commit"] = accepted
     findings = data.get("findings")
-    return Verdict(**fields, findings=findings if isinstance(findings, list) and
-                   all(isinstance(item, str) for item in findings) else None)
+    if not isinstance(findings, list) or not all(isinstance(item, str) for item in findings):
+        findings = None
+    for index, finding in enumerate(findings or [], start=1):
+        if not re.match(r"class: [a-z0-9]+(?:-[a-z0-9]+)*;", finding):
+            print(f"pr-open: warning: finding {index} needs a 'class: <kebab-case-slug>;' prefix",
+                  file=sys.stderr)
+    return Verdict(**fields, findings=findings)
 
 
 GAPS = {
