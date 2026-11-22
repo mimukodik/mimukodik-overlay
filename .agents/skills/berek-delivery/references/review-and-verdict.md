@@ -148,12 +148,14 @@ formal gap proportional to risk and must state its limits.
 
 ## 5. Fix before publication
 
+Before fixing a rejected review, record the commit and classified findings
+on the issue as required by the
+[repeated finding stop rule](../../../../services/sandbox/run-stop-rules.md#turn-budget-and-pushed-checkpoints).
 Fix rounds commit on top and push the checkpoint per SKILL.md. Update
 affected evidence and both briefs, then get a new review on the new head
 (`evidence-bound-to-the-exact-version`).
 Do not amend the verdict to a new commit without review. Respect the issue's
-fix-round limit and the [repeated finding stop rule](../../../../services/sandbox/run-stop-rules.md#turn-budget-and-pushed-checkpoints).
-A limit calls in a person and never approves the change.
+fix-round limit. A limit calls in a person and never approves the change.
 
 ## 6. Compose, push once, open
 
@@ -197,7 +199,12 @@ reaches ready this way unchanged.
 If the brief requires a ready PR with `hold`, pass `--hold` with the
 accepting verdict. GitHub applies the label after creation. The helper
 creates a draft, verifies the label and head, then marks that PR ready and
-runs the gate follow-up. A failed label check leaves the PR as a draft.
+runs the gate follow-up. Unlike a refusal before creation, a failure after
+creation can leave a draft. Look up the existing PR by its issue branch
+before retrying. To resume a remaining draft, confirm it targets the
+intended branch and head, apply `hold` if absent, and run
+`pr-open --update <PR>` with the accepting verdict for that head. Verify the
+head and label again before marking that draft ready.
 
 A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red
 CI, with no code finding; the failed job has a named cause; and CI is green

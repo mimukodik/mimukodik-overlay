@@ -60,11 +60,13 @@ stops the run. Follow an explicit stop instruction in the issue when it
 reaches its limit; otherwise push a checkpoint, post the state, and ask for
 the coordinator's decision before starting another work or review round.
 
-Before starting a fix round, compare the findings with earlier reviews on
-the same issue, including reviews from earlier turns. If a finding repeats
-a class from an earlier review, park the run before starting a fix round.
-Push a checkpoint, post both findings and their shared class on the issue,
-and ask the coordinator for a design turn.
+After each rejected review or other review with findings, record the
+reviewed commit and the classified findings on the issue before starting
+a fix round. Use the issue's review history and any reviews linked from
+it to compare findings across turns.
+If a finding repeats a class from an earlier review on the same issue, park
+the run before starting a fix round. Push a checkpoint, post both findings
+and their shared class on the issue, and ask the coordinator for a design turn.
 
 Commit and push intentional work at least every 30 minutes while making code
 changes.
