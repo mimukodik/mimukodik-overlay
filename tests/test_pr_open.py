@@ -329,6 +329,21 @@ def test_unverifiable_review_refuses_before_any_publication(tmp_path, monkeypatc
     assert ('AcceptedCommitNotHead' if case == 'stale' else 'NoAcceptingVerdict') in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('prefix, warns', [
+    ('', True),
+    ('class: stale_read; ', True),
+    ('class: stale-read; ', False),
+])
+def test_pr_open_warns_about_unclassified_findings_but_publishes(tmp_path, monkeypatch, capsys, prefix, warns):
+    args = delivery_args(tmp_path)
+    finding = prefix + 'evidence-bound-to-the-exact-version: check.py:12 reads a stale snapshot.'
+    change_verdict(args, findings=[finding])
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['findings'] == [finding]
+    assert ("warning: finding 1 needs a 'class: <kebab-case-slug>;' prefix" in capsys.readouterr().err) == warns
+
+
 @pytest.mark.parametrize('gap', ['hungarian', 'proof', 'evidence', 'branch'])
 def test_formal_gap_opens_with_bilingual_missing_and_json(tmp_path, monkeypatch, capsys, gap):
     args = delivery_args(tmp_path)
@@ -699,6 +714,18 @@ def test_ci_gate_change_is_labelled_and_review_requested_after_publication(tmp_p
     assert [c[:3] for c in effects[:2]] == [['git', 'push', '-u'], ['gh', 'pr', 'edit' if update else 'create']]
     assert effects[2:] == [['gh', 'pr', 'edit', update or BRANCH, *LABEL], ['gh', 'pr', 'edit', update or BRANCH, *REQUEST]]
     assert not any('--add-assignee' in c or c[:3] == ['gh', 'pr', 'comment'] for c in calls)
+
+
+def test_hold_labels_a_ready_pr_at_creation_before_gate_follow_up(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path) + ['--hold']
+    calls = mock_publication(monkeypatch, changed=['.agents/skills/berek-delivery/scripts/pr-open'])
+    assert pr_open.main(args) == 0
+    _, create, label, review = writes(calls)
+    assert create[:3] == ['gh', 'pr', 'create']
+    assert create[-2:] == ['--label', 'hold']
+    assert '--draft' not in create
+    assert label == ['gh', 'pr', 'edit', BRANCH, *LABEL]
+    assert review == ['gh', 'pr', 'edit', BRANCH, *REQUEST]
 
 
 def test_no_ci_gate_change_gets_no_label_or_review_request(tmp_path, monkeypatch):

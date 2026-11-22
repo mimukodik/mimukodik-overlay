@@ -119,7 +119,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--verdict-file", help="review JSON in the Verdict format defined in this script")
     parser.add_argument("--left-to-ci-file", help="one job this environment cannot run per line")
     parser.add_argument("--context-file", help="optional technical context, folded after evidence")
-    parser.add_argument("--update", metavar="PR", help="push reviewed head and edit this PR body after a fix round")
+    publication = parser.add_mutually_exclusive_group()
+    publication.add_argument("--update", metavar="PR", help="push reviewed head and edit this PR body after a fix round")
+    publication.add_argument("--hold", action="store_true", help="create the PR with the hold label")
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
@@ -194,6 +196,11 @@ def compose_body(
 
 
 class Verdict(NamedTuple):
+    """Each finding starts with 'class: <kebab-case-slug>;', then gives the
+    principle id, file:line and evidence. The slug names the failure kind.
+    Legacy findings warn and remain publishable.
+    """
+
     reviewer: str
     model: str
     effort: str
@@ -237,8 +244,13 @@ def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
               for field in Verdict._fields[:-1]}
     fields["accepted_commit"] = accepted
     findings = data.get("findings")
-    return Verdict(**fields, findings=findings if isinstance(findings, list) and
-                   all(isinstance(item, str) for item in findings) else None)
+    if not isinstance(findings, list) or not all(isinstance(item, str) for item in findings):
+        findings = None
+    for index, finding in enumerate(findings or [], start=1):
+        if not re.match(r"class: [a-z0-9]+(?:-[a-z0-9]+)*;", finding):
+            print(f"pr-open: warning: finding {index} needs a 'class: <kebab-case-slug>;' prefix",
+                  file=sys.stderr)
+    return Verdict(**fields, findings=findings)
 
 
 GAPS = {
@@ -585,7 +597,8 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
 
 
 
-def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
+def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool,
+               hold: bool = False) -> list[str]:
     cmd = [
         "gh", "pr", "create",
         "--repo", repo,
@@ -596,6 +609,8 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
     ]
     if draft:
         cmd.append("--draft")
+    if hold:
+        cmd.extend(["--label", "hold"])
     return cmd
 
 
@@ -801,7 +816,8 @@ def main(argv: list[str]) -> int:
     if args.update:
         cmd = ["gh", "pr", "edit", args.update, "--repo", args.repo, "--body-file", body_file]
     else:
-        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file,
+                         draft=args.draft, hold=args.hold)
     push = ["git", "push", "-u", "origin", head]
     if args.dry_run:
         if reviewed_repo:
