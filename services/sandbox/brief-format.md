@@ -2,8 +2,6 @@
 
 Every execution brief states its per-turn budget on one line. The
 coordinator who writes the brief sizes it for that issue's remaining work.
-Follow the [run stop rules](run-stop-rules.md#turn-budget-and-pushed-checkpoints)
-to set the token figure and cite its measurement source.
 The fallback, 120 minutes and 60M tokens, applies only when a brief has no
 valid line; it is not a recommended size.
 

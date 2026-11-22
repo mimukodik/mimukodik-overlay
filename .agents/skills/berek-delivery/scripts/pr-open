@@ -119,9 +119,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--verdict-file", help="review JSON in the Verdict format defined in this script")
     parser.add_argument("--left-to-ci-file", help="one job this environment cannot run per line")
     parser.add_argument("--context-file", help="optional technical context, folded after evidence")
-    publication = parser.add_mutually_exclusive_group()
-    publication.add_argument("--update", metavar="PR", help="push reviewed head and edit this PR body after a fix round")
-    publication.add_argument("--hold", action="store_true", help="apply the hold label before the PR is ready")
+    parser.add_argument("--update", metavar="PR", help="push reviewed head and edit this PR body after a fix round")
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
@@ -597,8 +595,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
 
 
 
-def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool,
-               hold: bool = False) -> list[str]:
+def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
     cmd = [
         "gh", "pr", "create",
         "--repo", repo,
@@ -609,8 +606,6 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
     ]
     if draft:
         cmd.append("--draft")
-    if hold:
-        cmd.extend(["--label", "hold"])
     return cmd
 
 
@@ -704,28 +699,6 @@ def check_published_target(repo: Repository, branch: str, sha: str, update: str 
     return check_pr_target(repo, branch, update, sha, pending, before) if update else None
 
 
-def publish_held_pr(cmd: list[str], repo: Repository, branch: str, sha: str) -> tuple[int, str | None]:
-    created = subprocess.run(cmd, check=False, stdout=subprocess.PIPE, text=True)
-    print(created.stdout, end="")
-    if created.returncode:
-        return created.returncode, None
-    target = re.fullmatch(rf"https://{re.escape(repo.cli)}/pull/([0-9]+)", created.stdout.strip(), re.IGNORECASE)
-    if target is None:
-        print("pr-open: cannot identify the created draft; no ready transition attempted", file=sys.stderr)
-        return 2, None
-    number = target[1]
-    data = read_target(repo, f"pulls/{number}")
-    failure = data if isinstance(data, VerdictFailure) else check_pr_data(repo, branch, data, sha, pending=True)
-    if failure is not None:
-        return report_refusal(failure), None
-    labels = data.get("labels")
-    if not isinstance(labels, list) or not any(isinstance(label, dict) and label.get("name") == "hold" for label in labels):
-        print("pr-open: hold label was not confirmed; PR remains a draft", file=sys.stderr)
-        return 2, None
-    ready = subprocess.run(["gh", "pr", "ready", number, "--repo", repo.cli], check=False)
-    return ready.returncode, number
-
-
 def report_refusal(failure: VerdictFailure) -> int:
     print(f"pr-open: {failure.kind.value}: {failure.detail}", file=sys.stderr)
     return 2
@@ -745,9 +718,6 @@ def main(argv: list[str]) -> int:
     args.repo_name = repo.full_name
     portal_repo = repo.owner == "dhammaorg"
     reviewed_repo = repo.owner == "mimukodik"
-    if args.hold and not reviewed_repo:
-        print("pr-open: --hold is for mimukodik reviewed delivery", file=sys.stderr)
-        return 2
     if args.update and not reviewed_repo:
         print("pr-open: --update is for mimukodik reviewed delivery", file=sys.stderr)
         return 2
@@ -841,19 +811,13 @@ def main(argv: list[str]) -> int:
     if args.update:
         cmd = ["gh", "pr", "edit", args.update, "--repo", args.repo, "--body-file", body_file]
     else:
-        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file,
-                         draft=args.draft or args.hold, hold=args.hold)
-    held_ready = args.hold and not args.draft
+        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
     push = ["git", "push", "-u", "origin", head]
     if args.dry_run:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
-        dry_target = args.update or head
-        if held_ready:
-            dry_target = "<created-PR-number>"
-            print(f"gh pr ready {dry_target} --repo {args.repo} (after confirming hold)")
-        for step in ci_gate_follow_up(dry_target, args.repo) if gate_files else []:
+        for step in ci_gate_follow_up(args.update or head, args.repo) if gate_files else []:
             print(" ".join(step))
         print("---")
         print(body, end="")
@@ -895,13 +859,9 @@ def main(argv: list[str]) -> int:
         failure = check_published_target(repo, head, sha, args.update, args.review_pending, before)
         if failure is not None:
             return report_refusal(failure)
-    if held_ready:
-        published, target = publish_held_pr(cmd, repo, head, sha)
-    else:
-        published = subprocess.run(cmd, check=False).returncode
-        target = args.update or head
+    published = subprocess.run(cmd, check=False).returncode
     if not published and gate_files:
-        run_ci_gate_follow_up(target, args.repo, expected_actor)
+        run_ci_gate_follow_up(args.update or head, args.repo, expected_actor)
     return published
 
 

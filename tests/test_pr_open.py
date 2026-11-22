@@ -251,8 +251,7 @@ def change_verdict(args, **changes):
 
 
 def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), review_code=0, label_code=0,
-                     fetch_code=0, pr_base='main', base_sha=BASE, have_base=True, pr_draft=False,
-                     hold_present=False, held_create_code=0):
+                     fetch_code=0, pr_base='main', base_sha=BASE, have_base=True, pr_draft=False):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
     fetched = []
@@ -285,7 +284,7 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
             import json
             data = ({'head': {'repo': {'full_name': 'mimukodik/mimukodik-overlay'},
                               'ref': BRANCH, 'sha': HEAD}, 'base': {'ref': pr_base} if pr_base else None,
-                     'draft': pr_draft, 'labels': [{'name': 'hold'}] if hold_present else []}
+                     'draft': pr_draft}
                     if '/pulls/' in cmd[-1] else {'commit': {'sha': HEAD}})
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
@@ -294,11 +293,6 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
             return subprocess.CompletedProcess(cmd, review_code)
         if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-label' in cmd:
             return subprocess.CompletedProcess(cmd, label_code)
-        if cmd[:3] == ['gh', 'pr', 'create'] and '--label' in cmd:
-            return subprocess.CompletedProcess(cmd, held_create_code,
-                stdout='https://github.com/mimukodik/mimukodik-overlay/pull/134\n')
-        if cmd[:3] == ['gh', 'pr', 'ready']:
-            return subprocess.CompletedProcess(cmd, 0)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -720,33 +714,6 @@ def test_ci_gate_change_is_labelled_and_review_requested_after_publication(tmp_p
     assert [c[:3] for c in effects[:2]] == [['git', 'push', '-u'], ['gh', 'pr', 'edit' if update else 'create']]
     assert effects[2:] == [['gh', 'pr', 'edit', update or BRANCH, *LABEL], ['gh', 'pr', 'edit', update or BRANCH, *REQUEST]]
     assert not any('--add-assignee' in c or c[:3] == ['gh', 'pr', 'comment'] for c in calls)
-
-
-def test_hold_is_confirmed_before_ready_and_gate_follow_up(tmp_path, monkeypatch):
-    args = delivery_args(tmp_path) + ['--hold']
-    calls = mock_publication(monkeypatch, changed=['.agents/skills/berek-delivery/scripts/pr-open'],
-                             pr_draft=True, hold_present=True)
-    assert pr_open.main(args) == 0
-    _, create, ready, label, review = writes(calls)
-    assert create[:3] == ['gh', 'pr', 'create']
-    assert create[-3:] == ['--draft', '--label', 'hold']
-    read_pr = next(call for call in calls if call[-1].endswith('/pulls/134'))
-    assert calls.index(create) < calls.index(read_pr) < calls.index(ready)
-    assert ready == ['gh', 'pr', 'ready', '134', *REPO]
-    assert label == ['gh', 'pr', 'edit', '134', *LABEL]
-    assert review == ['gh', 'pr', 'edit', '134', *REQUEST]
-
-
-@pytest.mark.parametrize('create_code', [0, 1])
-def test_hold_failure_leaves_the_pr_a_draft(tmp_path, monkeypatch, capsys, create_code):
-    args = delivery_args(tmp_path) + ['--hold']
-    calls = mock_publication(monkeypatch, changed=['.agents/skills/berek-delivery/scripts/pr-open'],
-                             pr_draft=True, held_create_code=create_code)
-    assert pr_open.main(args) == (create_code or 2)
-    assert [c[:3] for c in writes(calls)] == [['git', 'push', '-u'], ['gh', 'pr', 'create']]
-    assert writes(calls)[1][-3:] == ['--draft', '--label', 'hold']
-    if not create_code:
-        assert 'hold label was not confirmed' in capsys.readouterr().err
 
 
 def test_no_ci_gate_change_gets_no_label_or_review_request(tmp_path, monkeypatch):
