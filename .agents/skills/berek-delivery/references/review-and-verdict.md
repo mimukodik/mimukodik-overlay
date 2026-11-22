@@ -194,6 +194,11 @@ brief requires publishing before its verdict still opens a draft there — this
 path is the only one that publishes without one — and a draft already open
 reaches ready this way unchanged.
 
+If the brief requires a ready PR with `hold`, pass `--hold` with the
+accepting verdict. GitHub applies the label after creation. The helper
+creates a draft, verifies the label and head, then marks that PR ready and
+runs the gate follow-up. A failed label check leaves the PR as a draft.
+
 A Pixi `CHANGES_REQUESTED` counts as resolved only if every finding is red
 CI, with no code finding; the failed job has a named cause; and CI is green
 on the same sha after one rerun. Record it on the PR in one comment carrying
