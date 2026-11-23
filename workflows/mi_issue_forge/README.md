@@ -40,9 +40,11 @@ The engine is tracker-neutral. Linear is the first adapter.
 before) with one self-contained prompt, and ends with one JSON block. The
 workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
 against the turn's context: only the repositories it was given, and exactly one
-response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
+response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`, `K1`). An
 invalid answer gets one repair turn in the same sandbox; its prompt lists the
-errors and quotes the previous answer, so
+errors and quotes the previous answer, and the repair message for an id error,
+or for a schema error in a re-plan answer's JSON object, also lists the round's
+valid ids, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
 turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
@@ -139,6 +141,30 @@ the user settings.
 
 ## Flow
 
+Every Linear comment is measured as a whole in UTF-16 code units. Linear's
+100,000-character limit has an undocumented unit, so the forge uses a 1,000
+unit margin and sends bodies of at most 99,000 units unchanged. Longer bodies
+are uploaded in full as UTF-8 text to private Linear storage. The issue shows
+the original title with a running file number, says the text is too large, and
+links to the file. For example, `📝 **Plan** (file 3)` links to the complete plan.
+The downloaded name includes the issue key, number, a short ASCII title and UTC
+upload time, for example `MIM-555-file-3-plan-20261101T1405Z.txt`. The number
+counts earlier file notices posted by the forge on that issue. When reading
+comments, the forge downloads marked files only from its own key and caches
+each download by comment ID for the process.
+If the upload fails, the adapter raises an error and does not post a partial
+comment; the normal retry and help handling applies.
+
+```mermaid
+flowchart LR
+  A[Comment the forge posts] --> B{At most 99000 UTF-16 units?}
+  B -- yes --> C[Post the complete comment]
+  B -- no --> D[Upload the complete text file]
+  D -- success --> E[Post the file link and marker]
+  D -- failure --> F[Raise an error]
+  E --> G[Open the file in Linear or read it with authentication]
+```
+
 ```mermaid
 flowchart TD
   T[Issue enters exact configured Triage name<br/>without pixi-skip] --> G[Grace period,<br/>10 minutes]
@@ -152,7 +178,7 @@ flowchart TD
   PC -- "fails, rounds left" --> RP[Re-planner answers the objections]
   RP --> PC
   PC -- "passes, or failed in every round" --> G1[/Gate 1: a person decides on the plan/]
-  G1 -- "pixi-plan-changes and a comment" --> RQ[Re-planner applies every request]
+  G1 -- pixi-plan-changes --> RQ[Re-planner applies every request]
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
   I --> PR[Workflow opens the pull requests]
@@ -184,12 +210,12 @@ and the merge have their own diagrams below the table.
 |---|---|---|
 | Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue that never started enters Triage without `pixi-skip` → one run starts. A started issue cannot return to Triage; its previous status is restored with a comment. |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `mi-issue-forge/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
-| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and every objection of the round with its severity to the re-planner, which answers each one; a minor is optional and may be answered `no_change_needed` with a reason. The new plan is checked again. The new plan is a complete replacement that reads on its own without the previous plan; what changed is described only in `responses` when the round has objections or requests. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`; the check count resets after each Gate 1 answer. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `mi-issue-forge/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `mi-issue-forge/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link, `Refs <KEY>` and the line "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the tracker issue, not on this pull request." The description is written once, when the PR opens: notes found later are only in the Gate 2 comment, which also lists what later rounds changed ("Changed later by …"). Deviations reported by the CI fixer, the security fixer or the change-request fixer are not notes. An open PR that already exists for the branch is reused. |
 | CI | workflow | A bell on the issue and head wakes on the forge receiver's CI rings; the first finished read counts. While CI runs, Pixi reads again at least hourly; an empty result is watched for 10 minutes with repeated reads. Pull requests are waited for one after another. Red → one CI-fix turn covering every red PR (max 3 in a row) → `pixi-needs-human`. Flaky or infrastructure failures can be re-run once per head without counting a fix attempt. A fixer that pushes nothing when no re-run applies asks a person. No checks after 10 minutes means no CI; the CI comment says so and the risk level does not change. |
-| Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The prompt asks for about max(2, min(8, ⌈changed lines / 150⌉)) finder subagents per pull request, and never more than 3 subagents at the same time (start at most 3, wait for them, then the next batch). The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); an empty list or a finder named twice makes the answer invalid too; a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
+| Review | agent | Each turn starts with a fresh CI read of every open PR head (a failed read asks a person like any step), and the prompt shows the implementer's reported checks and those CI results as evidence to check. The CI results include check runs and commit statuses; an empty list of checks or CI results renders as `- none`. One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The prompt asks for about max(2, min(8, ⌈changed lines / 150⌉)) finder subagents per pull request, and never more than 3 subagents at the same time (start at most 3, wait for them, then the next batch). The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); an empty list or a finder named twice makes the answer invalid too; a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox. A failure of the first turn (after its retry in a new sandbox), a failure of the repair turn and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding, an agent-resolved conflict, or a UI change whose browser test or recording is missing → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. An unknown merge state is merged without waiting. After a 405, a fresh read routes obstacles and red CI to their rounds; a clean, blocked, draft or otherwise unfixable state asks for help with GitHub’s message. If the state remains unknown, up to 40 merge retries follow 15 seconds apart, each after a fresh read and CI check, then `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
@@ -289,7 +315,7 @@ flowchart TD
   RW --> A
   F -- "nothing pushed, any other case" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
   H2 -- a person removes the label --> A
-  CC --> RV["Review turn: /code-review high --fix,<br/>then /security-review"]
+  CC --> RV["Review turn: fresh CI read of every open PR head,<br/>/code-review high --fix, then /security-review"]
   RV --> FL{Did every finder report?}
   FL -- "no: not_reported" --> RP[One repair turn in the same sandbox:<br/>collect the missing result]
   RP --> FL2{Does the repaired answer<br/>list every finder's result?}
@@ -477,8 +503,9 @@ UI:
   browser and checks the acceptance criteria there (the sandbox has the
   `ux-verification` skill).
 - An interaction (people click, type or navigate) needs a video
-  (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill); a
-  static change (it only looks different) needs screenshots.
+  (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill);
+  screenshots may be added next to the video. A static change (it only looks
+  different) needs screenshots.
 - The implementer makes both recordings: the "before" one before it changes
   anything (only for a changed existing element), the "after" one when the
   fix works. A video already in the issue (an attachment with a video file
@@ -632,10 +659,12 @@ a run that already waits.
   still alive. With empty `resume_stopped`,
   owner checks work as before; a `mode-resume` run still writes and clears its
   marker. A resumed run that ends without taking its predecessor's entries over
-  (the issue was closed, a gate on the issue ended the run, or it was back in
-  Triage and the new run ended before its slot step) removes the entries that
-  the runs it continues (`resume_task`, `resume_owners`) left; an entry of any
-  other run of the issue, a later run included, stays. A new issue started in
+  (the issue was closed, the issue became Canceled while the run waited at a
+  gate and that gate ended the run, a newer run of the issue superseded it
+  before it took them over, or it was back in Triage and the new run ended
+  before its slot step) removes the entries that the runs it continues
+  (`resume_task`, `resume_owners`) left; an entry of any other run of the
+  issue, a later run included, stays. A new issue started in
   the same seconds gets no list, so it may
   drop a stopped run's entry before that run's continuation arrives (a known
   limit). Active runs (pending, running or sleeping) keep their entries.
@@ -1779,6 +1808,10 @@ done, and when the run finds the issue closed
 (Done or canceled) at a gate, at the check before a step, while it waits for a slot, or when it resumes. State steps are counted apart from the other
 steps, so a run started before state saving existed replays with the same step
 names. The saved state names its owner: the task id of the run that saved it.
+It also holds `implementer_checks`, the implementer's reported checks by
+repository. The last round that reports a repository replaces its checks;
+later implement turns replace only the repositories they report. Fixer and
+reviewer checks do not enter this field.
 
 ```mermaid
 flowchart TD
@@ -2052,6 +2085,9 @@ The handler is replayed from the start after every suspension, so:
   later slot steps under shifted names: a `mode-resume` run must not be in
   flight across that deploy either. The mode switch before the deploy stops
   every run, so its `off` step already ensures this.
+  The review turn's CI reads (`ci.read.*`) are main-counter steps, so a run
+  in flight across this deploy gets different names for every later step;
+  this is another reason to stop runs with the mode switch around this deploy.
   Closing superseded pull requests (`github.pr.supersede.close.*`) adds
   main-counter steps: a run that closes one gets different names for every
   later step. This is another reason to stop runs with the mode switch

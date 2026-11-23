@@ -16,7 +16,11 @@ toStateId, Comment.user/botActor, User.app).
 from __future__ import annotations
 
 import json
+import re
+import time
+import unicodedata
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
@@ -74,6 +78,42 @@ mutation ForgeComment($input: CommentCreateInput!) {
   }
 }
 """
+
+FILE_UPLOAD_MUTATION = """
+mutation ForgeFileUpload($contentType: String!, $filename: String!, $size: Int!) {
+  fileUpload(contentType: $contentType, filename: $filename, size: $size) {
+    success
+    uploadFile { uploadUrl assetUrl headers { key value } }
+  }
+}
+"""
+
+COMMENT_LIMIT = 100_000
+COMMENT_SAFETY_MARGIN = 1_000
+FILE_MARKER = "mi-issue-forge-file:"
+FILE_URL = re.compile(r"https://uploads\.linear\.app/[^\s)]+")
+FILE_NOTICE_TEMPLATE = (
+    "{title} (file {number})\n\n"
+    "The text is too large and is attached as a file: [Open file]({url})\n\n"
+    f"`{FILE_MARKER}attached`"
+)
+FILE_NOTICE = re.compile(
+    re.escape(FILE_NOTICE_TEMPLATE)
+    .replace(r"\{title\}", r"(?P<title>[^\n]*)")
+    .replace(r"\{number\}", r"(?P<number>[0-9]+)")
+    .replace(r"\{url\}", f"(?P<url>{FILE_URL.pattern})")
+)
+
+
+def file_comment(title: str, number: int, url: str) -> str:
+    return FILE_NOTICE_TEMPLATE.format(title=title, number=number, url=url)
+
+
+def _short_name(title: str) -> str:
+    title = re.sub(r"[*_`~]", "", title)
+    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return text[:40].rstrip("-") or "comment"
 
 COMMENTS_QUERY = """
 query ForgeComments($id: String!, $after: String) {
@@ -154,6 +194,10 @@ class GraphQLExecutor(Protocol):
         self, query: str, variables: dict[str, Any] | None = None
     ) -> dict[str, Any]: ...
 
+    def upload(self, url: str, content: bytes, headers: dict[str, str]) -> None: ...
+
+    def download(self, url: str) -> str: ...
+
 
 class LinearTrackerError(RuntimeError):
     pass
@@ -207,6 +251,28 @@ class LinearHttpClient:
             raise error
         return data.get("data") or {}
 
+    def upload(self, url: str, content: bytes, headers: dict[str, str]) -> None:
+        try:
+            request = self._http.build_request(
+                "PUT", url, content=content, headers=headers
+            )
+            if "authorization" not in {key.lower() for key in headers}:
+                request.headers.pop("Authorization", None)
+            self._http.send(request).raise_for_status()
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeEncodeError) as exc:
+            raise LinearTrackerError("Linear file upload failed") from exc
+
+    def download(self, url: str) -> str:
+        try:
+            response = self._http.get(url)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LinearTrackerError("Linear file download failed") from exc
+        try:
+            return response.content.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LinearTrackerError("Linear file download is not UTF-8") from exc
+
 
 def _by_person(node: Mapping[str, Any], viewer_id: str) -> bool:
     """A history entry made by a person: not the workflow's own key, an app
@@ -227,6 +293,8 @@ class LinearTracker:
     def __init__(self, client: GraphQLExecutor | None = None) -> None:
         self._client = client if client is not None else LinearHttpClient()
         self._labels: dict[str, list[dict[str, Any]]] | None = None
+        self._comment_files: dict[str, str] = {}
+        self.now_fn = time.time
 
     # -- reads ---------------------------------------------------------------
 
@@ -303,10 +371,20 @@ class LinearTracker:
             author = str(
                 user.get("name") or (node.get("botActor") or {}).get("name") or ""
             )
+            body = str(node.get("body") or "")
+            comment_id = str(node.get("id") or "")
+            if user_id and user_id == viewer_id:
+                match = FILE_NOTICE.fullmatch(body.rstrip())
+                if match:
+                    if comment_id not in self._comment_files:
+                        self._comment_files[comment_id] = self._client.download(
+                            match.group("url")
+                        )
+                    body = self._comment_files[comment_id]
             comments.append(
                 TrackerComment(
-                    id=str(node.get("id") or ""),
-                    body=str(node.get("body") or ""),
+                    id=comment_id,
+                    body=body,
                     author=author,
                     from_workflow=from_workflow,
                     created_at=str(node.get("createdAt") or ""),
@@ -416,6 +494,76 @@ class LinearTracker:
             raise
 
     def comment(self, issue: TrackerIssue, body: str) -> TrackerComment:
+        original = body
+        try:
+            content = body.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise LinearTrackerError("Linear file content is not UTF-8") from exc
+        if len(body.encode("utf-16-le", "surrogatepass")) // 2 > (
+            COMMENT_LIMIT - COMMENT_SAFETY_MARGIN
+        ):
+            viewer_id, nodes = self._issue_connection(
+                COMMENTS_QUERY, issue.id, "comments"
+            )
+            number = 1 + sum(
+                1 for node in nodes
+                if str((node.get("user") or {}).get("id") or "") == viewer_id
+                and viewer_id
+                and FILE_NOTICE.fullmatch(str(node.get("body") or "").rstrip())
+            )
+            title = body.split("\n", 1)[0]
+            stamp = datetime.fromtimestamp(self.now_fn(), UTC).strftime("%Y%m%dT%H%MZ")
+            filename = f"{issue.key}-file-{number}-{_short_name(title)}-{stamp}.txt"
+            try:
+                data = self._client.execute(
+                    FILE_UPLOAD_MUTATION,
+                    {
+                        "contentType": "text/plain",
+                        "filename": filename,
+                        "size": len(content),
+                    },
+                )
+            except httpx.HTTPError as exc:
+                raise LinearTrackerError("Linear fileUpload failed") from exc
+            payload = data.get("fileUpload")
+            if not isinstance(payload, dict):
+                raise LinearTrackerError("Linear fileUpload failed")
+            upload = payload.get("uploadFile")
+            if (
+                not payload.get("success")
+                or not isinstance(upload, dict)
+                or not isinstance(upload.get("uploadUrl"), str)
+                or not upload["uploadUrl"]
+                or not isinstance(upload.get("assetUrl"), str)
+                or not upload["assetUrl"]
+            ):
+                raise LinearTrackerError("Linear fileUpload failed")
+            notice = file_comment(title, number, upload["assetUrl"])
+            if (
+                not FILE_URL.fullmatch(upload["assetUrl"])
+                or len(notice.encode("utf-16-le")) // 2
+                > COMMENT_LIMIT - COMMENT_SAFETY_MARGIN
+            ):
+                raise LinearTrackerError("Linear fileUpload returned an invalid asset URL")
+            headers = httpx.Headers(
+                {
+                    "Content-Type": "text/plain",
+                    "Cache-Control": "public, max-age=31536000",
+                }
+            )
+            returned_headers = upload.get("headers", [])
+            if not isinstance(returned_headers, list):
+                raise LinearTrackerError("Linear fileUpload returned invalid headers")
+            for item in returned_headers:
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("key"), str)
+                    or not isinstance(item.get("value"), str)
+                ):
+                    raise LinearTrackerError("Linear fileUpload returned invalid headers")
+                headers[item["key"]] = item["value"]
+            self._client.upload(upload["uploadUrl"], content, dict(headers))
+            body = notice
         data = self._client.execute(
             COMMENT_MUTATION, {"input": {"issueId": issue.id, "body": body}}
         )
@@ -425,7 +573,7 @@ class LinearTracker:
             raise LinearTrackerError("Linear commentCreate failed")
         return TrackerComment(
             id=str(comment.get("id") or ""),
-            body=str(comment.get("body") or body),
+            body=original,
             author="",
             from_workflow=True,
             created_at=str(comment.get("createdAt") or ""),

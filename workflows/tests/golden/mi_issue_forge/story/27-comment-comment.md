@@ -6,7 +6,7 @@ Failure scenario: GET /orders/:id for an order created before 2024 returns 500
 Security review: no vulnerabilities.
 
 **acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate's locale fallback — skipped: the duplicate is outside the reviewed diff
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate's locale fallback — skipped: the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change
 Failure scenario: two places to change when the fallback locale changes
 - [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML
 Exploit scenario: a carrier payload with `<img onerror=…>` in eta runs script in the customer's browser

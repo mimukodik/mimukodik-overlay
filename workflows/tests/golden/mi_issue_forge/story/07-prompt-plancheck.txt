@@ -107,10 +107,10 @@ Plan to check:
 }
 ```
 
-Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task's scope is planned. Report gaps, not style preferences. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
+Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task's scope is planned. Report gaps, not style preferences. A manual check proves a criterion only when the test plan says why it cannot be automated; a criterion with no check, or with a manual check and no reason, is a gap. Go through the issue's requirements one at a time (each numbered task and acceptance point) and name the part of the plan that covers it; a requirement the plan leaves out, or moves to `out_of_scope` without the requester's agreement in the issue or its comments, is not covered. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
 Check against the code that the named repositories and files exist and are the right ones, and that every `reuse` path exists.
 Every objection needs evidence: quote the file and line, or the sentence of the issue. Show evidence rather than asserting success.
-Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`.
+Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`. An issue requirement that the plan does not cover, or covers only partly, is at least `major`.
 
 Output schema:
 ```json

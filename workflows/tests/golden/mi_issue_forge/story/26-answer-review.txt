@@ -84,7 +84,7 @@ Done.
             "failure_scenario": "two places to change when the fallback locale changes",
             "category": "simplification",
             "outcome": "skipped",
-            "skip_reason": "the duplicate is outside the reviewed diff"
+            "skip_reason": "the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change"
           }
         ]
       },

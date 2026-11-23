@@ -332,14 +332,20 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Name the critical files to be modified (`repositories[].files`). For changes that repeat a pattern across many files, describe the pattern once and list a few representative paths — do not enumerate every file or line number
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
 - Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
-- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`).</pre><pre class="hu">A terv:
+- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`). Keep every task and acceptance point requested by the issue out of `out_of_scope`: the requester expects each of them either done or raised as a question, never dropped silently. If one cannot be done because access, data, or a decision is missing, a reference cannot be resolved, or it needs a separate change, set `status` to `question` and name the task and what is missing, or propose how to split it up.
+- For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
+- Run every check in `test_plan` that can already run on today&#x27;s code (a search, an existing test) and put its command and output in the plan; a check that already passes before the change does not prove the change.
+- Give every acceptance criterion a check in `test_plan`: an automated test where possible, otherwise a manual check with one line on why it cannot be automated. The plan check reports a criterion without a check, or a manual check without a reason, as a gap.</pre><pre class="hu">A terv:
 - Egy **Context** szakasszal kezdődjön (`context`): magyarázd el, miért készül ez a változtatás — milyen problémát vagy igényt kezel, mi váltotta ki, és mi a szándékolt eredmény
 - Csak a javasolt megközelítésed szerepeljen, ne az összes alternatíva (`approach`)
 - A terv legyen elég tömör ahhoz, hogy gyorsan átfutható legyen, de elég részletes ahhoz, hogy hatékonyan végrehajtható legyen
 - Nevezd meg a módosítandó kritikus fájlokat (`repositories[].files`). Ha egy változtatás sok fájlban ugyanazt a mintát ismétli, egyszer írd le a mintát, és sorolj fel néhány jellemző útvonalat — ne sorold fel az összes fájlt vagy sorszámot
 - Hivatkozz a talált meglévő függvényekre és utility-kre, amelyeket újra kell használni, az útvonalukkal (`reuse`)
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
-- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
+- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`). Az issue által kért minden feladatot és elfogadási pontot tarts az `out_of_scope`-on kívül: a kérő mindegyiket vagy elvégezve, vagy kérdésként várja, csendben elhagyva soha. Ha valamelyik hiányzó hozzáférés, adat vagy döntés, feloldhatatlan hivatkozás vagy külön változás szükségessége miatt nem végezhető el, állítsd a `status` értékét `question`-re, és nevezd meg a feladatot és a hiányzó dolgot, vagy javasolj felbontást.
+- Mindenhez, amit a terv eltávolít, átnevez vagy megváltoztat, keresd meg, mi használja még (kód, konfiguráció, szkriptek, generált fájlok, dokumentáció, CI), és mondd meg a tervben, mi történik minden egyes használattal: a terv által kihagyott használat a változás után elromlik, és újabb ellenőrzési kört visz el.
+- Futtasd le a `test_plan` minden olyan ellenőrzését, amely a mai kódon már lefut (keresés, meglévő teszt), és tedd be a tervbe a parancsát és a kimenetét; az az ellenőrzés, amely a változtatás előtt is átmegy, nem bizonyítja a változtatást.
+- Minden elfogadási feltételhez legyen ellenőrzés a `test_plan`-ben: ahol lehet, automatikus teszt, egyébként kézi ellenőrzés egy sorral arról, miért nem automatizálható. A tervellenőrző az ellenőrzés nélküli feltételt, illetve az indoklás nélküli kézi ellenőrzést résként jelzi.</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
 <div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
@@ -359,7 +365,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   ],
   &quot;approach&quot;: [&quot;ordered implementation steps&quot;],
   &quot;acceptance_criteria&quot;: [&quot;observable criteria that prove the issue is solved&quot;],
-  &quot;test_plan&quot;: [&quot;end-to-end verification: tests to add or run&quot;],
+  &quot;test_plan&quot;: [&quot;end-to-end verification: for each acceptance criterion, the automated test that proves it, or a manual check with the reason it cannot be automated&quot;],
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
@@ -510,14 +516,20 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Name the critical files to be modified (`repositories[].files`). For changes that repeat a pattern across many files, describe the pattern once and list a few representative paths — do not enumerate every file or line number
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
 - Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
-- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`).</pre><pre class="hu">A terv:
+- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`). Keep every task and acceptance point requested by the issue out of `out_of_scope`: the requester expects each of them either done or raised as a question, never dropped silently. If one cannot be done because access, data, or a decision is missing, a reference cannot be resolved, or it needs a separate change, set `status` to `question` and name the task and what is missing, or propose how to split it up.
+- For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
+- Run every check in `test_plan` that can already run on today&#x27;s code (a search, an existing test) and put its command and output in the plan; a check that already passes before the change does not prove the change.
+- Give every acceptance criterion a check in `test_plan`: an automated test where possible, otherwise a manual check with one line on why it cannot be automated. The plan check reports a criterion without a check, or a manual check without a reason, as a gap.</pre><pre class="hu">A terv:
 - Egy **Context** szakasszal kezdődjön (`context`): magyarázd el, miért készül ez a változtatás — milyen problémát vagy igényt kezel, mi váltotta ki, és mi a szándékolt eredmény
 - Csak a javasolt megközelítésed szerepeljen, ne az összes alternatíva (`approach`)
 - A terv legyen elég tömör ahhoz, hogy gyorsan átfutható legyen, de elég részletes ahhoz, hogy hatékonyan végrehajtható legyen
 - Nevezd meg a módosítandó kritikus fájlokat (`repositories[].files`). Ha egy változtatás sok fájlban ugyanazt a mintát ismétli, egyszer írd le a mintát, és sorolj fel néhány jellemző útvonalat — ne sorold fel az összes fájlt vagy sorszámot
 - Hivatkozz a talált meglévő függvényekre és utility-kre, amelyeket újra kell használni, az útvonalukkal (`reuse`)
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
-- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
+- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`). Az issue által kért minden feladatot és elfogadási pontot tarts az `out_of_scope`-on kívül: a kérő mindegyiket vagy elvégezve, vagy kérdésként várja, csendben elhagyva soha. Ha valamelyik hiányzó hozzáférés, adat vagy döntés, feloldhatatlan hivatkozás vagy külön változás szükségessége miatt nem végezhető el, állítsd a `status` értékét `question`-re, és nevezd meg a feladatot és a hiányzó dolgot, vagy javasolj felbontást.
+- Mindenhez, amit a terv eltávolít, átnevez vagy megváltoztat, keresd meg, mi használja még (kód, konfiguráció, szkriptek, generált fájlok, dokumentáció, CI), és mondd meg a tervben, mi történik minden egyes használattal: a terv által kihagyott használat a változás után elromlik, és újabb ellenőrzési kört visz el.
+- Futtasd le a `test_plan` minden olyan ellenőrzését, amely a mai kódon már lefut (keresés, meglévő teszt), és tedd be a tervbe a parancsát és a kimenetét; az az ellenőrzés, amely a változtatás előtt is átmegy, nem bizonyítja a változtatást.
+- Minden elfogadási feltételhez legyen ellenőrzés a `test_plan`-ben: ahol lehet, automatikus teszt, egyébként kézi ellenőrzés egy sorral arról, miért nem automatizálható. A tervellenőrző az ellenőrzés nélküli feltételt, illetve az indoklás nélküli kézi ellenőrzést résként jelzi.</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
 <div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
@@ -537,7 +549,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   ],
   &quot;approach&quot;: [&quot;ordered implementation steps&quot;],
   &quot;acceptance_criteria&quot;: [&quot;observable criteria that prove the issue is solved&quot;],
-  &quot;test_plan&quot;: [&quot;end-to-end verification: tests to add or run&quot;],
+  &quot;test_plan&quot;: [&quot;end-to-end verification: for each acceptance criterion, the automated test that proves it, or a manual check with the reason it cannot be automated&quot;],
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
@@ -735,13 +747,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   }
 }
 ```</pre></div>
-<div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
+<div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. A manual check proves a criterion only when the test plan says why it cannot be automated; a criterion with no check, or with a manual check and no reason, is a gap. Go through the issue&#x27;s requirements one at a time (each numbered task and acceptance point) and name the part of the plan that covers it; a requirement the plan leaves out, or moves to `out_of_scope` without the requester&#x27;s agreement in the issue or its comments, is not covered. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
 Check against the code that the named repositories and files exist and are the right ones, and that every `reuse` path exists.
 Every objection needs evidence: quote the file and line, or the sentence of the issue. Show evidence rather than asserting success.
-Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`.</pre><pre class="hu">Ellenőrizd, hogy a terv lefedi-e az issue minden követelményét, hogy a tesztterv bizonyítja-e az elfogadási feltételeket, és hogy nem tervez-e semmit a feladat scope-ján kívül. Hiányokat jelents, ne stílusbeli preferenciákat. Csak olyan hiányt jelezz, ami a helyességet vagy a kimondott követelményeket érinti, a többit kezeld opcionálisként.
+Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`. An issue requirement that the plan does not cover, or covers only partly, is at least `major`.</pre><pre class="hu">Ellenőrizd, hogy a terv lefedi-e az issue minden követelményét, hogy a tesztterv bizonyítja-e az elfogadási feltételeket, és hogy nem tervez-e semmit a feladat scope-ján kívül. Hiányokat jelents, ne stílusbeli preferenciákat. Kézi ellenőrzés csak akkor bizonyít egy feltételt, ha a tesztterv megmondja, miért nem automatizálható; az ellenőrzés nélküli, illetve indoklás nélkül csak kézzel ellenőrzött feltétel rés. Az issue követelményein egyenként menj végig (minden számozott feladat és elfogadási pont), és nevezd meg a terv azon részét, amely lefedi; az a követelmény, amit a terv kihagy, vagy a kérőnek az issue-ban vagy kommentjeiben adott egyetértése nélkül `out_of_scope`-ba tesz, nincs lefedve. Csak olyan hiányt jelezz, ami a helyességet vagy a kimondott követelményeket érinti, a többit kezeld opcionálisként.
 Ellenőrizd a kódban, hogy a megnevezett repók és fájlok léteznek-e, és a megfelelők-e, és hogy minden `reuse` útvonal létezik-e.
 Minden kifogáshoz bizonyíték kell: idézd a fájlt és a sort, vagy az issue mondatát. Bizonyítékot mutass, ne csak állítsd, hogy sikerült.
-Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valamit; `major` = egy fontos rész hiányzik vagy hibás; `minor` = lehetne jobb. A verdikt pontosan akkor `fail`, ha van blocker vagy major kifogás, egyébként `pass`.</pre></div>
+Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valamit; `major` = egy fontos rész hiányzik vagy hibás; `minor` = lehetne jobb. A verdikt pontosan akkor `fail`, ha van blocker vagy major kifogás, egyébként `pass`. Az issue azon követelménye, amit a terv nem fed le, vagy csak részben fed le, legalább `major`. A skála és a verdikt számítása változatlan.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -768,7 +780,9 @@ Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valam
 }
 ```</pre></div></div></section>
 <section class="step prompt" id="step-9"><h2><span class="num">9</span> Újratervező — ÚJ SANDBOX #4 — prompt</h2><p class="lead">Külön lépés és külön sandbox: megkapja az előző tervet és a kifogást O1 azonosítóval.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
-<div class="row"><pre class="en">Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a complete new plan.</pre><pre class="hu">A szereped: ÚJRATERVEZŐ (RE-PLANNER). Az issue egy korábbi tervét nem fogadták el. Készíts egy teljes új tervet.</pre></div>
+<div class="row"><pre class="en">Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a complete new plan.
+The new plan must be a complete replacement: someone who never saw the previous plan must understand it from this one alone, so write every part out in full instead of pointing to the previous plan. Say what changed only in `responses`.</pre><pre class="hu">A szereped: ÚJRATERVEZŐ (RE-PLANNER). Az issue egy korábbi tervét nem fogadták el. Készíts egy teljes új tervet.
+Az új terv teljes csere legyen: aki az előző tervet soha nem látta, annak is ebből az egyből kell megértenie, ezért minden részt írj ki teljesen, ahelyett hogy az előző tervre mutatnál. A változást csak a `responses` mezőben mondd el.</pre></div>
 <div class="row"><pre class="en">=== CRITICAL: READ-ONLY MODE - NO FILE MODIFICATIONS ===
 This is a READ-ONLY planning task. You are STRICTLY PROHIBITED from:
 - Creating new files (no file writes, touch, or file creation of any kind)
@@ -892,8 +906,10 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)</pre><pre class="hu">Az automatikus tervellenőrzés elutasította:
 - O1: [major] A tesztterv nem fedi le a becslés nélküli rendelést, pedig az issue szerint ilyenkor semmit sem szabad mutatni. (bizonyíték: issue: „és semmit, ha nem”)</pre></div>
 <div class="row"><pre class="en">You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
-Answer every objection and request in `responses`, by its id.</pre><pre class="hu">Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.
-Válaszolj minden kifogásra és kérésre a `responses` mezőben, az azonosítója szerint.</pre></div>
+A `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.
+Answer exactly these ids in `responses`, each once: O1.</pre><pre class="hu">Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.
+A `minor` kifogás opcionális: csak akkor változtass a terven, ha attól jobb lesz, egyébként válaszolj `no_change_needed`-del és az indokkal; ha minden apró pont miatt módosul a terv, az az issue-hoz nem szükséges munkát hoz.
+Pontosan erre az azonosítóra válaszolj a `responses` mezőben, egyszer: O1.</pre></div>
 <div class="row"><pre class="en">Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what &quot;done&quot; means before you plan. If it&#x27;s a bug, work out how to reproduce it, so the implementer can prove the fix.
 If the ask is ambiguous, underspecified, or larger than one coherent change, do NOT guess: set `status` to `question` and ask what you would need to proceed (or how you would split it up). If it is not a software change at all, set `status` to `not_actionable` and explain why in `questions`.
@@ -938,14 +954,20 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Name the critical files to be modified (`repositories[].files`). For changes that repeat a pattern across many files, describe the pattern once and list a few representative paths — do not enumerate every file or line number
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
 - Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
-- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`).</pre><pre class="hu">A terv:
+- State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the &quot;done when&quot; (`acceptance_criteria`). Keep every task and acceptance point requested by the issue out of `out_of_scope`: the requester expects each of them either done or raised as a question, never dropped silently. If one cannot be done because access, data, or a decision is missing, a reference cannot be resolved, or it needs a separate change, set `status` to `question` and name the task and what is missing, or propose how to split it up.
+- For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
+- Run every check in `test_plan` that can already run on today&#x27;s code (a search, an existing test) and put its command and output in the plan; a check that already passes before the change does not prove the change.
+- Give every acceptance criterion a check in `test_plan`: an automated test where possible, otherwise a manual check with one line on why it cannot be automated. The plan check reports a criterion without a check, or a manual check without a reason, as a gap.</pre><pre class="hu">A terv:
 - Egy **Context** szakasszal kezdődjön (`context`): magyarázd el, miért készül ez a változtatás — milyen problémát vagy igényt kezel, mi váltotta ki, és mi a szándékolt eredmény
 - Csak a javasolt megközelítésed szerepeljen, ne az összes alternatíva (`approach`)
 - A terv legyen elég tömör ahhoz, hogy gyorsan átfutható legyen, de elég részletes ahhoz, hogy hatékonyan végrehajtható legyen
 - Nevezd meg a módosítandó kritikus fájlokat (`repositories[].files`). Ha egy változtatás sok fájlban ugyanazt a mintát ismétli, egyszer írd le a mintát, és sorolj fel néhány jellemző útvonalat — ne sorold fel az összes fájlt vagy sorszámot
 - Hivatkozz a talált meglévő függvényekre és utility-kre, amelyeket újra kell használni, az útvonalukkal (`reuse`)
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
-- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
+- Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`). Az issue által kért minden feladatot és elfogadási pontot tarts az `out_of_scope`-on kívül: a kérő mindegyiket vagy elvégezve, vagy kérdésként várja, csendben elhagyva soha. Ha valamelyik hiányzó hozzáférés, adat vagy döntés, feloldhatatlan hivatkozás vagy külön változás szükségessége miatt nem végezhető el, állítsd a `status` értékét `question`-re, és nevezd meg a feladatot és a hiányzó dolgot, vagy javasolj felbontást.
+- Mindenhez, amit a terv eltávolít, átnevez vagy megváltoztat, keresd meg, mi használja még (kód, konfiguráció, szkriptek, generált fájlok, dokumentáció, CI), és mondd meg a tervben, mi történik minden egyes használattal: a terv által kihagyott használat a változás után elromlik, és újabb ellenőrzési kört visz el.
+- Futtasd le a `test_plan` minden olyan ellenőrzését, amely a mai kódon már lefut (keresés, meglévő teszt), és tedd be a tervbe a parancsát és a kimenetét; az az ellenőrzés, amely a változtatás előtt is átmegy, nem bizonyítja a változtatást.
+- Minden elfogadási feltételhez legyen ellenőrzés a `test_plan`-ben: ahol lehet, automatikus teszt, egyébként kézi ellenőrzés egy sorral arról, miért nem automatizálható. A tervellenőrző az ellenőrzés nélküli feltételt, illetve az indoklás nélküli kézi ellenőrzést résként jelzi.</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
 <div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
@@ -965,13 +987,13 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   ],
   &quot;approach&quot;: [&quot;ordered implementation steps&quot;],
   &quot;acceptance_criteria&quot;: [&quot;observable criteria that prove the issue is solved&quot;],
-  &quot;test_plan&quot;: [&quot;end-to-end verification: tests to add or run&quot;],
+  &quot;test_plan&quot;: [&quot;end-to-end verification: for each acceptance criterion, the automated test that proves it, or a manual check with the reason it cannot be automated&quot;],
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
   &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;},
   &quot;responses&quot;: [
-    {&quot;request&quot;: &quot;the id of the objection or request, e.g. O1 or H1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
+    {&quot;request&quot;: &quot;one of: O1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
   ]
 }
 ```</pre></div></div></section>
@@ -1173,13 +1195,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   }
 }
 ```</pre></div>
-<div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
+<div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. A manual check proves a criterion only when the test plan says why it cannot be automated; a criterion with no check, or with a manual check and no reason, is a gap. Go through the issue&#x27;s requirements one at a time (each numbered task and acceptance point) and name the part of the plan that covers it; a requirement the plan leaves out, or moves to `out_of_scope` without the requester&#x27;s agreement in the issue or its comments, is not covered. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
 Check against the code that the named repositories and files exist and are the right ones, and that every `reuse` path exists.
 Every objection needs evidence: quote the file and line, or the sentence of the issue. Show evidence rather than asserting success.
-Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`.</pre><pre class="hu">Ellenőrizd, hogy a terv lefedi-e az issue minden követelményét, hogy a tesztterv bizonyítja-e az elfogadási feltételeket, és hogy nem tervez-e semmit a feladat scope-ján kívül. Hiányokat jelents, ne stílusbeli preferenciákat. Csak olyan hiányt jelezz, ami a helyességet vagy a kimondott követelményeket érinti, a többit kezeld opcionálisként.
+Severity: `blocker` = the plan would not solve the issue or would break something; `major` = an important part is missing or wrong; `minor` = could be better. The verdict is `fail` exactly when there is a blocker or major objection, otherwise `pass`. An issue requirement that the plan does not cover, or covers only partly, is at least `major`.</pre><pre class="hu">Ellenőrizd, hogy a terv lefedi-e az issue minden követelményét, hogy a tesztterv bizonyítja-e az elfogadási feltételeket, és hogy nem tervez-e semmit a feladat scope-ján kívül. Hiányokat jelents, ne stílusbeli preferenciákat. Kézi ellenőrzés csak akkor bizonyít egy feltételt, ha a tesztterv megmondja, miért nem automatizálható; az ellenőrzés nélküli, illetve indoklás nélkül csak kézzel ellenőrzött feltétel rés. Az issue követelményein egyenként menj végig (minden számozott feladat és elfogadási pont), és nevezd meg a terv azon részét, amely lefedi; az a követelmény, amit a terv kihagy, vagy a kérőnek az issue-ban vagy kommentjeiben adott egyetértése nélkül `out_of_scope`-ba tesz, nincs lefedve. Csak olyan hiányt jelezz, ami a helyességet vagy a kimondott követelményeket érinti, a többit kezeld opcionálisként.
 Ellenőrizd a kódban, hogy a megnevezett repók és fájlok léteznek-e, és a megfelelők-e, és hogy minden `reuse` útvonal létezik-e.
 Minden kifogáshoz bizonyíték kell: idézd a fájlt és a sort, vagy az issue mondatát. Bizonyítékot mutass, ne csak állítsd, hogy sikerült.
-Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valamit; `major` = egy fontos rész hiányzik vagy hibás; `minor` = lehetne jobb. A verdikt pontosan akkor `fail`, ha van blocker vagy major kifogás, egyébként `pass`.</pre></div>
+Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valamit; `major` = egy fontos rész hiányzik vagy hibás; `minor` = lehetne jobb. A verdikt pontosan akkor `fail`, ha van blocker vagy major kifogás, egyébként `pass`. Az issue azon követelménye, amit a terv nem fed le, vagy csak részben fed le, legalább `major`. A skála és a verdikt számítása változatlan.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -1888,8 +1910,24 @@ Pixi: Kijavítottam a fixture-t; az API a tervnek megfelelően sima ISO dátumot
 - acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0003`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
 - acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0002`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Review target (acme/shop-api, PR #1): `origin/main...HEAD`
-Review target (acme/shop-web, PR #2): `origin/main...HEAD`</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
-A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`</pre></div>
+Review target (acme/shop-web, PR #2): `origin/main...HEAD`
+Checks the implementer reported:
+- acme/shop-api: npm test: pass
+- acme/shop-web: npm test: pass
+Latest CI results on the pull request head sha0003:
+- test: success
+Latest CI results on the pull request head sha0002:
+- none
+These ran before your review; treat them as evidence to check, not as proof.</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
+A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`
+Az implementáló által jelentett ellenőrzések:
+- acme/shop-api: npm test: pass
+- acme/shop-web: npm test: pass
+A pull request sha0003 fejéhez tartozó legutóbbi CI-eredmények:
+- test: success
+A pull request sha0002 fejéhez tartozó legutóbbi CI-eredmények:
+- nincs
+Ezek a review előtt futottak; ellenőrizendő bizonyítékként kezeld őket, ne bizonyításként.</pre></div>
 <div class="row"><pre class="en">Repository acme/shop-api (PR #1): This diff is about 54 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.
 Repository acme/shop-web (PR #2): This diff is about 37 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.</pre><pre class="hu">acme/shop-api repó (PR #1): Ez a diff körülbelül 54 soros. Indíts körülbelül 2 finder subagentet (min. 2, max. 8) — a vizsgálat mélységét a diff méretéhez igazítsd, ne egy rögzített nagy flottát használj.
 acme/shop-web repó (PR #2): Ez a diff körülbelül 37 soros. Indíts körülbelül 2 finder subagentet (min. 2, max. 8) — a vizsgálat mélységét a diff méretéhez igazítsd, ne egy rögzített nagy flottát használj.</pre></div>
@@ -2397,7 +2435,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;…&quot;,
             &quot;category&quot;: &quot;correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug&quot;,
             &quot;outcome&quot;: &quot;fixed | no_change_needed | skipped&quot;,
-            &quot;skip_reason&quot;: &quot;one line why, when skipped; otherwise empty&quot;
+            &quot;skip_reason&quot;: &quot;when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty&quot;
           }
         ]
       },
@@ -2509,7 +2547,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;two places to change when the fallback locale changes&quot;,
             &quot;category&quot;: &quot;simplification&quot;,
             &quot;outcome&quot;: &quot;skipped&quot;,
-            &quot;skip_reason&quot;: &quot;the duplicate is outside the reviewed diff&quot;
+            &quot;skip_reason&quot;: &quot;the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change&quot;
           }
         ]
       },
@@ -2542,12 +2580,12 @@ Security review: no vulnerabilities.</pre><pre class="hu">**acme/shop-api**
 Hibaforgatókönyv: egy 2024 előtt létrehozott rendelés GET /orders/:id kérése 500-at ad vissza
 Security review: nincs sebezhetőség.</pre></div>
 <div class="row"><pre class="en">**acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate&#x27;s locale fallback — skipped: the duplicate is outside the reviewed diff
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate&#x27;s locale fallback — skipped: the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change
 Failure scenario: two places to change when the fallback locale changes
 - [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML
 Exploit scenario: a carrier payload with `&lt;img onerror=…&gt;` in eta runs script in the customer&#x27;s browser
 Recommendation: render the label as text</pre><pre class="hu">**acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: a duplikáció a reviewzott diffen kívül van
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: az ellenőrző CONFIRMED eredményre jutott, de itt nem javítjuk, mert a duplikáció a reviewzott diffen kívül van, és a duplikáció már a változás előtt is megvolt
 Hibaforgatókönyv: a fallback nyelv változásakor két helyen kell módosítani
 - [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva
 Kihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `&lt;img onerror=…&gt;` van, scriptet futtat a vásárló böngészőjében
@@ -2799,8 +2837,24 @@ Pixi: A címke most sima szöveg; egy teszt markupot ad be, és ellenőrzi, hogy
 - acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0004`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
 - acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0005`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Review target (acme/shop-api, PR #1): `origin/main...HEAD`
-Review target (acme/shop-web, PR #2): `origin/main...HEAD`</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
-A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`</pre></div>
+Review target (acme/shop-web, PR #2): `origin/main...HEAD`
+Checks the implementer reported:
+- acme/shop-api: npm test: pass
+- acme/shop-web: npm test: pass
+Latest CI results on the pull request head sha0004:
+- test: success
+Latest CI results on the pull request head sha0005:
+- none
+These ran before your review; treat them as evidence to check, not as proof.</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
+A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`
+Az implementáló által jelentett ellenőrzések:
+- acme/shop-api: npm test: pass
+- acme/shop-web: npm test: pass
+A pull request sha0004 fejéhez tartozó legutóbbi CI-eredmények:
+- test: success
+A pull request sha0005 fejéhez tartozó legutóbbi CI-eredmények:
+- nincs
+Ezek a review előtt futottak; ellenőrizendő bizonyítékként kezeld őket, ne bizonyításként.</pre></div>
 <div class="row"><pre class="en">Repository acme/shop-api (PR #1): This diff is about 54 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.
 Repository acme/shop-web (PR #2): This diff is about 37 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.</pre><pre class="hu">acme/shop-api repó (PR #1): Ez a diff körülbelül 54 soros. Indíts körülbelül 2 finder subagentet (min. 2, max. 8) — a vizsgálat mélységét a diff méretéhez igazítsd, ne egy rögzített nagy flottát használj.
 acme/shop-web repó (PR #2): Ez a diff körülbelül 37 soros. Indíts körülbelül 2 finder subagentet (min. 2, max. 8) — a vizsgálat mélységét a diff méretéhez igazítsd, ne egy rögzített nagy flottát használj.</pre></div>
@@ -3308,7 +3362,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;…&quot;,
             &quot;category&quot;: &quot;correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug&quot;,
             &quot;outcome&quot;: &quot;fixed | no_change_needed | skipped&quot;,
-            &quot;skip_reason&quot;: &quot;one line why, when skipped; otherwise empty&quot;
+            &quot;skip_reason&quot;: &quot;when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty&quot;
           }
         ]
       },

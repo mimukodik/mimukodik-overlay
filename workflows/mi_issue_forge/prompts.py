@@ -247,7 +247,7 @@ PLAN_FIELDS = """
   ],
   "approach": ["ordered implementation steps"],
   "acceptance_criteria": ["observable criteria that prove the issue is solved"],
-  "test_plan": ["end-to-end verification: tests to add or run"],
+  "test_plan": ["end-to-end verification: for each acceptance criterion, the automated test that proves it, or a manual check with the reason it cannot be automated"],
   "risks": ["risks, migrations, compatibility concerns"],
   "reuse": [{"what": "existing function/utility", "path": "path/to/file"}],
   "out_of_scope": ["what this change deliberately does not do"],
@@ -255,15 +255,24 @@ PLAN_FIELDS = """
 
 PLAN_SCHEMA = "{" + PLAN_FIELDS + "\n}"
 
-RE_PLAN_SCHEMA = (
-    "{"
-    + PLAN_FIELDS
-    + """,
-  "responses": [
-    {"request": "the id of the objection or request, e.g. O1 or H1", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}
-  ]
-}"""
-)
+
+def _re_plan_schema(ids: Sequence[str]) -> str:
+    responses = (
+        '\n    {"request": "one of: '
+        + ", ".join(ids)
+        + '", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}\n  '
+        if ids
+        else ""
+    )
+    return (
+        "{"
+        + PLAN_FIELDS
+        + """,
+  "responses": ["""
+        + responses
+        + "]\n}"
+    )
+
 
 PLAN_CHECK_SCHEMA = """
 {
@@ -368,7 +377,7 @@ REVIEW_SCHEMA = (
             "failure_scenario": "…",
             "category": "correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug",
             "outcome": "fixed | no_change_needed | skipped",
-            "skip_reason": "one line why, when skipped; otherwise empty"
+            "skip_reason": "when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty"
           }
         ]
       },
@@ -439,7 +448,29 @@ def planner_prompt(
         A.PLAN_WRITING.rstrip("\n"),
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
-            'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+            'prove the issue is solved, the "done when" (`acceptance_criteria`). Keep every '
+            "task and acceptance point requested by the issue out of `out_of_scope`: the "
+            "requester expects each of them either done or raised as a question, never dropped "
+            "silently. If one cannot be done because access, data, or a decision is missing, "
+            "a reference cannot be resolved, or it needs a separate change, set `status` to "
+            "`question` and name the task and what is missing, or propose how to split it up."
+        ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
+        ),
+        (
+            "- Run every check in `test_plan` that can already run on today's code (a search, "
+            "an existing test) and put its command and output in the plan; a check that "
+            "already passes before the change does not prove the change."
+        ),
+        (
+            "- Give every acceptance criterion a check in `test_plan`: an automated test where "
+            "possible, otherwise a manual check with one line on why it cannot be automated. "
+            "The plan check reports a criterion without a check, or a manual check without a "
+            "reason, as a gap."
         ),
         "",
         MULTI_REPO_PLAN,
@@ -455,6 +486,7 @@ def re_planner_prompt(
     comments: Sequence[TrackerComment],
     previous_plan: Mapping[str, Any],
     *,
+    ids: Sequence[str],
     objections: Sequence[Mapping[str, Any]] = (),
     requests: Sequence[str] = (),
     answers: Sequence[str] = (),
@@ -463,6 +495,12 @@ def re_planner_prompt(
         (
             "Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a "
             "complete new plan."
+        ),
+        (
+            "The new plan must be a complete replacement: someone who never saw the "
+            "previous plan must understand it from this one alone, so write every part "
+            "out in full instead of pointing to the previous plan."
+            + (" Say what changed only in `responses`." if ids else "")
         ),
         "",
         A.READ_ONLY_MODE,
@@ -485,7 +523,10 @@ def re_planner_prompt(
             "",
             (
                 "You may disagree with an objection: then keep that part of the plan, set the "
-                "outcome to `no_change_needed` and explain your tradeoffs in `response`."
+                "outcome to `no_change_needed` and explain your tradeoffs in `response`.\n"
+                "A `minor` objection is optional: change the plan only if that makes it better, "
+                "otherwise answer `no_change_needed` with the reason; changing the plan for "
+                "every minor point adds work the issue does not need."
             ),
         ]
     if requests:
@@ -499,7 +540,11 @@ def re_planner_prompt(
             ),
         ]
     parts += [
-        "Answer every objection and request in `responses`, by its id.",
+        (
+            f"Answer exactly these ids in `responses`, each once: {', '.join(ids)}."
+            if ids
+            else "\nLeave `responses` empty: there is nothing to answer in this round."
+        ),
         *_answers(answers),
         "",
         UNDERSTAND_PLAN,
@@ -510,13 +555,35 @@ def re_planner_prompt(
         A.PLAN_WRITING.rstrip("\n"),
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
-            'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+            'prove the issue is solved, the "done when" (`acceptance_criteria`). Keep every '
+            "task and acceptance point requested by the issue out of `out_of_scope`: the "
+            "requester expects each of them either done or raised as a question, never dropped "
+            "silently. If one cannot be done because access, data, or a decision is missing, "
+            "a reference cannot be resolved, or it needs a separate change, set `status` to "
+            "`question` and name the task and what is missing, or propose how to split it up."
+        ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
+        ),
+        (
+            "- Run every check in `test_plan` that can already run on today's code (a search, "
+            "an existing test) and put its command and output in the plan; a check that "
+            "already passes before the change does not prove the change."
+        ),
+        (
+            "- Give every acceptance criterion a check in `test_plan`: an automated test where "
+            "possible, otherwise a manual check with one line on why it cannot be automated. "
+            "The plan check reports a criterion without a check, or a manual check without a "
+            "reason, as a gap."
         ),
         "",
         MULTI_REPO_PLAN,
         "",
         UI_PLAN,
-        _schema(RE_PLAN_SCHEMA),
+        _schema(_re_plan_schema(ids)),
     ]
     return "\n".join(parts)
 
@@ -546,7 +613,13 @@ def plan_check_prompt(
             # Claude Code best practices, adversarial review, applied to a plan.
             "Check that every requirement of the issue is covered by the plan, that the test "
             "plan proves the acceptance criteria, and that nothing outside the task's scope "
-            "is planned. Report gaps, not style preferences. " + A.FLAG_ONLY_REAL_GAPS,
+            "is planned. Report gaps, not style preferences. A manual check proves a criterion "
+            "only when the test plan says why it cannot be automated; a criterion with no check, "
+            "or with a manual check and no reason, is a gap. Go through the issue's "
+            "requirements one at a time (each numbered task and acceptance point) and name "
+            "the part of the plan that covers it; a requirement the plan leaves out, or moves "
+            "to `out_of_scope` without the requester's agreement in the issue or its comments, "
+            "is not covered. " + A.FLAG_ONLY_REAL_GAPS,
             # Ours.
             (
                 "Check against the code that the named repositories and files exist and are the "
@@ -560,7 +633,8 @@ def plan_check_prompt(
                 "Severity: `blocker` = the plan would not solve the issue or would break "
                 "something; `major` = an important part is missing or wrong; `minor` = could be "
                 "better. The verdict is `fail` exactly when there is a blocker or major "
-                "objection, otherwise `pass`."
+                "objection, otherwise `pass`. An issue requirement that the plan does not cover, "
+                "or covers only partly, is at least `major`."
             ),
             _schema(PLAN_CHECK_SCHEMA),
         ]
@@ -593,7 +667,8 @@ def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
     if ui.get("kind") == "interaction":
         record = (
             "a video of every step (use the chrome-video-recorder MCP or the "
-            "`chrome-devtools-screencast` skill)"
+            "`chrome-devtools-screencast` skill); screenshots may be added next to "
+            "the video"
         )
     else:
         record = "a screenshot"
@@ -789,12 +864,30 @@ def earlier_skipped_block(items: Sequence[Mapping[str, Any]]) -> str:
 def review_prompt(
     issue: TrackerIssue,
     prs: Sequence[Mapping[str, Any]],
+    implementer_checks: Mapping[str, Sequence[Mapping[str, str]]],
+    ci_results: Mapping[str, Sequence[tuple[str, str]]],
     earlier_skipped: Sequence[Mapping[str, Any]] = (),
     help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     targets = [
         f"Review target ({pr['repo']}, PR #{pr['number']}): `origin/{pr['base']}...HEAD`"
         for pr in prs
+    ]
+    reported_checks = [
+        f"- {pr['repo']}: {check['command']}: {check['result']}"
+        for pr in prs
+        for check in implementer_checks.get(str(pr["repo"]), [])
+    ]
+    ci_checks = [
+        line
+        for pr in prs
+        for line in [
+            f"Latest CI results on the pull request head {pr['head_sha']}:",
+            *(
+                [f"- {name}: {outcome}" for name, outcome in ci_results[str(pr["repo"])]]
+                or ["- none"]
+            ),
+        ]
     ]
     budgets = [
         f"Repository {pr['repo']} (PR #{pr['number']}): This diff is about "
@@ -821,6 +914,10 @@ def review_prompt(
             _review_copies(prs, issue.key),
             "",
             *targets,
+            "Checks the implementer reported:",
+            *(reported_checks or ["- none"]),
+            *ci_checks,
+            "These ran before your review; treat them as evidence to check, not as proof.",
             "",
             *budgets,
             "",

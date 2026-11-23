@@ -319,7 +319,7 @@ def _answers() -> dict[str, list]:
                                 failure_scenario="two places to change when the fallback locale changes",
                                 category="simplification",
                                 outcome="skipped",
-                                skip_reason="the duplicate is outside the reviewed diff",
+                                skip_reason="the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change",
                             )
                         ],
                         security=[
@@ -530,9 +530,11 @@ def template_prompts() -> dict[str, str]:
             ISSUE,
             comments,
             FIRST_PLAN,
+            ids=["O1", "H1"],
             objections=[OBJECTION],
             requests=["Ada: Also show the estimate in the order list."],
         ),
+        "re_planner_empty": P.re_planner_prompt(ISSUE, comments, FIRST_PLAN, ids=[]),
         "plan_check": P.plan_check_prompt(ISSUE, comments, plan),
         "implementer": P.implement_prompt(
             ISSUE,
@@ -573,7 +575,12 @@ def template_prompts() -> dict[str, str]:
                 )
             ],
         ),
-        "reviewer": P.review_prompt(ISSUE, [pr_api, pr_web]),
+        "reviewer": P.review_prompt(
+            ISSUE,
+            [pr_api, pr_web],
+            {},
+            {API: [("test", "success")], WEB: []},
+        ),
         "reviewer_earlier_skipped": P.earlier_skipped_block(
             [
                 {
@@ -582,7 +589,7 @@ def template_prompts() -> dict[str, str]:
                     "line": 41,
                     "summary": "The estimate ignores the warehouse cut-off time",
                     "failure_scenario": "an order placed at 23:50 shows tomorrow's date",
-                    "skip_reason": "needs a product decision on the cut-off",
+                    "skip_reason": "the verifier concluded PLAUSIBLE, but it is not fixed here because it needs a product decision on the cut-off, and the problem existed before this change",
                 }
             ]
         ),
@@ -633,6 +640,14 @@ def template_prompts() -> dict[str, str]:
         "repair": P.repair_prompt(
             ["repositories.1.checks: Field required"],
             'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
+        ),
+        "repair_empty_round": P.repair_prompt(
+            [
+                "responses: unknown ids H1",
+                "responses: the valid ids are none; leave `responses` empty",
+            ],
+            '```json\n{"status": "plan", "responses": [{"request": "H1", '
+            '"outcome": "changed", "response": "done"}]}\n```',
         ),
         "continue": P.continue_prompt("the model is at capacity"),
     }

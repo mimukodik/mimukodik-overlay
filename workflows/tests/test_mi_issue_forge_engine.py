@@ -603,10 +603,64 @@ def test_plan_check_rejection_runs_a_re_planner_in_a_new_sandbox():
     assert result["status"] == "merged"
     assert world.roles()[:4] == ["planner", "plan_check", "re_planner", "plan_check"]
     replan = world.calls("re_planner")[0]["text"]
-    assert "- O1: [major] no test for Safari (evidence: plan.test_plan)" in replan
-    assert "name it better" not in replan
+    major = "- O1: [major] no test for Safari (evidence: plan.test_plan)"
+    minor = "- O2: [minor] name it better (evidence: plan.summary)"
+    assert major in replan
+    assert minor in replan
+    assert replan.index(major) < replan.index(minor)
+    assert "Answer exactly these ids in `responses`, each once: O1, O2." in replan
     assert "What changed since the previous plan" in bodies(world)
     assert "O1 (changed): done" in bodies(world)
+    assert "O2 (changed): done" in bodies(world)
+
+
+def test_replanner_requires_a_minor_response_but_accepts_no_change_needed():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "missing tests",
+            "objections": [
+                {"severity": "major", "text": "missing test", "evidence": "plan.test_plan"},
+                {"severity": "minor", "text": "name it better", "evidence": "plan.summary"},
+            ],
+        },
+        lambda w, t, k: _pass(),
+    ]
+    major_response = {"request": "O1", "outcome": "changed", "response": "test added"}
+    minor_response = {
+        "request": "O2",
+        "outcome": "no_change_needed",
+        "response": "The current name already describes the behavior.",
+    }
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [major_response],
+        },
+    ]
+    world.responses["re_planner.repair"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [major_response, minor_response],
+        },
+    ]
+
+    assert run(world)["status"] == "merged"
+    calls = world.calls("re_planner")
+    assert len(calls) == 2
+    replan = calls[0]["text"]
+    assert replan.index("O1: [major] missing test") < replan.index(
+        "O2: [minor] name it better"
+    )
+    assert "Answer exactly these ids in `responses`, each once: O1, O2." in replan
+    assert calls[1]["step"] == "replan.repair"
+    assert "responses: no response for O2" in calls[1]["text"]
+    assert "responses: the valid ids are O1, O2" in calls[1]["text"]
+    assert (
+        "O2 (no_change_needed): The current name already describes the behavior."
+        in bodies(world)
+    )
 
 
 def _pass() -> dict:
@@ -655,6 +709,32 @@ def test_plan_check_failing_every_round_marks_the_plan_for_the_human():
     assert "rejected the plan in all 3 rounds" in bodies(world)
 
 
+def test_plan_check_round_budget_restarts_at_each_gate():
+    world = happy_world()
+    world.responses["plan_check"] = [lambda w, t, k: {
+        "verdict": "fail",
+        "summary": "no",
+        "objections": [{"severity": "blocker", "text": "wrong repo", "evidence": "x"}],
+    }]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
+        approve_plan,
+    ]
+    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
+    assert result["status"] == "merged"
+    roles = world.roles()
+    assert roles[:12] == [
+        "planner", "plan_check", "re_planner", "plan_check", "re_planner",
+        "plan_check", "re_planner", "plan_check", "re_planner", "plan_check",
+        "re_planner", "plan_check",
+    ]
+    assert roles.count("plan_check") == 6
+    assert roles[6:roles.index("implement")].count("plan_check") == 3
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == 2
+    assert len([body for body in plans if "rejected the plan in all 3 rounds" in body]) == 2
+
+
 def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
     world = happy_world()
     world.humans["plan"] = [
@@ -679,6 +759,71 @@ def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
     assert world.waits[:2] == ["plan-1", "plan-2"]
 
 
+def test_replanner_schema_error_repair_lists_round_ids():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Use the API."), approve_plan
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [
+                {"request": "Reviewer item 1", "outcome": "changed", "response": "done"}
+            ],
+        }
+    ]
+    run(world)
+    calls = world.calls("re_planner")
+    assert "Answer exactly these ids in `responses`, each once: H1." in calls[0]["text"]
+    assert '"request": "one of: H1"' in calls[0]["text"]
+    assert calls[1]["text"].count("responses: the valid ids are H1") == 1
+
+
+def test_replanner_unknown_id_repair_lists_round_ids():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Use the API."), approve_plan
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [{"request": "H2", "outcome": "changed", "response": "done"}],
+        }
+    ]
+    run(world)
+    repair = world.calls("re_planner")[1]["text"]
+    assert "responses: unknown ids H2" in repair
+    assert repair.count("responses: the valid ids are H1") == 1
+
+
+def test_replanner_unknown_human_id_after_plan_check():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "missing tests",
+            "objections": [
+                {"severity": "major", "text": "missing test", "evidence": "plan.test_plan"}
+            ],
+        },
+        lambda w, t, k: _pass(),
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [
+                {"request": "O1", "outcome": "changed", "response": "done"},
+                {"request": "H2", "outcome": "no_change_needed", "response": "no"},
+            ],
+        }
+    ]
+    run(world)
+    repair = world.calls("re_planner")[1]["text"]
+    assert "responses: unknown ids H2" in repair
+    assert repair.count("responses: the valid ids are O1") == 1
+    assert "H2 is a request of people" not in repair
+
+
 def test_plan_changes_without_a_comment_wait_for_one():
     world = happy_world()
     world.humans["plan"] = [
@@ -689,6 +834,30 @@ def test_plan_changes_without_a_comment_wait_for_one():
     run(world)
     assert "comment-1" in world.waits
     assert "Ada: Use the new API." in world.calls("re_planner")[0]["text"]
+
+
+def test_repeated_plan_change_requests_produce_new_plans():
+    world = happy_world()
+    requests = [f"Adjust the plan {i}." for i in range(1, 5)]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, request) for request in requests
+    ] + [approve_plan]
+    result = run(world)
+    assert result["status"] == "merged"
+    replans = world.calls("re_planner")
+    assert len(replans) == len(requests)
+    assert world.roles()[: 2 * len(requests) + 2] == (
+        ["planner"] + ["plan_check", "re_planner"] * len(requests) + ["plan_check"]
+    )
+    assert sum(w.startswith("plan-") for w in world.waits) == len(requests) + 1
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == len(requests) + 1
+    assert "What changed since the previous plan" not in plans[0]
+    assert all("What changed since the previous plan" in plan for plan in plans[1:])
+    for request, replan in zip(requests, replans):
+        assert request in replan["text"]
+    assert ("add", labels.NEEDS_HUMAN) not in world.tracker.label_events
+    assert "implement" in world.roles()
 
 
 def test_planner_question_asks_for_input_and_feeds_the_answer_back():
@@ -935,6 +1104,7 @@ def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     assert repair["step"] == "plan.repair"
     assert repair["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
     assert "Your previous answer did not pass the workflow's check:" in repair["text"]
+    assert "the valid ids are" not in repair["text"]
     assert "- questions: Field required" in repair["text"]
     # The previous answer travels along: a cleaned-up sandbox has lost it.
     assert '"status": "plan"' in repair["text"]
@@ -1061,6 +1231,24 @@ def test_a_ui_interaction_needs_a_browser_test_and_videos_before_and_after():
     assert "After the fix: [video](https://uploads.linear.app/ws-1/after.webm)" in text
     assert "Browser test: done — clicked the login button" in text
     assert "Missing UI verification" not in bodies(world)
+
+
+def test_a_ui_interaction_accepts_screenshots_next_to_the_video():
+    world = ui_world(
+        verification=ui_verification(
+            [
+                recording("before", "video"),
+                recording("after", "video"),
+                recording("after", "screenshot"),
+            ]
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert len(world.calls("implement")) == 1
+    assert (
+        "; screenshots may be added next to the video"
+        in world.calls("implement")[0]["text"]
+    )
 
 
 def test_a_new_ui_element_needs_no_before_recording_and_screenshots_show_inline():
@@ -2154,6 +2342,159 @@ def test_the_review_prompt_asks_for_every_finder_result():
 
 
 # --------------------------------------------------------------- implement
+
+
+def test_implementer_checks_survive_snapshot_restore():
+    world = happy_world()
+    engine = make_engine(world)
+    assert asyncio.run(engine.run())["status"] == "merged"
+    saved = engine._snapshot()
+    expected = {"acme/api": [{"command": "npm test", "result": "pass"}]}
+    assert saved["implementer_checks"] == expected
+    restored = make_engine(world)
+    restored._restore(saved)
+    assert restored.implementer_checks == expected
+    assert restored._snapshot()["implementer_checks"] == expected
+
+
+def test_implementer_checks_use_the_last_round_and_replace_only_reported_repositories():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(r, b, "", checks=[{"command": "old test", "result": "fail"}])
+                for r, b in scope_of(t)
+            ],
+            status="question",
+            questions=["Which form?"],
+        ),
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(
+                    r,
+                    b,
+                    w.github.push(r, b),
+                    checks=[{"command": f"test {r}", "result": "pass"}],
+                )
+                for r, b in scope_of(t)
+            ]
+        ),
+    ]
+    world.humans["input"] = [answer("The login form.")]
+    engine = make_engine(world)
+    world.tracker.set_status(world.tracker.issue, "In Progress")
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    engine.plan = default_plan(world.plan_repos)
+    asyncio.run(engine.implement_phase())
+    assert engine.implementer_checks == {
+        repo: [{"command": f"test {repo}", "result": "pass"}]
+        for repo in world.plan_repos
+    }
+    engine.plan = default_plan(["acme/api"])
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(push_all(w, t, checks=[]))
+    ]
+    asyncio.run(engine.implement_phase())
+    assert engine.implementer_checks == {
+        "acme/api": [],
+        "acme/web": [{"command": "test acme/web", "result": "pass"}],
+    }
+
+
+@pytest.mark.parametrize("role", ["ci_fix", "security_fix", "fix"])
+def test_non_implement_checks_do_not_replace_implementer_checks(role):
+    world = happy_world()
+    if role == "ci_fix":
+        world.github.ci_by_repo = {"acme/api": [RED]}
+    elif role == "security_fix":
+        world.responses["review"] = [
+            lambda w, t, k: review_answer(
+                [
+                    review_entry(r, b, security=[security_finding()])
+                    for r, b in scope_of(t)
+                ]
+            ),
+            DEFAULTS["review"],
+        ]
+    else:
+        world.humans["review"] = [
+            request_changes(labels.REVIEW_CHANGES, "Rename the handler."),
+            approve_review,
+        ]
+
+    def fix(w, text, kwargs):
+        data = DEFAULTS[role](w, text, kwargs)
+        for repo in data["repositories"]:
+            repo["checks"] = [{"command": "fixer test", "result": "fail"}]
+        return data
+
+    world.responses[role] = [fix]
+    engine = make_engine(world)
+    assert asyncio.run(engine.run())["status"] == "merged"
+    assert len(world.calls(role)) == 1
+    expected = {"acme/api": [{"command": "npm test", "result": "pass"}]}
+    assert engine.implementer_checks == expected
+    assert engine._snapshot()["implementer_checks"] == expected
+    reviews = world.calls("review")
+    assert len(reviews) == (1 if role == "ci_fix" else 2)
+    for call in reviews:
+        assert (
+            "Checks the implementer reported:\n- acme/api: npm test: pass\n"
+        ) in call["text"]
+        assert "fixer test" not in call["text"]
+
+
+def test_every_review_reads_fresh_ci_for_each_current_pr_head():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    reads = []
+    reads_per_head = {}
+    review_reads = []
+
+    def check_runs(repo, sha):
+        head = (repo, sha)
+        reads_per_head[head] = reads_per_head.get(head, 0) + 1
+        name = f"test-{len(reads)}"
+        reads.append((repo, sha, name))
+        return [{"name": name, "status": "completed", "conclusion": "success"}]
+
+    def statuses(repo, sha):
+        return [{"context": f"status-{sha}", "state": "success"}]
+
+    world.github.check_runs = check_runs
+    world.github.statuses = statuses
+    reviewed = []
+
+    def review(w, text, kwargs):
+        targets = scope_of(text)
+        current_reads = reads[-len(targets):]
+        assert [(r, sha) for r, sha, name in current_reads] == [
+            (r, w.github.branches[(r, b)]) for r, b in targets
+        ]
+        review_reads.append(dict(reads_per_head))
+        for repo, sha, name in current_reads:
+            assert (
+                f"Latest CI results on the pull request head {sha}:\n"
+                f"- {name}: success\n- status-{sha}: success"
+            ) in text
+        reviewed.append(current_reads)
+        if len(reviewed) == 1:
+            w.github.push(*targets[0])
+        return review_answer([review_entry(r, b) for r, b in targets])
+
+    world.responses["review"] = [review]
+    assert run(world)["status"] == "merged"
+    assert len(reviewed) == 2
+    expected_reads = {}
+    for current_reads, counts in zip(reviewed, review_reads):
+        for repo, sha, name in current_reads:
+            head = (repo, sha)
+            expected_reads[head] = expected_reads.get(head, 0) + 2
+            assert counts[head] == expected_reads[head]
+    assert reviewed[0][0][1] != reviewed[1][0][1]
+    assert reviewed[0][1][1] == reviewed[1][1][1]
+    assert reviewed[0][1][2] != reviewed[1][1][2]
 
 
 def test_push_claimed_but_not_on_github_goes_to_a_person():
