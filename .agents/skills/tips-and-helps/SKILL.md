@@ -19,12 +19,15 @@ and [the motion specification](references/motion.md), then the assets:
 [the scenery generators](references/assets/scenery.js),
 [the page markup and copy](references/assets/page-markup.js) and the
 typeface ([regular](references/assets/mibolt-400.woff2),
-[bold](references/assets/mibolt-700.woff2)). The look is an evening Christmas market: a deep
-pine-green shop shell, a warm paper column for the content, two market wings
-filling the space beside it, pine garlands with bows and swinging ornaments,
-lit display windows behind every product, and a lantern-lit street scene in
-the hero. Preserve every decoration, colour and animation exactly as the
-assets give them. Do not invent alternatives or A/B/C variants unless the
+[bold](references/assets/mibolt-700.woff2)). Preserve every Christmas
+decoration, colour and animation: loops, the 25-second tram ride with its
+market stop, 4 walking pedestrians and 13 glowing windows in the hero street,
+8 swinging garland ornaments, the swinging wing stars and star lantern, the
+light beam and paper star in every display window, the window-sign lamp, the
+current checkout step's porch light and real hover/focus states (window lamp
+and device lift) at real-time pace; keep the footer's motion control. Use
+only the forest green, wine and gold palette.
+Do not invent alternatives or A/B/C variants unless the
 user explicitly asks; then recommend this design and label every other option
 secondary.
 
