@@ -130,12 +130,21 @@ class Context:
         return deepcopy(value)
 
     async def kv_get(self, key):
-        assert key == KEY
+        if key != KEY:
+            assert key.startswith("notice-history:")
+            return deepcopy(self.store.get("notice_history", {}).get(key))
         return deepcopy(self.store["value"])
 
     async def kv_put(self, key, value, *, expected, notify_slot=None):
         if notify_slot is not None and key != "slots:" + notify_slot:
             raise ValueError("key must match slots:<notify_slot>")
+        if key != KEY:
+            assert key.startswith("notice-history:") and notify_slot is None
+            archive = self.store.setdefault("notice_history", {})
+            if archive.get(key) != expected:
+                return False
+            archive[key] = deepcopy(value)
+            return True
         if self.cas_conflict:
             callback, self.cas_conflict = self.cas_conflict, None
             callback(self)

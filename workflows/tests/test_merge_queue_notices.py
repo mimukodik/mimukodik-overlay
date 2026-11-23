@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from workflows.merge_queue.domain import notice_key
+from workflows.merge_queue import engine
 from workflows.merge_queue.engine import Queue
 from workflows.merge_queue.logic import normalized, refresh, select
 from workflows.tests import test_merge_queue as b
@@ -167,3 +168,81 @@ def test_concurrent_stale_ticks_dispatch_only_one_review(monkeypatch):
 
     asyncio.run(concurrently())
     assert len(transport.writes(REVIEWS)) == 1
+
+
+def test_rate_limit_retries_a_confirmed_refusal_after_backoff(monkeypatch):
+    ctx, transport = red(monkeypatch)
+
+    def rate_limit(method, path, data, params):
+        if method == "POST" and path == REVIEWS:
+            transport.hook = None
+            return httpx.Response(429, json=b.api_error("rate limited"), headers={"Retry-After": "90"})
+        return None
+
+    transport.hook = rate_limit
+    assert b.land(ctx, transport)["tag"] == "red"
+    assert len(transport.writes(REVIEWS)) == 1
+    assert not tick(ctx, transport, 89)[0]["started"]
+    assert len(transport.writes(REVIEWS)) == 1
+    assert not tick(ctx, transport, 1)[0]["started"]
+    assert len(transport.writes(REVIEWS)) == 2 and len(transport.reviews[1]) == 1
+
+
+def test_prepared_stale_notice_revalidates_before_dispatch(monkeypatch):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
+
+    def unavailable(method, path, data, params):
+        if method == "GET" and path == REVIEWS:
+            return httpx.Response(503, json=b.api_error("unavailable"))
+        return None
+
+    transport.hook = unavailable
+    assert not tick(ctx, transport, 1)[0]["started"]
+    notice = ctx.store["value"]["notices"][notice_key(1, b.HEAD, "stale", 1)]
+    assert notice["dispatches"] == 0
+    transport.hook = None
+    transport.pulls[1]["body"] = b.review_body()
+    assert tick(ctx, transport, 1)[0]["started"]
+    assert not transport.writes(REVIEWS)
+
+
+def test_stopped_holder_does_not_block_an_unrelated_stale_notice(monkeypatch):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"]["holder"].update(state="stopped", task_id="dead")
+    transport.pulls[2] = b.pull(2, HEAD2)
+    transport.pulls[2]["body"] = b.review_body(HEAD2, accepted_commit=b.HEAD)
+    transport.member_runs.append(b.run(HEAD2))
+    result, runner = tick(ctx, transport, 1)
+    assert result["stopped"] == "dead"
+    assert not runner.starts
+    assert transport.writes("/pulls/2/reviews")[0][2]["commit_id"] == HEAD2
+
+
+def test_first_legacy_tick_cannot_spend_an_old_hold_removal(monkeypatch):
+    ctx, transport = b.setup(monkeypatch)
+    ctx.store["value"].update(holder=None, finished={"1": b.HEAD})
+    assert not tick(ctx, transport, 1, unlabeled())[0]["started"]
+    assert hold_toggle(ctx, transport)[0]["started"]
+
+
+def test_archive_keeps_stale_deduplication_and_red_retry_history(monkeypatch):
+    ctx, transport = red(monkeypatch)
+    monkeypatch.setattr(engine, "NOTICE_HISTORY_LIMIT", 1)
+    assert b.land(ctx, transport)["tag"] == "red"
+    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
+    assert not tick(ctx, transport, 1)[0]["started"]
+    assert not tick(ctx, transport, 1)[0]["started"]
+    assert not ctx.store["value"]["notices"]
+    assert len(transport.writes(REVIEWS)) == 2
+
+    transport.pulls[1]["body"] = b.review_body()
+    assert not tick(ctx, transport, 1)[0]["started"]
+    result, runner = hold_toggle(ctx, transport)
+    assert result["started"]
+    retry = b.Context(ctx.store, "owner-retry")
+    assert asyncio.run(Queue(retry, transport.gh).run(runner.starts[0][0]))["tag"] == "red"
+    assert "new head is needed" in transport.reviews[1][-1]["body"]
+    assert not hold_toggle(ctx, transport)[0]["started"]
+    assert len(transport.writes(REVIEWS)) == 3

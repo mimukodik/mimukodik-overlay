@@ -54,10 +54,22 @@ KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
 CI_POLL_SECONDS = 180
 HOLDER_FALLBACK_SECONDS = 900
+NOTICE_HISTORY_LIMIT = 128
+NOTICE_HISTORY_GRACE_SECONDS = 3600
+NOTICE_STATE_ORDER = ("legacy", "pending", "unresolved", "retryable", "failed", "done")
+SETTLED_NOTICES = {"legacy", "failed", "done"}
 
 
 def clock():
     return datetime.now(timezone.utc).timestamp()
+
+
+def notice_progress(notice):
+    return (
+        notice["state"] in SETTLED_NOTICES,
+        notice.get("dispatches", 0),
+        NOTICE_STATE_ORDER.index(notice["state"]),
+    )
 
 
 class MemberChanged(Stop):
@@ -228,10 +240,13 @@ class Queue:
         now = await self.now()
 
         async def change(old):
+            observed = {(p["number"], p["head"]["sha"]) for p in pulls if candidate(p)}
+            await self.restore_notice_history(old, observed)
             new = refresh(old, candidates, now, removal)
             for refused in review_refused:
                 if refused["reason"] == "other-commit":
-                    queue_notice(new, refused["pr"], refused["head_sha"], "stale", 1)
+                    queue_notice(new, refused["pr"], refused["head_sha"], "stale", 1, at=now)
+            await self.archive_notice_history(new, observed, now)
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
@@ -268,6 +283,7 @@ class Queue:
                         )
                     ),
                 )
+            await self.publish_notices(await self.ctx.kv_get(KEY))
             return {
                 "started": False,
                 "stopped": dead["task_id"],
@@ -300,6 +316,68 @@ class Queue:
             "entry_workflow_missed": missed,
             "review_refused": review_refused,
         }
+
+    async def restore_notice_history(self, record, observed):
+        if not record.get("notices_archived"):
+            return
+        for pr, head in sorted(observed):
+            archived = await self.ctx.kv_get("notice-history:" + retry_key(pr, head))
+            if archived:
+                for key, notice in archived["notices"].items():
+                    record["notices"].setdefault(key, notice)
+                if archived["retried"]:
+                    record["retried"][retry_key(pr, head)] = True
+
+    async def archive_notice_history(self, record, observed, now):
+        if len(record["notices"]) <= NOTICE_HISTORY_LIMIT:
+            return
+        active = {identity(entry) for entry in record["fifo"]}
+        if record["holder"]:
+            active.update(map(identity, record["holder"]["members"]))
+        groups = {}
+        for key, notice in record["notices"].items():
+            pins = notice["pins"]
+            groups.setdefault((pins["pr"], pins["head"]), {})[key] = notice
+        for (pr, head), group in groups.items():
+            if (pr, head) in active:
+                continue
+            if any(
+                n["state"] not in SETTLED_NOTICES
+                and (
+                    (pr, head) in observed
+                    or now - max(n.get("at", now), n.get("dispatched_at", 0))
+                    < NOTICE_HISTORY_GRACE_SECONDS
+                )
+                for n in group.values()
+            ):
+                continue
+            # Keep each inactive head's evidence intact. An archived head can
+            # come back after a force-push or reopen, so admission reads it back.
+            key = retry_key(pr, head)
+            archive_key = "notice-history:" + key
+            for _ in range(3):
+                prior = await self.ctx.kv_get(archive_key)
+                saved = prior or {"notices": {}, "retried": False}
+                notices = dict(saved["notices"])
+                for name, notice in group.items():
+                    if name not in notices or notice_progress(notice) >= notice_progress(notices[name]):
+                        notices[name] = notice
+                updated = {
+                    "notices": notices,
+                    "retried": saved["retried"] or key in record["retried"],
+                }
+                if updated == prior or await self.ctx.kv_put(archive_key, updated, expected=prior):
+                    break
+            else:
+                continue
+            for notice in group:
+                del record["notices"][notice]
+            record["retried"].pop(key, None)
+            if record["finished"].get(str(pr)) == head and any(
+                n["pins"]["kind"] == "red" for n in group.values()
+            ):
+                del record["finished"][str(pr)]
+            record["notices_archived"] = True
 
     def red_notice(self, notice):
         head = notice["pins"]["head"]
@@ -345,14 +423,15 @@ class Queue:
 
     async def publish_notices(self, record):
         for key, notice in (record or {}).get("notices", {}).items():
-            if notice["state"] == "done":
+            if notice["state"] in SETTLED_NOTICES:
                 continue
             pins = notice["pins"]
             pr, head = pins["pr"], pins["head"]
             path = f"/pulls/{pr}/reviews"
             try:
-                payload = notice.get("payload")
-                if payload is None:
+                undispatched = not notice.get("dispatches") or notice["state"] == "retryable"
+                payload = {}
+                if undispatched:
                     text = (
                         self.red_notice(notice)
                         if pins["kind"] == "red"
@@ -365,7 +444,11 @@ class Queue:
                         "event": "COMMENT",
                         "body": f"{text}\n\nMerge queue (mimukodik-overlay), automated.\n\n<!-- {key} -->",
                     }
-                await self.notice_journal.execute(plan_for("POST", path, payload, pins))
+                    if pins["kind"] == "stale":
+                        payload["commit_id"] = head
+                await self.notice_journal.execute(
+                    plan_for("POST", path, payload, pins), now=clock()
+                )
             except Exception as exc:
                 self.ctx.log(
                     "merge_queue_notice_error", level="error", key=key, error=str(exc)

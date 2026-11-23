@@ -10,9 +10,10 @@ FAMILIES = ("/pulls", "/git", "/actions/runs", "/commits", "/statuses", "/compar
 
 
 class GitHubError(RuntimeError):
-    def __init__(self, status, message):
+    def __init__(self, status, message, retry_after=None):
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
 
 
 class GitHub:
@@ -56,7 +57,18 @@ class GitHub:
         except httpx.TransportError as exc:
             raise GitHubError(0, str(exc)) from exc
         if not 200 <= response.status_code < 300:
-            raise GitHubError(response.status_code, response.text)
+            delay = response.headers.get("retry-after", "")
+            retry_after = None
+            if response.status_code == 429 or (
+                response.status_code == 403
+                and (
+                    delay
+                    or response.headers.get("x-ratelimit-remaining") == "0"
+                    or "secondary rate limit" in response.text.lower()
+                )
+            ):
+                retry_after = max(60, int(delay)) if delay.isascii() and delay.isdigit() else 60
+            raise GitHubError(response.status_code, response.text, retry_after)
         return response.json() if response.content else None
 
     def pages(self, path, key=None, **params):

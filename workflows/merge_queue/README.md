@@ -214,7 +214,10 @@ task creation after the red release, so an already queued delivery cannot
 retry a later failure. The CAS consumes the allowance once, even if another
 gate has to clear before the retry can start. A second red comment calls for a
 new head. A missed hold-removal delivery requires another toggle. Scheduled
-ticks can see that a PR is unheld but cannot see the removal. A changed head
+ticks can see that a PR is unheld but cannot see the removal. For a legacy
+finished record with no red timestamp, the first tick that observes the
+record sets the cutoff. Deliveries admitted before that cutoff cannot spend
+the retry. A changed head
 or a member no longer eligible
 leaves bisect. A terminal withdrawal or refusal also leaves bisect in the
 same release CAS; its FIFO entry and deferral stay. If only deferred members
@@ -433,10 +436,17 @@ permits a bounded resend for ordinary resources (three dispatch reservations
 per intent). A rerun with an unchanged attempt remains unknown and is never
 resent. A closed matching train PR still proves that its create occurred.
 Each review comment has a key for PR, head, kind and attempt in the slot and
-in a hidden body marker. The journal allows one dispatch per key. A later tick
-can confirm an uncertain dispatch by reading the App's submitted review with
-that marker. A missing review after a dispatch is logged as uncertain and
-requires investigation, because GitHub may still apply the request.
+in a hidden body marker. The journal reserves one dispatch at a time and
+only retries when GitHub explicitly refused it with a rate limit, after
+backoff. The stale-verdict review names its intended commit and checks the
+current verdict again before each dispatch. A later tick can confirm an
+uncertain dispatch by reading the App's submitted review with the marker.
+An unresolved dispatch is logged and requires investigation, because GitHub
+may still apply the request. Reviews and retry state move to per-head
+history records when the slot fills. Ticks restore that history before
+making admission or notice decisions for a head that returns. The journal
+keeps the small evidence needed to construct a notice, while the rendered
+body is sent directly to GitHub.
 
 Squashes use separate PR-scoped numbered intents, at most six per member
 across replay and rebuilds. Each intent retains base, head and tested tree. Image

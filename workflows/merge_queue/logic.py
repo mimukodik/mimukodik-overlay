@@ -423,7 +423,8 @@ def retry_red(record, pr, head, received_at):
     if (
         red_finished(record, pr, head)
         and key not in record["retried"]
-        and (not first_red or received_at > first_red["at"])
+        and first_red
+        and received_at > first_red["at"]
     ):
         record["retried"][key] = True
         if record["finished"].get(str(pr)) == head:
@@ -574,6 +575,10 @@ def land_key(value):
 
 def refresh(record, candidates, now, retry=None):
     record = normalized(record)
+    for pr, head in record["finished"].items():
+        number = int(pr)
+        if not any(notice_key(number, head, "red", n) in record["notices"] for n in (1, 2)):
+            queue_notice(record, number, head, "red", 1, at=now, state="legacy")
     if retry:
         retry_red(record, *retry)
     available = {

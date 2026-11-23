@@ -242,7 +242,8 @@ class Journal:
                     return "done", {"id": review["id"]}
             # A missing review after dispatch does not establish that GitHub
             # rejected the request. Only a matching submitted review resolves it.
-            return ("unknown" if intent["dispatches"] else "absent"), None
+            ambiguous = intent["dispatches"] and intent["state"] != "retryable"
+            return ("unknown" if ambiguous else "absent"), None
         if kind is Effect.CLOSE:
             pull = self.get(intent["path"])
             return (
@@ -269,7 +270,11 @@ class Journal:
     async def discard_pending_notice(self, key):
         def discard(target):
             intents = target["intents"]
-            if intents.get(key, {}).get("state") == "pending":
+            intent = intents.get(key)
+            if intent and (
+                intent["state"] in {"pending", "retryable"}
+                or not intent.get("dispatches")
+            ) and intent["state"] != "done":
                 del intents[key]
 
         await self.change(discard)
@@ -401,7 +406,7 @@ class Journal:
             await self.ctx.sleep(f"mq:async:{key}:{poll}", 5)
         raise PendingVerification(f"STOP: async merge {uuid} still pending; keep lane held")
 
-    async def execute(self, plan):
+    async def execute(self, plan, now=None):
         if self.stopped_task and plan.effect is not Effect.STATUS:
             raise ValueError("stopped lane permits only failure status")
         if self.notices != (plan.effect is Effect.NOTICE):
@@ -415,7 +420,7 @@ class Journal:
                 saved = intents[plan.key]
                 if saved["state"] != "pending":
                     return False, deepcopy(saved)
-                saved.update(plan.record(), state="unresolved", dispatches=0)
+                saved.update(plan.record(), state="unresolved", dispatches=0, payload={})
                 return True, deepcopy(saved)
             intent = {**plan.record(), "state": "unresolved", "dispatches": 0}
             intents[plan.key] = intent
@@ -439,6 +444,10 @@ class Journal:
             return None
         if intent["state"] == "done":
             return intent.get("response")
+        if intent["state"] == "failed":
+            return None
+        if plan.effect is Effect.NOTICE and intent.get("retry_at", 0) > now:
+            return None
         if not created or plan.effect not in {Effect.RERUN, Effect.SQUASH}:
             state, value = await self.reconcile(intent)
             if state == "done":
@@ -455,15 +464,23 @@ class Journal:
                 }
 
         def dispatch(holder):
-            saved = holder["intents"][plan.key]
-            if plan.effect is Effect.NOTICE and (
-                saved["dispatches"] or saved["state"] == "done"
-            ):
-                return None
+            saved = holder["intents"].get(plan.key)
+            if plan.effect is Effect.NOTICE:
+                if (
+                    not saved
+                    or saved["dispatches"] != intent["dispatches"]
+                    or saved["state"] != intent["state"]
+                ):
+                    return None
+                saved.update(state="unresolved", dispatched_at=now)
+                saved.pop("retry_at", None)
             if saved["dispatches"] >= DISPATCH_LIMIT:
                 raise Stop(f"uncertain {plan.effect.value}: dispatch limit")
             saved["dispatches"] += 1
-            return deepcopy(saved)
+            result = deepcopy(saved)
+            if plan.effect is Effect.NOTICE:
+                result["payload"] = plan.payload
+            return result
 
         intent = await self.change(dispatch)
         if intent is None:
@@ -476,6 +493,12 @@ class Journal:
                 **({"json": intent["payload"]} if intent["payload"] else {}),
             )
         except GitHubError as exc:
+            if plan.effect is Effect.NOTICE and exc.retry_after is not None:
+                state = "retryable" if intent["dispatches"] < DISPATCH_LIMIT else "failed"
+                await self.save(
+                    plan.key, state=state, retry_at=now + exc.retry_after, error=str(exc)
+                )
+                raise
             await self.save(plan.key, error=str(exc), status=exc.status)
             state, value = await self.reconcile(intent)
             if state == "done":
