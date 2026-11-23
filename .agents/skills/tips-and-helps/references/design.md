@@ -34,7 +34,7 @@ through a shared dependency.
 
 ## Assets
 
-| File under `assets/` | Content and use |
+| File in `references/assets/` | Content and use |
 | --- | --- |
 | [korzo.css](assets/korzo.css) | The complete stylesheet of the look: tokens, shell, every page, phone and tablet rules, keyframes, reduced motion and the paused state. Keep every declaration value and the rule order, because later rules override earlier ones. |
 | [scenery.js](assets/scenery.js) | Generators that return the inline SVG markup as strings: the shared definitions (`theatreDefinitions`), the market wings (`square`, `marketWing`), garlands (`canopy`, `pineRope`, `garland`), the hero street (`streetScene`, `starLantern`, `heroCorner`), the display windows (`roomArt`), the emblem (`mark`), the counter and step art (`counterArt`, `door`), the form ribbon (`paperTie`), the shop sign (`shopSign`), the home divider (`aisleCrest`) and the empty state (`emptyDisplay`). Nothing in it is random; keep its output unchanged. |
@@ -56,7 +56,7 @@ files. Copy them into the storefront's own static font files and declare one
 other font files. The stylesheet sets two other families on purpose: the shop
 sign in italic `Georgia, serif`, and the cart count and the arrows in Arial.
 
-Colours, spacing, sizes and radii are the values in `korzo.css`. The second
+Colours, spacing, sizes and radii are the values in [korzo.css](assets/korzo.css). The second
 `:root` block is the one in force: forest `#193e35`, wine `#792d3f`, paper
 `#fcf2df`, ink `#233b32`, muted `#576456`, night `#1d4037`, green `#27604c`,
 line `#d2bea0` and gold `#ffe0a2`. Use these values, not the shop's current
@@ -89,7 +89,7 @@ rail.
 
 ## Page-to-markup mapping
 
-Each page uses the function of the same role in `page-markup.js`, with the
+Each page uses the function of the same role in [page-markup.js](assets/page-markup.js), with the
 scenery pieces named below.
 
 | Page | Markup and scenery |
@@ -104,7 +104,7 @@ scenery pieces named below.
 | Sign-in | `signin()` on the alcove stage, without the header, with `counterArt(3)` |
 | Not found | The empty state with "Az oldal nem található" and a "Főoldal" button |
 
-Use the visible text in `page-markup.js` verbatim, except the offer numbers
+Use the visible text in [page-markup.js](assets/page-markup.js) verbatim, except the offer numbers
 that [Offers](#offers) names.
 
 ## Offers
@@ -143,12 +143,12 @@ redrawn paths, icon library or SVG title that would give a decoration an
 accessible name. Decorative wrappers carry `aria-hidden="true"` and
 `pointer-events: none`; keep `focusable="false"` where supplied. Real links,
 buttons, fields, prices and counts keep their semantics and accessible names
-as in `page-markup.js`. Decorations never cover prices, text or controls, and
+as in [page-markup.js](assets/page-markup.js). Decorations never cover prices, text or controls, and
 cause no horizontal page overflow.
 
 ## Widths
 
-The phone, tablet and wide rules are the media queries in `korzo.css`
+The phone, tablet and wide rules are the media queries in [korzo.css](assets/korzo.css)
 (365px, 700px, 930px, 1100px and 1650px). Check every page at 320, 390, 1440
 and 2000 pixels wide: the market wings fill the sides on wide screens, the
 paper column stays centred, and on phones the content runs full width without
