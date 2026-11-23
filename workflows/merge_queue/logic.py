@@ -6,8 +6,16 @@ import re
 import hashlib
 import json
 from typing import Literal
+from uuid import UUID
 
-from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
+from workflows.merge_queue.domain import (
+    Disposition,
+    MemberStage,
+    Tag,
+    head_retired,
+    notice_key,
+)
+from workflows.merge_queue.github import REPO
 
 PASSING = {"success", "neutral", "skipped"}
 ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
@@ -80,6 +88,15 @@ def verdict(runs):
     return "green"
 
 
+def failed_train_runs(runs):
+    return tuple(
+        {"id": run["id"], "attempt": run.get("run_attempt", 1)}
+        for run in latest_runs(runs)
+        if run["status"] == "completed"
+        and run["conclusion"] not in PASSING | {"cancelled"}
+    )
+
+
 def gate_coverage(runs):
     return {r["workflow_id"] for r in latest_runs(runs) if not skipped(r)}
 
@@ -107,6 +124,31 @@ def train_event(webhook):
     return isinstance(ref, str) and ref.startswith(TRAIN_PREFIX)
 
 
+def hold_removal(webhook, task_id):
+    event = webhook or {}
+    body = event.get("body") or {}
+    if (
+        (event.get("headers") or {}).get("x-github-event") != "pull_request"
+        or body.get("action") != "unlabeled"
+        or (body.get("label") or {}).get("name") != "hold"
+        or (body.get("repository") or {}).get("full_name") != REPO
+    ):
+        return None
+    pull = body.get("pull_request") or {}
+    pr, head = pull.get("number"), (pull.get("head") or {}).get("sha")
+    if not isinstance(pr, int) or not isinstance(head, str):
+        return None
+    try:
+        task = UUID(task_id)
+    except ValueError:
+        return None
+    # The workflow host gives a delivery task a UUIDv7 at ingress. A tick can
+    # execute long after it was queued, so its current clock cannot order it.
+    if task.version == 7:
+        return pr, head, (task.int >> 80) / 1000
+    return None
+
+
 def candidate(pull):
     return (
         pull["state"] == "open"
@@ -125,8 +167,8 @@ def _reject_json_constant(value):
     raise ValueError(f"invalid JSON constant: {value}")
 
 
-def accepted_review(pull) -> ReviewResult:
-    """Read only the first fenced json block, binding its verdict to this head."""
+def review_details(pull) -> tuple[ReviewResult, str | None]:
+    """Read only the first fenced json block and retain its safe SHA for notices."""
     lines = iter(re.split(r"\r\n?|\n", pull.get("body") or ""))
     for line in lines:
         opening = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
@@ -145,23 +187,30 @@ def accepted_review(pull) -> ReviewResult:
             if machine:
                 content.append(line)
         else:
-            return "malformed" if machine else "no-block"
+            return ("malformed" if machine else "no-block"), None
         if machine:
             break
     else:
-        return "no-block"
+        return "no-block", None
     try:
         block = json.loads("\n".join(content), parse_constant=_reject_json_constant)
     except (ValueError, RecursionError):
-        return "malformed"
+        return "malformed", None
     if not isinstance(block, dict):
-        return "malformed"
+        return "malformed", None
     if block.get("verdict") != "ACCEPT":
-        return "not-accepted"
+        return "not-accepted", None
     sha = pull["head"]["sha"]
-    if not re.fullmatch(r"[0-9a-f]{40}", sha) or block.get("accepted_commit") != sha:
-        return "other-commit"
-    return "accepted"
+    accepted = block.get("accepted_commit")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or accepted != sha:
+        if not isinstance(accepted, str) or not re.fullmatch(r"[0-9a-fA-F]{1,40}", accepted):
+            accepted = None
+        return "other-commit", accepted
+    return "accepted", None
+
+
+def accepted_review(pull) -> ReviewResult:
+    return review_details(pull)[0]
 
 
 def entrant(pull):
@@ -354,11 +403,49 @@ def identity(member):
     return member["pr"], member["head_sha"]
 
 
+def retry_key(pr, head):
+    return f"{pr}:{head}"
+
+
+def red_finished(record, pr, head):
+    notices = record.get("notices", {})
+    retried = retry_key(pr, head) in record.get("retried", {})
+    return (
+        record["finished"].get(str(pr)) == head
+        or notice_key(pr, head, "red", 2) in notices
+        or (not retried and notice_key(pr, head, "red", 1) in notices)
+    )
+
+
+def retry_red(record, pr, head, received_at):
+    key = retry_key(pr, head)
+    first_red = record["notices"].get(notice_key(pr, head, "red", 1))
+    if (
+        red_finished(record, pr, head)
+        and key not in record["retried"]
+        and (not first_red or received_at > first_red["at"])
+    ):
+        record["retried"][key] = True
+        if record["finished"].get(str(pr)) == head:
+            del record["finished"][str(pr)]
+
+
+def queue_notice(record, pr, head, kind, attempt, **evidence):
+    record["notices"].setdefault(
+        notice_key(pr, head, kind, attempt),
+        {
+            "pins": {"pr": pr, "head": head, "kind": kind, "attempt": attempt},
+            "state": "pending",
+            **evidence,
+        },
+    )
+
+
 def select(record, now):
     pool = [
         e
         for e in record["fifo"]
-        if record["finished"].get(str(e["pr"])) != e["head_sha"]
+        if not red_finished(record, *identity(e))
         and not deferred(e, record, now)
     ]
     bisect = record.get("bisect")
@@ -386,6 +473,8 @@ def normalized(record):
     )
     value.setdefault("deferred", {})
     value.setdefault("bisect", None)
+    value.setdefault("retried", {})
+    value.setdefault("notices", {})
     if value["holder"]:
         value["holder"]["members"] = members(value["holder"])
     return value
@@ -410,7 +499,26 @@ def release(record, outcomes, tested, now):
     retired = {identity(m) for m in outcomes if head_retired(m["tag"])}
     for m in outcomes:
         if m["tag"] == "red":
-            record["finished"][str(m["pr"])] = m["head_sha"]
+            pr, head = identity(m)
+            record["finished"][str(pr)] = head
+            attempt = 2 if retry_key(pr, head) in record["retried"] else 1
+            failed_runs = m.get("failed_runs")
+            if failed_runs is None:
+                # A RED checkpoint from before notices retained only the run IDs.
+                legacy = re.fullmatch(r"train red: ([0-9]+(?:, [0-9]+)*)", m["text"])
+                failed_runs = (
+                    [{"id": int(run)} for run in legacy[1].split(", ")] if legacy else []
+                )
+            queue_notice(
+                record,
+                pr,
+                head,
+                "red",
+                attempt,
+                at=now,
+                failed_runs=failed_runs,
+                train_url=(record["holder"].get("train") or {}).get("html_url"),
+            )
         if m["tag"] in {"refused", "withdrawn"}:
             snapshot = record["holder"].get("inputs", {}).get(str(m["pr"]))
             if snapshot:
@@ -464,12 +572,14 @@ def land_key(value):
     )
 
 
-def refresh(record, candidates, now):
+def refresh(record, candidates, now, retry=None):
     record = normalized(record)
+    if retry:
+        retry_red(record, *retry)
     available = {
         identity(e): e
         for e in candidates
-        if record["finished"].get(str(e["pr"])) != e["head_sha"]
+        if not red_finished(record, *identity(e))
     }
     fifo = [
         {**e, "digest": available[identity(e)].get("digest")}

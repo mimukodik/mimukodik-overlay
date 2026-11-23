@@ -76,6 +76,16 @@ class GitHub:
     def pull(self, pr):
         return self.request("GET", f"{ROOT}/pulls/{pr}")
 
+    def jobs(self, run, attempt):
+        params = {"filter": "all"} if attempt else {}
+        return [
+            job
+            for job in self.pages(f"/actions/runs/{run}/jobs", "jobs", **params)
+            if (not attempt or job.get("run_attempt") == attempt)
+            and job["status"] == "completed"
+            and job["conclusion"] not in {"success", "neutral", "skipped", "cancelled"}
+        ]
+
     def runs(self, sha, train=False):
         params = {"head_sha": sha}
         if train:

@@ -167,7 +167,9 @@ Literal JSON examples inside other fenced code blocks do not count as review
 blocks.
 Each tick includes `review_refused` (always present, `[]` when empty):
 `{pr, head_sha, reason}` for each otherwise candidate and green PR refused
-by this rule. This adds no GitHub writes. `hold` remains a person's
+by this rule. For `other-commit`, the queue also posts one review comment per PR
+head, naming the verdict's commit and the current head. It checks the current
+body again before preparing that comment. `hold` remains a person's
 "don't merge" marker; exact-head review acceptance is the queue's review
 guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
@@ -203,7 +205,17 @@ structure exists, selection takes only those members, at most `size`.
 Green halves land and leave the rest; red halves halve again. With cap four,
 there are at most two halving rounds, 4 to 2 to 1, after which the remaining
 batch runs one PR per train. A red singleton gets failure and enters
-`finished[pr] = head_sha`. A changed head or a member no longer eligible
+`finished[pr] = head_sha`. It posts a review comment with the failed job
+names and the Actions run. If the failure is outside the PR's change, file the
+flake first, then add and remove `hold` to request one retry for that head.
+The existing hold-removal delivery identifies the PR and head. The queue
+requires that head to be current and unheld, and orders the delivery's workflow
+task creation after the red release, so an already queued delivery cannot
+retry a later failure. The CAS consumes the allowance once, even if another
+gate has to clear before the retry can start. A second red comment calls for a
+new head. A missed hold-removal delivery requires another toggle. Scheduled
+ticks can see that a PR is unheld but cannot see the removal. A changed head
+or a member no longer eligible
 leaves bisect. A terminal withdrawal or refusal also leaves bisect in the
 same release CAS; its FIFO entry and deferral stay. If only deferred members
 remain, bisect is resolved so it cannot fence out new arrivals. Other new
@@ -339,6 +351,11 @@ only that secret through role `workflow-merge-queue` to the principal. An admin 
 a Porta key, Linear credential or webhook secret. Enable principal workflow
 hosting (`apiRs.workflowHostSandbox=true`).
 
+Queue comments use `POST /pulls/{n}/reviews` with `event: COMMENT`.
+Reconciliation reads the reviews at the same path. Failed jobs are read from
+`GET /actions/runs/{id}/jobs` and matched to the failed run attempt. These
+routes use the existing Pull requests and Actions grants.
+
 Commit statuses link to the train draft PR when one was opened, otherwise
 to the failing Actions run named by the outcome when available. With neither,
 the status omits `target_url`. Train PR bodies contain the full workflow task
@@ -349,7 +366,8 @@ replaced by the proxy; no real token is loaded here.
 ## Durable execution
 
 One record, `slots:agent-native`, contains `fifo`, `holder`, `finished`,
-`deferred`, `bisect`, `terminal` and separate `errors`. All mutations use compare-and-swap with
+`retried`, `notices`, `deferred`, `bisect`, `terminal` and separate
+`errors`. All mutations use compare-and-swap with
 `notify_slot="agent-native"`. A terminal value contains the task ID and ordered per-member dispositions:
 landed, red, refused, withdrawn, merged-outside, bisect, retry, uncertain or
 stop. Its top-level tag/text/URL is a derived run summary; member statuses
@@ -361,7 +379,7 @@ facts cannot be downgraded by storage/reporting errors. A terminal CAS error
 is reconciled by a read before retry; diagnostics remain separate.
 
 One release CAS sets `holder=null`, removes landed and merged-outside
-members, suppresses red singleton heads in `finished`, records deferrals,
+members, suppresses red singleton heads in `finished`, queues their notices, records deferrals,
 updates bisect and keeps the rest at the front in their order. It preserves
 terminal data and concurrent FIFO additions. The terminal records one
 release wake reason (`partial`, `head-retired`, `bisect-changed` or null), so
@@ -405,13 +423,20 @@ Main movement allows two rebuilds. Merge uncertainty is reread
 before up to six attempts with backoff. The image window, from 20 minutes before to 5 minutes after the berek CI maintenance timer (05, 11, 17 and 23 UTC),
 uses `sleep_until` and then rechecks the member and tested tree.
 
-All GitHub mutations use one typed intent journal in the holder. Ref create,
+All GitHub mutations use the typed intent journal. Ref create,
 train merge, draft PR create, rerun, squash, status, PR close and ref delete
-record the method, path, payload, pins, unresolved state and dispatch count
+use the holder. Review comments use slot-level `notices` so they survive
+release and can also be written by ticks. Intents record the method, path,
+payload, pins, unresolved state and dispatch count
 by notified CAS before transport. There is no second write path. Replay of the same task reads the intent and reconciles GitHub state first. Positive absence
 permits a bounded resend for ordinary resources (three dispatch reservations
 per intent). A rerun with an unchanged attempt remains unknown and is never
 resent. A closed matching train PR still proves that its create occurred.
+Each review comment has a key for PR, head, kind and attempt in the slot and
+in a hidden body marker. The journal allows one dispatch per key. A later tick
+can confirm an uncertain dispatch by reading the App's submitted review with
+that marker. A missing review after a dispatch is logged as uncertain and
+requires investigation, because GitHub may still apply the request.
 
 Squashes use separate PR-scoped numbered intents, at most six per member
 across replay and rebuilds. Each intent retains base, head and tested tree. Image

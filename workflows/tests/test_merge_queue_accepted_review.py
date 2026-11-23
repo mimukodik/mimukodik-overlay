@@ -120,7 +120,9 @@ def test_tick_refuses_green_unreviewed_pr_and_checkpoints_no_body(monkeypatch, b
         "review_refused": [{"pr": 1, "head_sha": b.HEAD, "reason": reason}],
     }
     assert not ctx.starts
-    assert not t.writes()
+    assert [call[1] for call in t.writes()] == (
+        ["/pulls/1/reviews"] if reason == "other-commit" else []
+    )
     assert not normalized(ctx.store["value"])["fifo"]
     projected = ctx.memo["mq:1:/pulls"]["value"][0]
     assert projected["review"] == reason

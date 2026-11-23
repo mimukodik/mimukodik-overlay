@@ -1,6 +1,7 @@
 """Checkpointed queue orchestration over one notified CAS record."""
 
 from datetime import datetime, timezone
+from html import escape
 import inspect
 
 from workflows.merge_queue.github import GitHub, GitHubError, REPO, ROOT
@@ -11,13 +12,18 @@ from workflows.merge_queue.logic import (
     entrant,
     admission_run,
     entry_missed,
+    failed_train_runs,
     green_completed,
+    hold_removal,
     image_wake,
     input_digest,
     latest_runs,
     landed_matches,
     normalized,
+    queue_notice,
     refresh,
+    retry_key,
+    review_details,
     select,
     members,
     identity,
@@ -56,7 +62,9 @@ def clock():
 
 class MemberChanged(Stop):
     def __init__(self, member, terminal):
-        super().__init__(terminal.text, terminal.tag, terminal.target_url)
+        super().__init__(
+            terminal.text, terminal.tag, terminal.target_url, terminal.failed_runs
+        )
         self.member = member
 
 
@@ -66,6 +74,7 @@ class Queue:
         self.gh = github
         self.seq = 0
         self.journal = Journal(ctx, github)
+        self.notice_journal = Journal(ctx, github, notices=True)
 
     async def step(self, label, fn):
         self.seq += 1
@@ -106,6 +115,7 @@ class Queue:
                     answer["error"],
                     Tag(answer["terminal"]["tag"]),
                     answer["terminal"].get("target_url"),
+                    tuple(answer["terminal"].get("failed_runs", ())),
                 )
             raise RuntimeError(answer["error"])
         return answer["value"]
@@ -154,7 +164,7 @@ class Queue:
 
         return await self.step(label, update)
 
-    async def tick(self):
+    async def tick(self, webhook=None):
         pulls = await self.step(
             "/pulls",
             lambda: [
@@ -168,9 +178,13 @@ class Queue:
         review_refused = []
         greened = {}
         settings = None
+        retry = hold_removal(webhook, self.ctx.task_id)
+        removal = None
         for pull in pulls:
             if not candidate(pull):
                 continue
+            if retry and (pull["number"], pull["head"]["sha"]) == retry[:2]:
+                removal = retry
             runs = await self.step(
                 "runs",
                 lambda: [
@@ -214,7 +228,10 @@ class Queue:
         now = await self.now()
 
         async def change(old):
-            new = refresh(old, candidates, now)
+            new = refresh(old, candidates, now, removal)
+            for refused in review_refused:
+                if refused["reason"] == "other-commit":
+                    queue_notice(new, refused["pr"], refused["head_sha"], "stale", 1)
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
@@ -277,11 +294,82 @@ class Queue:
         ]
         for miss in missed:
             self.ctx.log("merge_queue_entry_workflow_missed", **miss)
+        await self.publish_notices(await self.ctx.kv_get(KEY))
         return {
             "started": bool(holder),
             "entry_workflow_missed": missed,
             "review_refused": review_refused,
         }
+
+    def red_notice(self, notice):
+        head = notice["pins"]["head"]
+        text = [f"The merge train failed for head `{head}`."]
+        for run in notice["failed_runs"]:
+            run_id, attempt = run["id"], run.get("attempt")
+            url = f"https://github.com/{REPO}/actions/runs/{run_id}"
+            if attempt:
+                url += f"/attempts/{attempt}"
+            text.append(f"[Train run {run_id}]({url})")
+            jobs = self.gh.jobs(run_id, attempt)
+            if jobs:
+                text.append("\n".join(
+                    f"- <code>{escape(job['name'])}</code> (job {job['id']})"
+                    for job in jobs
+                ))
+            else:
+                text.append("GitHub did not report a failed job for this run.")
+        if not notice["failed_runs"] and notice["train_url"]:
+            text.append(
+                f"[Train PR]({notice['train_url']}). Failed job details are unavailable."
+            )
+        if notice["pins"]["attempt"] == 1:
+            text.append(
+                "If the failure is outside your change, file it as a flake first. "
+                "Search for a duplicate and include both job IDs and the failing lines inline. "
+                "Then add and remove `hold` to retry this head once. Otherwise push a fix."
+            )
+        else:
+            text.append("This head was red twice. A new head is needed.")
+        return "\n\n".join(text)
+
+    def stale_notice(self, pr, head):
+        pull = self.gh.pull(pr)
+        result, sha = review_details(pull)
+        if not candidate(pull) or pull["head"]["sha"] != head or result != "other-commit":
+            return None
+        named = f"names `{sha}`" if sha else "does not name a valid commit"
+        return (
+            f"The accepted review in the PR body {named}, but the head is `{head}`. "
+            "The queue skips this PR until the verdict names the head."
+        )
+
+    async def publish_notices(self, record):
+        for key, notice in (record or {}).get("notices", {}).items():
+            if notice["state"] == "done":
+                continue
+            pins = notice["pins"]
+            pr, head = pins["pr"], pins["head"]
+            path = f"/pulls/{pr}/reviews"
+            try:
+                payload = notice.get("payload")
+                if payload is None:
+                    text = (
+                        self.red_notice(notice)
+                        if pins["kind"] == "red"
+                        else self.stale_notice(pr, head)
+                    )
+                    if text is None:
+                        await self.notice_journal.discard_pending_notice(key)
+                        continue
+                    payload = {
+                        "event": "COMMENT",
+                        "body": f"{text}\n\nMerge queue (mimukodik-overlay), automated.\n\n<!-- {key} -->",
+                    }
+                await self.notice_journal.execute(plan_for("POST", path, payload, pins))
+            except Exception as exc:
+                self.ctx.log(
+                    "merge_queue_notice_error", level="error", key=key, error=str(exc)
+                )
 
     def dead_stop(self, holder):
         return Disposition(
@@ -388,6 +476,8 @@ class Queue:
                     "state": "running",
                     "task_id": self.ctx.task_id,
                 }
+                if any(retry_key(*identity(m)) in old["retried"] for m in chosen):
+                    old["holder"]["owner_retry"] = True
                 old["terminal"] = None
                 old["errors"] = []
                 return old, {"kind": "owned"}
@@ -498,6 +588,7 @@ class Queue:
                 else Tag.RED
                 if state == "red"
                 else Tag.REFUSED,
+                failed_runs=failed_train_runs(runs) if state == "red" else (),
             )
 
     async def build(self, chosen, seed, attempt):
@@ -523,6 +614,11 @@ class Queue:
         tip = base
         for member in chosen:
             try:
+                message = f"Merge train: #{member['pr']} at {member['head_sha']}, to land by squash"
+                if held.get("owner_retry"):
+                    # A retried train needs its own CI even if main and the heads
+                    # match a previous train built during the same second.
+                    message += f"\n\nRetry train task: {self.ctx.task_id}"
                 merged = await self.api(
                     "POST",
                     "/merges",
@@ -530,7 +626,7 @@ class Queue:
                     json={
                         "base": name,
                         "head": member["head_sha"],
-                        "commit_message": f"Merge train: #{member['pr']} at {member['head_sha']}, to land by squash",
+                        "commit_message": message,
                     },
                 )
             except GitHubError as exc:
@@ -609,6 +705,7 @@ class Queue:
                                 if r["conclusion"]
                                 not in {"success", "neutral", "skipped"}
                             ),
+                            failed_runs=failed_train_runs(runs),
                         )
                     )
                 return {"now": clock(), "runs": runs}
@@ -651,6 +748,7 @@ class Queue:
                         ),
                         None,
                     ),
+                    failed_runs=failed_train_runs(runs),
                 )
             if state == "cancelled":
                 if rerun:
@@ -878,6 +976,7 @@ class Queue:
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
+                await self.publish_notices(new)
                 if release_tick(new):
                     await self.next_tick()
                 return self.completed(new, terminal)
@@ -898,7 +997,7 @@ class Queue:
         if train_event(params.get("webhook")):
             return {"reason": "merge train event"}
         if not params.get("pr") and "members" not in params:
-            return await self.tick()
+            return await self.tick(params.get("webhook"))
         chosen = members(params)
         if (
             not chosen

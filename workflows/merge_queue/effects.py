@@ -13,6 +13,7 @@ from workflows.merge_queue.domain import (
     PendingVerification,
     Plan,
     Stop,
+    notice_key,
     summary,
 )
 from workflows.merge_queue.github import GitHubError, ROOT
@@ -26,10 +27,13 @@ ASYNC_POLLS = 60
 
 
 class Journal:
-    def __init__(self, ctx, github, stopped_task=None):
+    def __init__(self, ctx, github, stopped_task=None, *, notices=False):
         self.ctx, self.gh, self.stopped_task = ctx, github, stopped_task
+        self.notices = notices
 
     def target(self, record):
+        if self.notices:
+            return {"intents": record["notices"]}
         holder = (record or {}).get("holder") or {}
         owner = self.stopped_task or self.ctx.task_id
         state = "stopped" if self.stopped_task else "running"
@@ -227,6 +231,18 @@ class Journal:
                 if any(all(s.get(k) == data.get(k) for k in fields) for s in statuses)
                 else ("absent", None)
             )
+        if kind is Effect.NOTICE:
+            marker = f"<!-- {intent['key']} -->"
+            for review in self.gh.pages(intent["path"]):
+                if (
+                    (review.get("user") or {}).get("login") == "mimukodik-merge-queue[bot]"
+                    and review.get("state") == "COMMENTED"
+                    and (review.get("body") or "").endswith(marker)
+                ):
+                    return "done", {"id": review["id"]}
+            # A missing review after dispatch does not establish that GitHub
+            # rejected the request. Only a matching submitted review resolves it.
+            return ("unknown" if intent["dispatches"] else "absent"), None
         if kind is Effect.CLOSE:
             pull = self.get(intent["path"])
             return (
@@ -241,10 +257,22 @@ class Journal:
 
     async def save(self, key, **fields):
         def update(holder):
-            holder["intents"][key].update(fields)
-            return deepcopy(holder["intents"][key])
+            intent = holder["intents"][key]
+            if self.notices and fields.get("state") == "done":
+                for field in ("payload", "failed_runs", "train_url", "error", "status"):
+                    intent.pop(field, None)
+            intent.update(fields)
+            return deepcopy(intent)
 
         return await self.change(update)
+
+    async def discard_pending_notice(self, key):
+        def discard(target):
+            intents = target["intents"]
+            if intents.get(key, {}).get("state") == "pending":
+                del intents[key]
+
+        await self.change(discard)
 
     async def verify(self, key, sha, pins):
         await self.save(key, landed_sha=sha)
@@ -376,35 +404,47 @@ class Journal:
     async def execute(self, plan):
         if self.stopped_task and plan.effect is not Effect.STATUS:
             raise ValueError("stopped lane permits only failure status")
+        if self.notices != (plan.effect is Effect.NOTICE):
+            raise ValueError("notice intents must use the slot notice journal")
 
         def reserve(holder):
             intents = holder.setdefault("intents", {})
+            if self.notices and plan.key not in intents:
+                return False, None
             if plan.key in intents:
-                return False, deepcopy(intents[plan.key])
+                saved = intents[plan.key]
+                if saved["state"] != "pending":
+                    return False, deepcopy(saved)
+                saved.update(plan.record(), state="unresolved", dispatches=0)
+                return True, deepcopy(saved)
             intent = {**plan.record(), "state": "unresolved", "dispatches": 0}
             intents[plan.key] = intent
             return True, deepcopy(intent)
 
-        holder = await self.read()
-        for saved in holder.get("intents", {}).values():
-            if (
-                plan.effect is Effect.TRAIN_MERGE
-                and saved["kind"] == plan.effect.value
-                and saved["path"] == plan.path
-                and saved["payload"] == plan.payload
-                and saved["pins"] == plan.pins
-            ):
-                plan = Plan(
-                    plan.effect, saved["key"], plan.path, plan.payload, plan.pins
-                )
-                break
+        if plan.effect is Effect.TRAIN_MERGE:
+            holder = await self.read()
+            for saved in holder.get("intents", {}).values():
+                if (
+                    saved["kind"] == plan.effect.value
+                    and saved["path"] == plan.path
+                    and saved["payload"] == plan.payload
+                    and saved["pins"] == plan.pins
+                ):
+                    plan = Plan(
+                        plan.effect, saved["key"], plan.path, plan.payload, plan.pins
+                    )
+                    break
         created, intent = await self.change(reserve)
+        if intent is None:
+            return None
         if intent["state"] == "done":
             return intent.get("response")
         if not created or plan.effect not in {Effect.RERUN, Effect.SQUASH}:
             state, value = await self.reconcile(intent)
             if state == "done":
                 return value
+            if plan.effect is Effect.NOTICE and state == "unknown":
+                raise Stop(f"notice {plan.key} delivery is uncertain")
             if not created and plan.effect is Effect.RERUN:
                 return {"uncertain": True}
             if not created and plan.effect is Effect.SQUASH:
@@ -416,17 +456,24 @@ class Journal:
 
         def dispatch(holder):
             saved = holder["intents"][plan.key]
+            if plan.effect is Effect.NOTICE and (
+                saved["dispatches"] or saved["state"] == "done"
+            ):
+                return None
             if saved["dispatches"] >= DISPATCH_LIMIT:
                 raise Stop(f"uncertain {plan.effect.value}: dispatch limit")
             saved["dispatches"] += 1
             return deepcopy(saved)
 
         intent = await self.change(dispatch)
+        if intent is None:
+            # Another tick reserved the only dispatch after our read.
+            return None
         try:
             response = self.gh.request(
                 intent["method"],
-                ROOT + plan.path,
-                **({"json": plan.payload} if plan.payload else {}),
+                ROOT + intent["path"],
+                **({"json": intent["payload"]} if intent["payload"] else {}),
             )
         except GitHubError as exc:
             await self.save(plan.key, error=str(exc), status=exc.status)
@@ -451,6 +498,8 @@ class Journal:
                 "message": (response or {}).get("message", "not merged"),
                 "status": 405,
             }
+        if plan.effect is Effect.NOTICE:
+            response = {"id": response["id"]}
         await self.save(plan.key, state="done", response=response)
         return response
 
@@ -516,6 +565,9 @@ def plan_for(method, path, payload, pins=None):
                 :16
             ]
         )
+    elif method == "POST" and path == f"/pulls/{(pins or {}).get('pr')}/reviews":
+        key = notice_key(pins["pr"], pins["head"], pins["kind"], pins["attempt"])
+        return Plan(Effect.NOTICE, key, path, payload, pins)
     elif (
         method == "PATCH"
         and path.startswith("/pulls/")

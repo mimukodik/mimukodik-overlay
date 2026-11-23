@@ -231,6 +231,8 @@ class Transport:
         self.fail_status = False
         self.statuses = []
         self.statuses_by_sha = {}
+        self.reviews = {}
+        self.jobs = {}
         self.hook = None
         self.gh = GitHub(
             httpx.Client(
@@ -332,6 +334,19 @@ class Transport:
         if path.startswith("/pulls/"):
             bits = path.split("/")
             n = int(bits[2])
+            if len(bits) == 4 and bits[3] == "reviews":
+                reviews = self.reviews.setdefault(n, [])
+                if method == "GET":
+                    return response(reviews)
+                assert method == "POST" and data["event"] == "COMMENT"
+                review = {
+                    "id": len(reviews) + 1,
+                    "state": "COMMENTED",
+                    "user": {"login": "mimukodik-merge-queue[bot]"},
+                    "body": data["body"],
+                }
+                reviews.append(review)
+                return response(review, 200)
             if len(bits) == 4 and bits[3] == "commits":
                 return response(
                     self.messages[
@@ -397,17 +412,17 @@ class Transport:
                         "workflow_runs": runs,
                     }
                 )
+            member_runs = [r for r in self.member_runs if r["head_sha"] == sha]
+            runs = member_runs if sha == HEAD or member_runs else self.train_runs
             return response(
                 {
                     **recorded("GET", "/actions/runs"),
-                    "total_count": len(
-                        self.member_runs if sha == HEAD else self.train_runs
-                    ),
-                    "workflow_runs": self.member_runs
-                    if sha == HEAD
-                    else self.train_runs,
+                    "total_count": len(runs),
+                    "workflow_runs": runs,
                 }
             )
+        if path.startswith("/actions/runs/") and path.endswith("/jobs"):
+            return response({"jobs": self.jobs.get(int(path.split("/")[3]), [])})
         if path.startswith("/actions/runs/") and not path.endswith("/rerun"):
             return response(
                 next(r for r in self.train_runs if r["id"] == int(path.split("/")[3]))

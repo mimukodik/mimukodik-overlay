@@ -284,6 +284,8 @@ def test_workflow_terminal_has_one_authoritative_tag(monkeypatch, case, tag):
         "errors",
         "bisect",
         "deferred",
+        "retried",
+        "notices",
     }
     assert "success" not in record["terminal"] and "outcome" not in record["terminal"]
 
