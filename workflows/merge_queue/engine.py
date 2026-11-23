@@ -1,7 +1,6 @@
 """Checkpointed queue orchestration over one notified CAS record."""
 
 from datetime import datetime, timezone
-from html import escape
 import inspect
 
 from workflows.merge_queue.github import GitHub, GitHubError, REPO, ROOT
@@ -12,7 +11,7 @@ from workflows.merge_queue.logic import (
     entrant,
     admission_run,
     entry_missed,
-    failed_train_runs,
+    finished_entry,
     green_completed,
     hold_removal,
     image_wake,
@@ -20,10 +19,7 @@ from workflows.merge_queue.logic import (
     latest_runs,
     landed_matches,
     normalized,
-    queue_notice,
     refresh,
-    retry_key,
-    review_details,
     select,
     members,
     identity,
@@ -49,34 +45,21 @@ from workflows.merge_queue.domain import (
     CompletionError,
 )
 from workflows.merge_queue.effects import Journal, plan_for
+from workflows.merge_queue.notices import NOTICE_ERROR, reconcile
 
 KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
 CI_POLL_SECONDS = 180
 HOLDER_FALLBACK_SECONDS = 900
-NOTICE_HISTORY_LIMIT = 128
-NOTICE_HISTORY_GRACE_SECONDS = 3600
-NOTICE_STATE_ORDER = ("legacy", "pending", "unresolved", "retryable", "failed", "done")
-SETTLED_NOTICES = {"legacy", "failed", "done"}
 
 
 def clock():
     return datetime.now(timezone.utc).timestamp()
 
 
-def notice_progress(notice):
-    return (
-        notice["state"] in SETTLED_NOTICES,
-        notice.get("dispatches", 0),
-        NOTICE_STATE_ORDER.index(notice["state"]),
-    )
-
-
 class MemberChanged(Stop):
     def __init__(self, member, terminal):
-        super().__init__(
-            terminal.text, terminal.tag, terminal.target_url, terminal.failed_runs
-        )
+        super().__init__(terminal.text, terminal.tag, terminal.target_url)
         self.member = member
 
 
@@ -86,7 +69,6 @@ class Queue:
         self.gh = github
         self.seq = 0
         self.journal = Journal(ctx, github)
-        self.notice_journal = Journal(ctx, github, notices=True)
 
     async def step(self, label, fn):
         self.seq += 1
@@ -127,7 +109,6 @@ class Queue:
                     answer["error"],
                     Tag(answer["terminal"]["tag"]),
                     answer["terminal"].get("target_url"),
-                    tuple(answer["terminal"].get("failed_runs", ())),
                 )
             raise RuntimeError(answer["error"])
         return answer["value"]
@@ -177,26 +158,22 @@ class Queue:
         return await self.step(label, update)
 
     async def tick(self, webhook=None):
+        record = normalized(await self.ctx.kv_get(KEY))
         pulls = await self.step(
             "/pulls",
             lambda: [
                 entrant(pull)
                 for pull in self.gh.pages("/pulls", state="open", base="main")
-                if candidate(pull)
+                if candidate(pull) or str(pull["number"]) in record["finished"]
             ],
         )
-        record = normalized(await self.ctx.kv_get(KEY))
         candidates = []
         review_refused = []
         greened = {}
         settings = None
-        retry = hold_removal(webhook, self.ctx.task_id)
-        removal = None
         for pull in pulls:
             if not candidate(pull):
                 continue
-            if retry and (pull["number"], pull["head"]["sha"]) == retry[:2]:
-                removal = retry
             runs = await self.step(
                 "runs",
                 lambda: [
@@ -239,14 +216,27 @@ class Queue:
                 )
         now = await self.now()
 
+        removal = hold_removal(webhook, self.ctx.task_id)
+        if removal and not any(
+            (pull["number"], pull["head"]["sha"]) == removal[:2] and candidate(pull)
+            for pull in pulls
+        ):
+            removal = None
+
+        stale = {
+            str(refused["pr"]): refused["head_sha"]
+            for refused in review_refused
+            if refused["reason"] == "other-commit"
+        }
+
         async def change(old):
-            observed = {(p["number"], p["head"]["sha"]) for p in pulls if candidate(p)}
-            await self.restore_notice_history(old, observed)
-            new = refresh(old, candidates, now, removal)
-            for refused in review_refused:
-                if refused["reason"] == "other-commit":
-                    queue_notice(new, refused["pr"], refused["head_sha"], "stale", 1, at=now)
-            await self.archive_notice_history(new, observed, now)
+            new = refresh(old, candidates, now, hold_event=removal, upgraded_at=clock())
+            for pr, entry in list(new["finished"].items()):
+                if entry.get("stale") and stale.get(pr) != entry["head"]:
+                    del new["finished"][pr]
+            for pr, head in stale.items():
+                if not finished_entry(new, pr, head):
+                    new["finished"][pr] = {"head": head, "stale": True}
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
@@ -283,7 +273,7 @@ class Queue:
                         )
                     ),
                 )
-            await self.publish_notices(await self.ctx.kv_get(KEY))
+            await self.reconcile_notices(pulls)
             return {
                 "started": False,
                 "stopped": dead["task_id"],
@@ -310,149 +300,43 @@ class Queue:
         ]
         for miss in missed:
             self.ctx.log("merge_queue_entry_workflow_missed", **miss)
-        await self.publish_notices(await self.ctx.kv_get(KEY))
+        await self.reconcile_notices(pulls)
         return {
             "started": bool(holder),
             "entry_workflow_missed": missed,
             "review_refused": review_refused,
         }
 
-    async def restore_notice_history(self, record, observed):
-        if not record.get("notices_archived"):
-            return
-        for pr, head in sorted(observed):
-            archived = await self.ctx.kv_get("notice-history:" + retry_key(pr, head))
-            if archived:
-                for key, notice in archived["notices"].items():
-                    record["notices"].setdefault(key, notice)
-                if archived["retried"]:
-                    record["retried"][retry_key(pr, head)] = True
+    async def reconcile_notices(self, pulls):
+        async def publish():
+            record = normalized(await self.ctx.kv_get(KEY))
+            confirmed, errors = {}, []
+            for pull in pulls:
+                pr, head = pull["number"], pull["head"]["sha"]
+                entry = finished_entry(record, pr, head)
+                if not entry or entry.get("noticed") == entry.get("reds", 1):
+                    continue
+                try:
+                    if reconcile(self.gh, pr, entry):
+                        confirmed[str(pr)] = entry
+                except (GitHubError, ValueError) as exc:
+                    error = f"{NOTICE_ERROR}PR #{pr}, {head}: {exc}"
+                    errors.append(error)
+                    self.ctx.log("merge_queue_notice_error", level="error", error=error)
+            return confirmed, errors
 
-    async def archive_notice_history(self, record, observed, now):
-        if len(record["notices"]) <= NOTICE_HISTORY_LIMIT:
-            return
-        active = {identity(entry) for entry in record["fifo"]}
-        if record["holder"]:
-            active.update(map(identity, record["holder"]["members"]))
-        groups = {}
-        for key, notice in record["notices"].items():
-            pins = notice["pins"]
-            groups.setdefault((pins["pr"], pins["head"]), {})[key] = notice
-        for (pr, head), group in groups.items():
-            if (pr, head) in active:
-                continue
-            if any(
-                n["state"] not in SETTLED_NOTICES
-                and (
-                    (pr, head) in observed
-                    or now - max(n.get("at", now), n.get("dispatched_at", 0))
-                    < NOTICE_HISTORY_GRACE_SECONDS
-                )
-                for n in group.values()
-            ):
-                continue
-            # Keep each inactive head's evidence intact. An archived head can
-            # come back after a force-push or reopen, so admission reads it back.
-            key = retry_key(pr, head)
-            archive_key = "notice-history:" + key
-            for _ in range(3):
-                prior = await self.ctx.kv_get(archive_key)
-                saved = prior or {"notices": {}, "retried": False}
-                notices = dict(saved["notices"])
-                for name, notice in group.items():
-                    if name not in notices or notice_progress(notice) >= notice_progress(notices[name]):
-                        notices[name] = notice
-                updated = {
-                    "notices": notices,
-                    "retried": saved["retried"] or key in record["retried"],
-                }
-                if updated == prior or await self.ctx.kv_put(archive_key, updated, expected=prior):
-                    break
-            else:
-                continue
-            for notice in group:
-                del record["notices"][notice]
-            record["retried"].pop(key, None)
-            if record["finished"].get(str(pr)) == head and any(
-                n["pins"]["kind"] == "red" for n in group.values()
-            ):
-                del record["finished"][str(pr)]
-            record["notices_archived"] = True
+        confirmed, errors = await self.step("notices", publish)
 
-    def red_notice(self, notice):
-        head = notice["pins"]["head"]
-        text = [f"The merge train failed for head `{head}`."]
-        for run in notice["failed_runs"]:
-            run_id, attempt = run["id"], run.get("attempt")
-            url = f"https://github.com/{REPO}/actions/runs/{run_id}"
-            if attempt:
-                url += f"/attempts/{attempt}"
-            text.append(f"[Train run {run_id}]({url})")
-            jobs = self.gh.jobs(run_id, attempt)
-            if jobs:
-                text.append("\n".join(
-                    f"- <code>{escape(job['name'])}</code> (job {job['id']})"
-                    for job in jobs
-                ))
-            else:
-                text.append("GitHub did not report a failed job for this run.")
-        if not notice["failed_runs"] and notice["train_url"]:
-            text.append(
-                f"[Train PR]({notice['train_url']}). Failed job details are unavailable."
-            )
-        if notice["pins"]["attempt"] == 1:
-            text.append(
-                "If the failure is outside your change, file it as a flake first. "
-                "Search for a duplicate and include both job IDs and the failing lines inline. "
-                "Then add and remove `hold` to retry this head once. Otherwise push a fix."
-            )
-        else:
-            text.append("This head was red twice. A new head is needed.")
-        return "\n\n".join(text)
+        async def remember(old):
+            for pr, entry in confirmed.items():
+                if old["finished"].get(pr) == entry:
+                    old["finished"][pr]["noticed"] = entry.get("reds", 1)
+            old["errors"] = [
+                e for e in old["errors"] if not e.startswith(NOTICE_ERROR)
+            ] + errors
+            return old, None
 
-    def stale_notice(self, pr, head):
-        pull = self.gh.pull(pr)
-        result, sha = review_details(pull)
-        if not candidate(pull) or pull["head"]["sha"] != head or result != "other-commit":
-            return None
-        named = f"names `{sha}`" if sha else "does not name a valid commit"
-        return (
-            f"The accepted review in the PR body {named}, but the head is `{head}`. "
-            "The queue skips this PR until the verdict names the head."
-        )
-
-    async def publish_notices(self, record):
-        for key, notice in (record or {}).get("notices", {}).items():
-            if notice["state"] in SETTLED_NOTICES:
-                continue
-            pins = notice["pins"]
-            pr, head = pins["pr"], pins["head"]
-            path = f"/pulls/{pr}/reviews"
-            try:
-                undispatched = not notice.get("dispatches") or notice["state"] == "retryable"
-                payload = {}
-                if undispatched:
-                    text = (
-                        self.red_notice(notice)
-                        if pins["kind"] == "red"
-                        else self.stale_notice(pr, head)
-                    )
-                    if text is None:
-                        await self.notice_journal.discard_pending_notice(key)
-                        continue
-                    payload = {
-                        "event": "COMMENT",
-                        "body": f"{text}\n\nMerge queue (mimukodik-overlay), automated.\n\n<!-- {key} -->",
-                    }
-                    if pins["kind"] == "stale":
-                        payload["commit_id"] = head
-                await self.notice_journal.execute(
-                    plan_for("POST", path, payload, pins), now=clock()
-                )
-            except Exception as exc:
-                self.ctx.log(
-                    "merge_queue_notice_error", level="error", key=key, error=str(exc)
-                )
+        await self.cas("notice-results", remember)
 
     def dead_stop(self, holder):
         return Disposition(
@@ -559,7 +443,7 @@ class Queue:
                     "state": "running",
                     "task_id": self.ctx.task_id,
                 }
-                if any(retry_key(*identity(m)) in old["retried"] for m in chosen):
+                if any(finished_entry(old, *identity(m)).get("retry") for m in chosen):
                     old["holder"]["owner_retry"] = True
                 old["terminal"] = None
                 old["errors"] = []
@@ -671,7 +555,6 @@ class Queue:
                 else Tag.RED
                 if state == "red"
                 else Tag.REFUSED,
-                failed_runs=failed_train_runs(runs) if state == "red" else (),
             )
 
     async def build(self, chosen, seed, attempt):
@@ -696,12 +579,11 @@ class Queue:
         merges = []
         tip = base
         for member in chosen:
+            message = f"Merge train: #{member['pr']} at {member['head_sha']}, to land by squash"
+            if held.get("owner_retry"):
+                # Even with the same base and heads, give the retry its own CI.
+                message += f"\n\nRetry train task: {self.ctx.task_id}"
             try:
-                message = f"Merge train: #{member['pr']} at {member['head_sha']}, to land by squash"
-                if held.get("owner_retry"):
-                    # A retried train needs its own CI even if main and the heads
-                    # match a previous train built during the same second.
-                    message += f"\n\nRetry train task: {self.ctx.task_id}"
                 merged = await self.api(
                     "POST",
                     "/merges",
@@ -788,7 +670,6 @@ class Queue:
                                 if r["conclusion"]
                                 not in {"success", "neutral", "skipped"}
                             ),
-                            failed_runs=failed_train_runs(runs),
                         )
                     )
                 return {"now": clock(), "runs": runs}
@@ -831,7 +712,6 @@ class Queue:
                         ),
                         None,
                     ),
-                    failed_runs=failed_train_runs(runs),
                 )
             if state == "cancelled":
                 if rerun:
@@ -1059,17 +939,17 @@ class Queue:
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
-                await self.publish_notices(new)
                 if release_tick(new):
                     await self.next_tick()
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
 
     def completed(self, record, terminal, *, replay=False):
-        if record.get("errors"):
-            self.ctx.log("merge_queue_errors", level="error", errors=record["errors"])
+        errors = [e for e in record.get("errors", []) if not e.startswith(NOTICE_ERROR)]
+        if errors:
+            self.ctx.log("merge_queue_errors", level="error", errors=errors)
             if not replay:
-                raise CompletionError(record["errors"])
+                raise CompletionError(errors)
         return terminal.response()
 
     async def run(self, params):

@@ -170,7 +170,9 @@ def test_four_red_bisects_within_two_rounds_and_lands_others(monkeypatch):
         assert len(sizes) < 8
     assert sizes == [4, 2, 2, 1, 1]
     assert sizes.count(4) + sizes.count(2) <= 3
-    assert ctx.store["value"]["finished"] == {"3": t.batch_members[3]}
+    assert ctx.store["value"]["finished"]["3"] == {
+        "head": t.batch_members[3], "reds": 1, "red_at": ctx.now, "retry": False, "noticed": 1,
+    }
     assert [n for n in range(1, 5) if t.pulls[n]["merged"]] == [1, 2, 4]
     assert ctx.store["value"]["bisect"] is None
 

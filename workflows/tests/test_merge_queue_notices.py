@@ -1,4 +1,4 @@
-"""The slot owns retry allowances and one review effect per notice."""
+"""Exercise the live tick and release transitions over fake GitHub and slot IO."""
 
 import asyncio
 from uuid import UUID
@@ -6,243 +6,173 @@ from uuid import UUID
 import httpx
 import pytest
 
-from workflows.merge_queue.domain import notice_key
-from workflows.merge_queue import engine
 from workflows.merge_queue.engine import Queue
-from workflows.merge_queue.logic import normalized, refresh, select
+from workflows.merge_queue.notices import BOT
 from workflows.tests import test_merge_queue as b
 
 HEAD2 = "f" * 40
 REVIEWS = "/pulls/1/reviews"
 
 
-def unlabeled(head=b.HEAD, label="hold"):
-    return {
-        "webhook": {
-            "headers": {"x-github-event": "pull_request"},
-            "body": {
-                "action": "unlabeled",
-                "label": {"name": label},
-                "repository": {"full_name": b.REPO},
-                "pull_request": {"number": 1, "head": {"sha": head}},
-            },
-        }
-    }
+def unlabeled():
+    return {"webhook": {
+        "headers": {"x-github-event": "pull_request"},
+        "body": {
+            "action": "unlabeled", "label": {"name": "hold"},
+            "repository": {"full_name": b.REPO},
+            "pull_request": {"number": 1, "head": {"sha": b.HEAD}},
+        },
+    }}
 
 
-def tick(ctx, transport, seconds, params=None):
-    ctx.now += seconds
-    task_id = str(UUID(int=(int(ctx.now * 1000) << 80) | (7 << 76) | (2 << 62)))
-    runner = b.Context(ctx.store, task_id)
-    result = asyncio.run(Queue(runner, transport.gh).run(params or {}))
-    return result, runner
+def tick_context(ctx):
+    ctx.now += 1
+    task = UUID(int=(int(ctx.now * 1000) << 80) | (7 << 76) | (2 << 62))
+    return b.Context(ctx.store, str(task))
 
 
-def hold_toggle(ctx, transport):
-    transport.pulls[1]["labels"] = [{"name": "hold"}]
-    assert not tick(ctx, transport, 1)[0]["started"]
-    transport.pulls[1]["labels"] = []
-    return tick(ctx, transport, 1, unlabeled())
+def tick(ctx, github):
+    return asyncio.run(Queue(tick_context(ctx), github.gh).tick())
 
 
 def red(monkeypatch, job="Plan browser"):
-    ctx, transport = b.setup(monkeypatch)
-    transport.train_runs[0].update(conclusion="failure", run_attempt=2)
-    transport.jobs[1] = [
+    ctx, github = b.setup(monkeypatch)
+    github.train_runs[0].update(conclusion="failure", run_attempt=2)
+    github.jobs[1] = [
         {"id": 10, "name": "Older failure", "status": "completed", "conclusion": "failure", "run_attempt": 1},
         {"id": 11, "name": job, "status": "completed", "conclusion": "failure", "run_attempt": 2},
-        {"id": 12, "name": "Audit", "status": "completed", "conclusion": "success", "run_attempt": 2},
     ]
-    return ctx, transport
+    assert b.land(ctx, github)["tag"] == "red"
+    return ctx, github
+
+
+def toggle_and_run(ctx, github, conclusion):
+    github.pulls[1]["labels"] = [{"name": "hold"}]
+    assert not tick(ctx, github)["started"]
+    github.pulls[1]["labels"] = []
+    runner = tick_context(ctx)
+    assert asyncio.run(Queue(runner, github.gh).run(unlabeled()))["started"]
+    github.train_runs = [b.run(b.TIP, id=2, conclusion=conclusion)]
+    retry = b.Context(ctx.store, "owner-retry")
+    return asyncio.run(Queue(retry, github.gh).run(runner.starts[0][0]))
 
 
 def test_red_then_hold_toggle_then_green_lands_with_one_notice(monkeypatch):
-    ctx, transport = red(monkeypatch)
-    assert b.land(ctx, transport)["tag"] == "red"
-    review = transport.reviews[1][0]["body"]
-    assert "/actions/runs/1/attempts/2" in review
-    assert "Plan browser</code> (job 11)" in review
-    assert "Older failure" not in review and "Audit" not in review
-    assert "include both job IDs and the failing lines inline" in review
-    assert "Then add and remove `hold`" in review
-    assert "Merge queue (mimukodik-overlay), automated." in review
-    assert not tick(ctx, transport, 1)[0]["started"]
-
-    result, runner = hold_toggle(ctx, transport)
-    assert result["started"]
-    params = runner.starts[0][0]
-    transport.train_runs = [b.run(b.TIP, id=2)]
-    land = b.Context(ctx.store, "owner-retry")
-    assert asyncio.run(Queue(land, transport.gh).run(params))["tag"] == "landed"
-    assert len(transport.writes(REVIEWS)) == 1
-    assert "Retry train task: owner-retry" in transport.writes("/merges")[-1][2]["commit_message"]
+    ctx, github = red(monkeypatch)
+    assert not tick(ctx, github)["started"]
+    body = github.reviews[1][0]["body"]
+    assert "/actions/runs/1/attempts/2" in body
+    assert "Plan browser</code> (job 11)" in body and "Older failure" not in body
+    assert "include both job IDs and the failing lines inline" in body
+    assert "Then add and remove `hold`" in body
+    assert "Merge queue (mimukodik-overlay), automated." in body
+    assert toggle_and_run(ctx, github, "success")["tag"] == "landed"
+    assert len(github.writes(REVIEWS)) == 1
+    assert "Retry train task: owner-retry" in github.writes("/merges")[-1][2]["commit_message"]
 
 
 def test_red_twice_needs_new_head_and_has_no_third_selection(monkeypatch):
-    ctx, transport = red(monkeypatch)
-    assert b.land(ctx, transport)["tag"] == "red"
-    result, runner = hold_toggle(ctx, transport)
-    assert result["started"]
-    transport.train_runs[0]["id"] = 2
-    retry = b.Context(ctx.store, "owner-retry")
-    assert asyncio.run(Queue(retry, transport.gh).run(runner.starts[0][0]))["tag"] == "red"
-    assert "This head was red twice. A new head is needed." in transport.reviews[1][1]["body"]
-    assert not hold_toggle(ctx, transport)[0]["started"]
-    assert not select(normalized(ctx.store["value"]), ctx.now)
-    assert len(transport.writes(REVIEWS)) == 2
-
-    transport.pulls[1] = b.pull(sha=HEAD2)
-    transport.member_runs = [b.run(HEAD2)]
-    assert tick(ctx, transport, 1)[0]["started"]
+    ctx, github = red(monkeypatch)
+    assert toggle_and_run(ctx, github, "failure")["tag"] == "red"
+    runner = tick_context(ctx)
+    assert not asyncio.run(Queue(runner, github.gh).run(unlabeled()))["started"]
+    assert "This head was red twice. A new head is needed." in github.reviews[1][1]["body"]
+    assert len(github.writes(REVIEWS)) == 2
+    github.pulls[1], github.member_runs = b.pull(sha=HEAD2), [b.run(HEAD2)]
+    assert tick(ctx, github)["started"]
 
 
 def test_red_in_changed_files_posts_once_and_never_retries_automatically(monkeypatch):
-    ctx, transport = red(monkeypatch, job="src/changed_feature_test.py")
-    assert b.land(ctx, transport)["tag"] == "red"
-    assert b.land(ctx, transport)["tag"] == "red"  # released replay
-    assert "Otherwise push a fix." in transport.reviews[1][0]["body"]
-    for params in ({}, unlabeled(label="other"), unlabeled(head=HEAD2)):
-        assert not tick(ctx, transport, 1, params)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 1
-    assert not transport.writes("/actions/runs/1/rerun")
+    ctx, github = red(monkeypatch, job="src/changed_feature_test.py")
+    assert b.land(ctx, github)["tag"] == "red"
+    assert not tick(ctx, github)["started"] and not tick(ctx, github)["started"]
+    assert "Otherwise push a fix." in github.reviews[1][0]["body"]
+    assert len(github.writes(REVIEWS)) == 1
+    assert not github.writes("/actions/runs/1/rerun")
 
-    record = ctx.store["value"]
-    red_at = record["notices"][notice_key(1, b.HEAD, "red", 1)]["at"]
-    delayed = refresh(record, [b.entry()], ctx.now, (1, b.HEAD, red_at - 1))
-    assert not select(delayed, ctx.now)
+
+def stale(monkeypatch):
+    ctx, github = b.setup(monkeypatch)
+    ctx.store["value"] = None
+    github.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
+    return ctx, github
 
 
 def test_stale_verdict_posts_once_per_head_and_again_after_push(monkeypatch):
-    ctx, transport = b.setup(monkeypatch)
-    ctx.store["value"] = None
-    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
-    result, runner = tick(ctx, transport, 1)
-    assert result["review_refused"] == [
-        {"pr": 1, "head_sha": b.HEAD, "reason": "other-commit"}
-    ]
-    assert not result["started"]
-    assert f"names `{HEAD2}`, but the head is `{b.HEAD}`" in transport.reviews[1][0]["body"]
-    assert not asyncio.run(Queue(runner, transport.gh).tick())["started"]
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 1
-
-    transport.pulls[1] = b.pull(sha=HEAD2)
-    transport.pulls[1]["body"] = b.review_body(accepted_commit=b.HEAD)
-    transport.member_runs = [b.run(HEAD2)]
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert f"names `{b.HEAD}`, but the head is `{HEAD2}`" in transport.reviews[1][1]["body"]
-    assert len(transport.writes(REVIEWS)) == 2
+    ctx, github = stale(monkeypatch)
+    assert not tick(ctx, github)["started"] and not tick(ctx, github)["started"]
+    assert f"names `{HEAD2}`, but the head is `{b.HEAD}`" in github.reviews[1][0]["body"]
+    assert len(github.writes(REVIEWS)) == 1
+    github.pulls[1], github.member_runs = b.pull(sha=HEAD2), [b.run(HEAD2)]
+    github.pulls[1]["body"] = b.review_body(accepted_commit=b.HEAD)
+    assert not tick(ctx, github)["started"]
+    assert f"names `{b.HEAD}`, but the head is `{HEAD2}`" in github.reviews[1][1]["body"]
+    assert len(github.writes(REVIEWS)) == 2
 
 
-@pytest.mark.parametrize("applied", [True, False])
-def test_review_replay_reconciles_lost_response_without_resending(monkeypatch, applied):
-    ctx, transport = red(monkeypatch)
-
-    def lose_response(method, path, data, params):
-        if method != "POST" or path != REVIEWS:
-            return None
-        if applied:
-            transport.reviews[1].append(
-                {"id": 7, "state": "COMMENTED", "user": {"login": "mimukodik-merge-queue[bot]"}, "body": data["body"]}
-            )
-        raise httpx.ReadTimeout("response lost")
-
-    transport.hook = lose_response
-    assert b.land(ctx, transport)["tag"] == "red"
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 1
-    record = ctx.store["value"]["notices"][notice_key(1, b.HEAD, "red", 1)]
-    assert record["state"] == ("done" if applied else "unresolved")
+def test_notice_post_failure_is_reconciled_on_the_next_tick(monkeypatch):
+    ctx, github = stale(monkeypatch)
+    github.hook = lambda method, path, *_: (
+        httpx.Response(503, json=b.api_error("unavailable")) if (method, path) == ("POST", REVIEWS) else None
+    )
+    tick(ctx, github)
+    assert not github.reviews[1] and ctx.store["value"]["errors"][0].startswith("notice: ")
+    github.hook = None
+    tick(ctx, github)
+    tick(ctx, github)
+    assert len(github.reviews[1]) == 1 and not ctx.store["value"]["errors"]
 
 
-def test_concurrent_stale_ticks_dispatch_only_one_review(monkeypatch):
-    ctx, transport = b.setup(monkeypatch)
-    ctx.store["value"] = None
-    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
-
-    async def concurrently():
-        await asyncio.gather(*(
-            Queue(b.Context(ctx.store, task), transport.gh).tick()
-            for task in ("tick-1", "tick-2")
-        ))
-
-    asyncio.run(concurrently())
-    assert len(transport.writes(REVIEWS)) == 1
+def test_replayed_tick_after_new_push_posts_no_warning_for_old_head(monkeypatch):
+    ctx, github = stale(monkeypatch)
+    runner = tick_context(ctx)
+    runner.crash = lambda step: step.endswith(":tick")
+    with pytest.raises(b.Crash):
+        asyncio.run(Queue(runner, github.gh).tick())
+    github.pulls[1] = b.pull(sha=HEAD2)
+    asyncio.run(Queue(runner, github.gh).tick())
+    assert not github.writes(REVIEWS)
 
 
-def test_rate_limit_retries_a_confirmed_refusal_after_backoff(monkeypatch):
-    ctx, transport = red(monkeypatch)
-
-    def rate_limit(method, path, data, params):
-        if method == "POST" and path == REVIEWS:
-            transport.hook = None
-            return httpx.Response(429, json=b.api_error("rate limited"), headers={"Retry-After": "90"})
-        return None
-
-    transport.hook = rate_limit
-    assert b.land(ctx, transport)["tag"] == "red"
-    assert len(transport.writes(REVIEWS)) == 1
-    assert not tick(ctx, transport, 89)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 1
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 2 and len(transport.reviews[1]) == 1
+@pytest.mark.parametrize("legacy", [False, True])
+def test_hold_removal_older_than_red_or_legacy_upgrade_spends_nothing(monkeypatch, legacy):
+    ctx, github = red(monkeypatch)
+    if legacy:
+        ctx.store["value"]["finished"]["1"] = b.HEAD
+    runner = tick_context(ctx)
+    ctx.now += 1
+    if not legacy:
+        ctx.store["value"]["finished"]["1"]["red_at"] = ctx.now
+    assert not asyncio.run(Queue(runner, github.gh).run(unlabeled()))["started"]
+    assert ctx.store["value"]["finished"]["1"]["retry"] is False
+    fresh = tick_context(ctx)
+    assert asyncio.run(Queue(fresh, github.gh).run(unlabeled()))["started"]
 
 
-def test_prepared_stale_notice_revalidates_before_dispatch(monkeypatch):
-    ctx, transport = b.setup(monkeypatch)
-    ctx.store["value"] = None
-    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
+def test_retry_survives_a_slot_cas_conflict(monkeypatch):
+    ctx, github = red(monkeypatch)
+    runner = tick_context(ctx)
 
-    def unavailable(method, path, data, params):
-        if method == "GET" and path == REVIEWS:
-            return httpx.Response(503, json=b.api_error("unavailable"))
-        return None
+    def conflict(c):
+        assert c.store["value"]["finished"]["1"]["retry"] is False
+        c.store["value"]["errors"] = ["concurrent diagnostic"]
 
-    transport.hook = unavailable
-    assert not tick(ctx, transport, 1)[0]["started"]
-    notice = ctx.store["value"]["notices"][notice_key(1, b.HEAD, "stale", 1)]
-    assert notice["dispatches"] == 0
-    transport.hook = None
-    transport.pulls[1]["body"] = b.review_body()
-    assert tick(ctx, transport, 1)[0]["started"]
-    assert not transport.writes(REVIEWS)
+    runner.cas_conflict = conflict
+    assert asyncio.run(Queue(runner, github.gh).run(unlabeled()))["started"]
+    assert ctx.store["value"]["finished"]["1"]["retry"] is True
 
 
-def test_stopped_holder_does_not_block_an_unrelated_stale_notice(monkeypatch):
-    ctx, transport = b.setup(monkeypatch)
-    ctx.store["value"]["holder"].update(state="stopped", task_id="dead")
-    transport.pulls[2] = b.pull(2, HEAD2)
-    transport.pulls[2]["body"] = b.review_body(HEAD2, accepted_commit=b.HEAD)
-    transport.member_runs.append(b.run(HEAD2))
-    result, runner = tick(ctx, transport, 1)
-    assert result["stopped"] == "dead"
-    assert not runner.starts
-    assert transport.writes("/pulls/2/reviews")[0][2]["commit_id"] == HEAD2
+def test_matching_marker_from_another_author_does_not_count(monkeypatch):
+    ctx, github = stale(monkeypatch)
+    marker = f"<!-- mimukodik-merge-queue-notice v1 pr=1 head={b.HEAD} kind=stale attempt=1 -->"
+    github.reviews[1] = [{"user": {"login": "human"}, "state": "COMMENTED", "body": marker}]
+    tick(ctx, github)
+    assert github.reviews[1][-1]["user"]["login"] == BOT
 
 
-def test_first_legacy_tick_cannot_spend_an_old_hold_removal(monkeypatch):
-    ctx, transport = b.setup(monkeypatch)
-    ctx.store["value"].update(holder=None, finished={"1": b.HEAD})
-    assert not tick(ctx, transport, 1, unlabeled())[0]["started"]
-    assert hold_toggle(ctx, transport)[0]["started"]
-
-
-def test_archive_keeps_stale_deduplication_and_red_retry_history(monkeypatch):
-    ctx, transport = red(monkeypatch)
-    monkeypatch.setattr(engine, "NOTICE_HISTORY_LIMIT", 1)
-    assert b.land(ctx, transport)["tag"] == "red"
-    transport.pulls[1]["body"] = b.review_body(accepted_commit=HEAD2)
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert not tick(ctx, transport, 1)[0]["started"]
-    assert not ctx.store["value"]["notices"]
-    assert len(transport.writes(REVIEWS)) == 2
-
-    transport.pulls[1]["body"] = b.review_body()
-    assert not tick(ctx, transport, 1)[0]["started"]
-    result, runner = hold_toggle(ctx, transport)
-    assert result["started"]
-    retry = b.Context(ctx.store, "owner-retry")
-    assert asyncio.run(Queue(retry, transport.gh).run(runner.starts[0][0]))["tag"] == "red"
-    assert "new head is needed" in transport.reviews[1][-1]["body"]
-    assert not hold_toggle(ctx, transport)[0]["started"]
-    assert len(transport.writes(REVIEWS)) == 3
+def test_review_reads_only_cover_finished_current_heads(monkeypatch):
+    ctx, github = stale(monkeypatch)
+    github.pulls.update({2: b.pull(2), 3: b.pull(3, HEAD2)})
+    ctx.store["value"] = {"fifo": [], "holder": None, "finished": {"3": b.HEAD}, "errors": []}
+    tick(ctx, github)
+    assert [path for method, path, *_ in github.calls if method == "GET" and path.endswith("/reviews")] == [REVIEWS]

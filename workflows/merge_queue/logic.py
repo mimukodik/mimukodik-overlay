@@ -8,14 +8,8 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from workflows.merge_queue.domain import (
-    Disposition,
-    MemberStage,
-    Tag,
-    head_retired,
-    notice_key,
-)
 from workflows.merge_queue.github import REPO
+from workflows.merge_queue.domain import Disposition, MemberStage, Tag, head_retired
 
 PASSING = {"success", "neutral", "skipped"}
 ENTRY_WORKFLOWS = (".github/workflows/ci.yml",)
@@ -86,15 +80,6 @@ def verdict(runs):
     if any(light(r) for r in latest):
         return "light"
     return "green"
-
-
-def failed_train_runs(runs):
-    return tuple(
-        {"id": run["id"], "attempt": run.get("run_attempt", 1)}
-        for run in latest_runs(runs)
-        if run["status"] == "completed"
-        and run["conclusion"] not in PASSING | {"cancelled"}
-    )
 
 
 def gate_coverage(runs):
@@ -403,50 +388,23 @@ def identity(member):
     return member["pr"], member["head_sha"]
 
 
-def retry_key(pr, head):
-    return f"{pr}:{head}"
+def finished_entry(record, pr, head):
+    entry = record["finished"].get(str(pr))
+    if isinstance(entry, str):
+        entry = {"head": entry, "reds": 1, "retry": False}
+    return entry if entry and entry["head"] == head else {}
 
 
-def red_finished(record, pr, head):
-    notices = record.get("notices", {})
-    retried = retry_key(pr, head) in record.get("retried", {})
-    return (
-        record["finished"].get(str(pr)) == head
-        or notice_key(pr, head, "red", 2) in notices
-        or (not retried and notice_key(pr, head, "red", 1) in notices)
-    )
-
-
-def retry_red(record, pr, head, received_at):
-    key = retry_key(pr, head)
-    first_red = record["notices"].get(notice_key(pr, head, "red", 1))
-    if (
-        red_finished(record, pr, head)
-        and key not in record["retried"]
-        and first_red
-        and received_at > first_red["at"]
-    ):
-        record["retried"][key] = True
-        if record["finished"].get(str(pr)) == head:
-            del record["finished"][str(pr)]
-
-
-def queue_notice(record, pr, head, kind, attempt, **evidence):
-    record["notices"].setdefault(
-        notice_key(pr, head, kind, attempt),
-        {
-            "pins": {"pr": pr, "head": head, "kind": kind, "attempt": attempt},
-            "state": "pending",
-            **evidence,
-        },
-    )
+def red_blocked(record, member):
+    entry = finished_entry(record, *identity(member))
+    return entry.get("reds") and not (entry["reds"] == 1 and entry["retry"])
 
 
 def select(record, now):
     pool = [
         e
         for e in record["fifo"]
-        if not red_finished(record, *identity(e))
+        if not red_blocked(record, e)
         and not deferred(e, record, now)
     ]
     bisect = record.get("bisect")
@@ -474,8 +432,6 @@ def normalized(record):
     )
     value.setdefault("deferred", {})
     value.setdefault("bisect", None)
-    value.setdefault("retried", {})
-    value.setdefault("notices", {})
     if value["holder"]:
         value["holder"]["members"] = members(value["holder"])
     return value
@@ -501,25 +457,11 @@ def release(record, outcomes, tested, now):
     for m in outcomes:
         if m["tag"] == "red":
             pr, head = identity(m)
-            record["finished"][str(pr)] = head
-            attempt = 2 if retry_key(pr, head) in record["retried"] else 1
-            failed_runs = m.get("failed_runs")
-            if failed_runs is None:
-                # A RED checkpoint from before notices retained only the run IDs.
-                legacy = re.fullmatch(r"train red: ([0-9]+(?:, [0-9]+)*)", m["text"])
-                failed_runs = (
-                    [{"id": int(run)} for run in legacy[1].split(", ")] if legacy else []
-                )
-            queue_notice(
-                record,
-                pr,
-                head,
-                "red",
-                attempt,
-                at=now,
-                failed_runs=failed_runs,
-                train_url=(record["holder"].get("train") or {}).get("html_url"),
-            )
+            entry = finished_entry(record, pr, head)
+            record["finished"][str(pr)] = {
+                "head": head, "reds": min(2, entry.get("reds", 0) + 1),
+                "red_at": now, "retry": False,
+            }
         if m["tag"] in {"refused", "withdrawn"}:
             snapshot = record["holder"].get("inputs", {}).get(str(m["pr"]))
             if snapshot:
@@ -573,18 +515,22 @@ def land_key(value):
     )
 
 
-def refresh(record, candidates, now, retry=None):
+def refresh(record, candidates, now, *, hold_event=None, upgraded_at=None):
     record = normalized(record)
-    for pr, head in record["finished"].items():
-        number = int(pr)
-        if not any(notice_key(number, head, "red", n) in record["notices"] for n in (1, 2)):
-            queue_notice(record, number, head, "red", 1, at=now, state="legacy")
-    if retry:
-        retry_red(record, *retry)
+    for pr, entry in record["finished"].items():
+        if isinstance(entry, str):
+            record["finished"][pr] = {
+                "head": entry, "reds": 1, "red_at": now if upgraded_at is None else upgraded_at, "retry": False,
+            }
+    if hold_event:
+        pr, head, received_at = hold_event
+        entry = finished_entry(record, pr, head)
+        if entry.get("reds") == 1 and not entry["retry"] and received_at > entry["red_at"]:
+            entry["retry"] = True
     available = {
         identity(e): e
         for e in candidates
-        if not red_finished(record, *identity(e))
+        if not red_blocked(record, e)
     }
     fifo = [
         {**e, "digest": available[identity(e)].get("digest")}

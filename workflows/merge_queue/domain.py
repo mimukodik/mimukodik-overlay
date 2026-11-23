@@ -41,24 +41,13 @@ class Disposition:
     tag: Tag
     text: str
     target_url: str | None = None
-    failed_runs: tuple[dict, ...] = ()
 
     def record(self):
-        return {
-            "tag": self.tag.value,
-            "text": self.text,
-            "target_url": self.target_url,
-            **({"failed_runs": list(self.failed_runs)} if self.failed_runs else {}),
-        }
+        return {"tag": self.tag.value, "text": self.text, "target_url": self.target_url}
 
     @classmethod
     def load(cls, value):
-        return cls(
-            Tag(value["tag"]),
-            value["text"],
-            value.get("target_url"),
-            tuple(value.get("failed_runs", ())),
-        )
+        return cls(Tag(value["tag"]), value["text"], value.get("target_url"))
 
     def response(self):
         return {
@@ -85,9 +74,9 @@ class Disposition:
 
 
 class Stop(RuntimeError):
-    def __init__(self, message, tag=Tag.REFUSED, target_url=None, failed_runs=()):
+    def __init__(self, message, tag=Tag.REFUSED, target_url=None):
         RuntimeError.__init__(self, message)
-        self.terminal = Disposition(tag, message, target_url, failed_runs)
+        self.terminal = Disposition(tag, message, target_url)
 
 
 class PendingVerification(Stop):
@@ -112,7 +101,6 @@ class Effect(Enum):
     RERUN = "rerun"
     SQUASH = "squash"
     STATUS = "status"
-    NOTICE = "notice"
     CLOSE = "close"
     DELETE = "delete"
 
@@ -124,14 +112,9 @@ METHODS = {
     Effect.RERUN: "POST",
     Effect.SQUASH: "PUT",
     Effect.STATUS: "POST",
-    Effect.NOTICE: "POST",
     Effect.CLOSE: "PATCH",
     Effect.DELETE: "DELETE",
 }
-
-
-def notice_key(pr, head, kind, attempt):
-    return f"notice:{pr}:{head}:{kind}:{attempt}"
 
 
 @dataclass(frozen=True)

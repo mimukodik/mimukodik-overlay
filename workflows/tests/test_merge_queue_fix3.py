@@ -41,7 +41,9 @@ def test_red_cas_rpc_failure_does_not_readmit_same_head(monkeypatch, committed):
     assert ctx.store["value"]["errors"]
     next_tick = b.Context(ctx.store, "00000000-0000-4000-8000-000000000099")
     assert not asyncio.run(Queue(next_tick, t.gh).tick())["started"]
-    assert ctx.store["value"]["finished"] == {"1": b.HEAD}
+    assert ctx.store["value"]["finished"]["1"] == {
+        "head": b.HEAD, "reds": 1, "red_at": ctx.now, "retry": False, "noticed": 1,
+    }
     assert t.statuses[-1]["state"] == "failure"
 
 
@@ -284,8 +286,6 @@ def test_workflow_terminal_has_one_authoritative_tag(monkeypatch, case, tag):
         "errors",
         "bisect",
         "deferred",
-        "retried",
-        "notices",
     }
     assert "success" not in record["terminal"] and "outcome" not in record["terminal"]
 
@@ -343,7 +343,9 @@ def test_terminal_read_failure_preserves_observed_red(monkeypatch):
     with pytest.raises(CompletionError, match="terminal read failed"):
         b.land(ctx, t)
     assert ctx.store["value"]["terminal"]["tag"] == "red"
-    assert ctx.store["value"]["finished"] == {"1": b.HEAD}
+    assert ctx.store["value"]["finished"]["1"] == {
+        "head": b.HEAD, "reds": 1, "red_at": ctx.now, "retry": False,
+    }
 
 
 def test_same_task_failed_merge_cleanup_replay_finishes(monkeypatch):
