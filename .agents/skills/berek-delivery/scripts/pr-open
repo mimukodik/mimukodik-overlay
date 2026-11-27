@@ -504,10 +504,14 @@ def fill_cache(head: str) -> FillResult | FillSetupFailure:
                                   capture_output=True, text=True).stdout.strip()
         if checkout != head:
             return FillSetupFailure("FillSetupFailed: ci:fill must run on the selected head; check out that branch first")
+        manager = data.get("packageManager", "pnpm").partition("@")[0]
+        command = {"pnpm": ["pnpm", "ci:fill"], "bun": ["bun", "run", "ci:fill"]}.get(manager)
+        if command is None:
+            return FillSetupFailure(f"FillSetupFailed: unsupported package manager for ci:fill: {manager!r}")
         jobs = None
         tail = deque(maxlen=40)
         output = FillOutput()
-        with subprocess.Popen(["pnpm", "ci:fill"], cwd=root, stdout=subprocess.PIPE,
+        with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True) as process:
             for line in process.stdout:
                 tail.append(line)

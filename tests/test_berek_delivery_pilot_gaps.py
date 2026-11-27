@@ -175,7 +175,8 @@ def test_agent_native_checks_run_cached_tasks_through_fill():
     text = (SKILL / "references/checks.md").read_text()
     section = text.split("## agent-native\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
-    assert "`pr-open` runs `pnpm ci:fill` in the repository root before its one push" in flat
+    assert "`pr-open` runs `ci:fill` in the repository root before its one push" in flat
+    assert "`packageManager` to choose `pnpm ci:fill` or `bun run ci:fill`" in flat
     assert "including on `--update`" in flat
     assert "scripts/ci-plan.ts create" not in section
     assert "scripts/ci-fingerprint.ts fill" not in section

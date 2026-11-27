@@ -10,8 +10,11 @@ import pytest
 from test_pr_open import BRANCH, SCRIPT, change_verdict, delivery_args, machine_block
 
 
+FILL_COMMANDS = {'pnpm': ['pnpm', 'ci:fill'], 'bun': ['bun', 'run', 'ci:fill']}
+
+
 @pytest.fixture
-def publication(tmp_path):
+def publication(tmp_path, request):
     repo = tmp_path / 'repo'
     repo.mkdir()
     env = dict(os.environ, GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
@@ -25,7 +28,11 @@ def publication(tmp_path):
                               capture_output=True, text=True).stdout.strip()
 
     git('init', '-q', '--initial-branch=' + BRANCH)
-    (repo / 'package.json').write_text(json.dumps({'scripts': {'ci:fill': 'fixture-fill'}}))
+    package = {'scripts': {'ci:fill': 'fixture-fill'}}
+    manager = getattr(request, 'param', 'pnpm')
+    if manager is not None:
+        package['packageManager'] = f'{manager}@1.2.3'
+    (repo / 'package.json').write_text(json.dumps(package))
     git('add', 'package.json')
     git('commit', '-q', '-m', 'fixture')
     sha = git('rev-parse', 'HEAD')
@@ -36,7 +43,7 @@ def publication(tmp_path):
     body.write_text('Existing PR body\n')
     shims = tmp_path / 'bin'
     shims.mkdir()
-    for command in ('git', 'gh', 'pnpm'):
+    for command in ('git', 'gh', *FILL_COMMANDS):
         shim = shims / command
         shim.write_text(f'''#!{sys.executable}
 import json, os, sys
@@ -46,8 +53,8 @@ if {command!r} == 'git' and args[0] != 'push':
     os.execv('/usr/bin/git', ['git', *args])
 with open({str(log)!r}, 'a') as out:
     out.write(json.dumps([{command!r}, *args]) + '\\n')
-if {command!r} == 'pnpm':
-    assert args == ['ci:fill']
+if {command!r} in {FILL_COMMANDS!r}:
+    assert [{command!r}, *args] == {FILL_COMMANDS!r}[{command!r}]
     assert Path.cwd() == Path({str(repo)!r})
     print('fill progress', flush=True)
     print('fixture stderr progress', file=sys.stderr, flush=True)
@@ -63,16 +70,14 @@ if args[:2] in (['pr', 'create'], ['pr', 'edit']):
     Path({str(body)!r}).write_text(Path(args[args.index('--body-file') + 1]).read_text())
 ''')
         shim.chmod(0o755)
-    env.update(PATH=str(shims) + os.pathsep + env['PATH'],
+    env.update(PATH=str(shims),
                FIXTURE_FILL_OUTPUT='Left to CI: lint, future-job, build', FIXTURE_FILL_CODE='0')
     nested = repo / 'nested'
     nested.mkdir()
 
-    def run(*extra, output=None, code=0, sandbox=True, pnpm_missing=False):
+    def run(*extra, output=None, code=0, sandbox=True):
         if not sandbox:
             env.pop('KUBERNETES_SERVICE_HOST', None)
-        if pnpm_missing:
-            env['PATH'] = str(shims)
         if output is not None:
             env['FIXTURE_FILL_OUTPUT'] = output
         env['FIXTURE_FILL_CODE'] = str(code)
@@ -88,7 +93,7 @@ def test_laptop_skips_fill_and_leaves_every_task_to_ci(publication):
     _, _, run = publication
     result, calls, body = run(sandbox=False)
     assert result.returncode == 0, result.stderr
-    assert not any(c[0] == 'pnpm' for c in calls)
+    assert not any(c[0] in FILL_COMMANDS for c in calls)
     assert [c for c in calls if c[:2] == ['git', 'push']] == [
         ['git', 'push', '-u', 'origin', BRANCH]]
     assert result.stdout.splitlines().count(
@@ -98,11 +103,14 @@ def test_laptop_skips_fill_and_leaves_every_task_to_ci(publication):
     assert f'**Left to CI:** {entry}' in body
 
 
-def test_sandbox_presence_calls_pnpm(publication):
+@pytest.mark.parametrize('publication, manager', [
+    (None, 'pnpm'), ('pnpm', 'pnpm'), ('bun', 'bun'),
+], indirect=['publication'])
+def test_sandbox_uses_package_manager(publication, manager):
     _, _, run = publication
     result, calls, _ = run()
     assert result.returncode == 0, result.stderr
-    assert [c for c in calls if c[0] == 'pnpm'] == [['pnpm', 'ci:fill']]
+    assert [c for c in calls if c[0] in FILL_COMMANDS] == [FILL_COMMANDS[manager]]
     assert 'Fill skipped:' not in result.stdout
 
 
@@ -200,12 +208,15 @@ Left to CI: none"""
 @pytest.mark.parametrize('error', [
     'MissingRemoteCacheEnvironment: TURBO_API, TURBO_TEAM, TURBO_TOKEN',
     'an arbitrary future Turbo error without a known prefix'])
+@pytest.mark.parametrize('publication, manager', [('pnpm', 'pnpm'), ('bun', 'bun')],
+                         indirect=['publication'])
 @pytest.mark.parametrize('update', [False, True])
-def test_fill_failure_before_turbo_publishes_last_line(publication, update, error):
+def test_fill_failure_before_turbo_publishes_last_line(publication, manager, update, error):
     _, _, run = publication
     result, calls, body = run(*(['--update', '134'] if update else []),
                               output='wrapper setup\n' + error, code=1)
     assert result.returncode == 0, result.stderr
+    assert [c for c in calls if c[0] in FILL_COMMANDS] == [FILL_COMMANDS[manager]]
     assert [c for c in calls if c[:2] == ['git', 'push']] == [
         ['git', 'push', '-u', 'origin', BRANCH]]
     assert next(c for c in calls if c[:2] == ['gh', 'pr'])[2] == ('edit' if update else 'create')
@@ -217,7 +228,7 @@ def test_fill_failure_before_turbo_publishes_last_line(publication, update, erro
 
 @pytest.mark.parametrize('package', [None, {'scripts': {'test': 'fixture'}}, {'scripts': {}}])
 @pytest.mark.parametrize('sandbox', [False, True])
-def test_repository_without_fill_keeps_body_and_never_calls_pnpm(publication, package, sandbox):
+def test_repository_without_fill_keeps_body_and_never_calls_a_package_manager(publication, package, sandbox):
     repo, args, run = publication
     if package is None:
         (repo / 'package.json').unlink()
@@ -225,7 +236,7 @@ def test_repository_without_fill_keeps_body_and_never_calls_pnpm(publication, pa
         (repo / 'package.json').write_text(json.dumps(package))
     result, calls, body = run(sandbox=sandbox)
     assert result.returncode == 0, result.stderr
-    assert not any(c[0] == 'pnpm' for c in calls)
+    assert not any(c[0] in FILL_COMMANDS for c in calls)
     assert machine_block(body)['left_to_ci'] == []
     assert any(c[:2] == ['git', 'push'] for c in calls)
     assert '**Left to CI:**' not in body
@@ -244,7 +255,7 @@ def test_dry_run_does_not_fill(publication):
     _, _, run = publication
     result, calls, body = run('--dry-run', code=1)
     assert result.returncode == 0, result.stderr
-    assert not any(c[0] == 'pnpm' or c[:2] == ['git', 'push'] for c in calls)
+    assert not any(c[0] in FILL_COMMANDS or c[:2] == ['git', 'push'] for c in calls)
     assert body == 'Existing PR body\n'
 
 
@@ -272,7 +283,7 @@ def test_selected_branch_must_be_the_checkout_being_filled(publication):
     result, calls, body = run()
     assert result.returncode != 0
     assert 'ci:fill must run on the selected head' in result.stderr
-    assert not any(c[0] == 'pnpm' or c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
+    assert not any(c[0] in FILL_COMMANDS or c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
     assert body == 'Existing PR body\n'
 
 
@@ -287,16 +298,22 @@ def test_failure_shows_last_forty_lines_unchanged(publication):
     assert 'Fill failures' in body
 
 
-@pytest.mark.parametrize('precondition', ['pnpm missing', 'package unreadable'])
-def test_fill_precondition_refuses(publication, precondition):
+@pytest.mark.parametrize('publication, missing_runner, expected', [
+    ('pnpm', 'pnpm', "'pnpm'"),
+    ('bun', 'bun', "'bun'"),
+    ('npm', None, "unsupported package manager for ci:fill: 'npm'"),
+    ('pnpm', None, None),
+], indirect=['publication'])
+def test_fill_precondition_refuses(publication, missing_runner, expected):
     repo, _, run = publication
-    if precondition == 'pnpm missing':
-        shims = repo.parent / 'bin'
-        (shims / 'pnpm').unlink()
-    else:
+    if missing_runner:
+        (repo.parent / 'bin' / missing_runner).unlink()
+    elif expected is None:
         (repo / 'package.json').write_text('{unreadable json')
-    result, calls, body = run(pnpm_missing=precondition == 'pnpm missing')
+    result, calls, body = run()
     assert result.returncode != 0
     assert 'FillSetupFailed' in result.stderr
-    assert not any(c[0] == 'pnpm' or c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
+    if expected is not None:
+        assert expected in result.stderr
+    assert not any(c[0] in FILL_COMMANDS or c[:2] in (['git', 'push'], ['gh', 'pr']) for c in calls)
     assert body == 'Existing PR body\n'

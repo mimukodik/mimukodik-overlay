@@ -206,22 +206,24 @@ merge. That reference defines the evidence
 fields, writing rules and review handoff. The principles review stays in
 `engineering-principles/references/review.md`.
 
-When root `package.json` defines `ci:fill`, `pr-open` runs `pnpm ci:fill`
-in the repository root before its one push, also on `--update`, only inside a
-sandbox pod (the `KUBERNETES_SERVICE_HOST` name is present). On a laptop it
-skips fill and leaves every Turbo task to CI. It streams
-output and prints its last 40 lines unchanged on failure, then publishes with
+When root `package.json` defines `ci:fill`, `pr-open` runs it in the repository
+root before its one push, also on `--update`, only inside a sandbox pod (the
+`KUBERNETES_SERVICE_HOST` name is present). It uses the root `packageManager`
+declaration to choose `pnpm ci:fill` or `bun run ci:fill`. Without a declaration,
+it uses pnpm. On a laptop it skips fill and leaves every Turbo task to CI.
+It streams output and prints its last 40 lines unchanged on failure, then publishes with
 failed task ids and their error lines in Verification's **Fill failures** list.
 CI runs those cache misses. It merges the fill's `Left to CI:` jobs with
 `--left-to-ci-file` without duplicates; if a failed fill prints no such line,
-it adds `every Turbo task (fill failed)`. A wrong checkout head, missing pnpm
-or unreadable package.json still refuses publication. Fill needs the sandbox's
+it adds `every Turbo task (fill failed)`. Publication stops if the checkout head
+differs, the declared manager is unsupported, its executable is missing, or
+`package.json` is unreadable. Fill needs the sandbox's
 `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), an install, and the branch committed.
 Budget for fill as [checks](references/checks.md) describes. There is no skip
 flag, and a repeat fill of the same head is not free: it replays hits only for
 cacheable tasks, so any task fill runs that is `cache: false` costs its full
-time again. `pr-open`'s fill is the only fill - never run `pnpm ci:fill`
-yourself first.
+time again. `pr-open`'s fill is the only fill. Do not run the fill script yourself
+first.
 `--dry-run` does not fill; repositories without `ci:fill` behave as before.
 
 `scripts/` means the directory beside this SKILL.md, not the repository's own.
