@@ -45,15 +45,18 @@ before review. A skipped check is never a pass.
 In a sandbox pod, run the work CI would select before the PR, so the
 shared Turbo cache fills and CI replays it instead of running it again.
 For mimukodik repositories whose root `package.json` defines `ci:fill`,
-`pr-open` runs `pnpm ci:fill` in the repository root before its one push,
-including on `--update`, only inside a sandbox pod (the
-`KUBERNETES_SERVICE_HOST` name is present). On a laptop it skips fill and
-leaves every Turbo task to CI. It streams output and, on fill failure, prints
+`pr-open` runs it in the repository root before its one push, including on
+`--update`, only inside a sandbox pod (the `KUBERNETES_SERVICE_HOST` name is
+present). The root `packageManager` determines whether it uses `pnpm ci:fill`
+or `bun run ci:fill`. Without a declaration, it uses pnpm. On a laptop it skips
+fill and leaves every Turbo task to CI. It streams output and, on fill failure, prints
 its last 40 lines unchanged and publishes with a **Fill failures** list in
 Verification: each failed Turbo task id and its error line, or `ci:fill` and
 its last output line if no Turbo summary printed. CI runs the cache misses.
-A wrong checkout head, missing pnpm or unreadable package.json still refuses
-publication. It needs the sandbox's `TURBO_API`, `TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
+Publication stops if the checkout head differs, the declared manager is
+unsupported, its executable is missing, or `package.json` is unreadable.
+Fill needs the sandbox's `TURBO_API`,
+`TURBO_TEAM` and `TURBO_TOKEN` (names only), a real
 install, and the branch committed. Budget for fill as [checks](checks.md)
 describes.
 There is no skip flag, and a repeat fill of the same head is not free: it

@@ -47,14 +47,16 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
    round. A narrow oxlint config over the new files is not this gate: the
    first BER-153 CI run failed on five unused symbols a scripts-only lint had
    passed.
-3. `pr-open` runs `pnpm ci:fill` in the repository root before its one
-   push, including on `--update`, when root `package.json` defines it, only
-   inside a sandbox pod (`KUBERNETES_SERVICE_HOST` is present). On a laptop
-   it skips fill and leaves every Turbo task to CI.
+3. `pr-open` runs `ci:fill` in the repository root before its one push,
+   including on `--update`, when root `package.json` defines it, only inside a
+   sandbox pod (`KUBERNETES_SERVICE_HOST` is present). It uses the root
+   `packageManager` to choose `pnpm ci:fill` or `bun run ci:fill`, defaulting
+   to pnpm when the declaration is absent. On a laptop it skips fill and
+   leaves every Turbo task to CI.
    - Fill plans the branch against its merge base with `origin/main`, as CI's
      pull-request event does. It runs Turbo over CI's task list,
      replaying shared-cache hits and filling misses with remote write.
-   - **`pr-open`'s fill is the only fill.** Do not run `pnpm ci:fill` yourself
+   - **`pr-open`'s fill is the only fill.** Do not run the fill script yourself
      beforehand: a second fill of the same head replays hits only for cacheable
      tasks, so any task fill runs that declares `cache: false` costs its full
      time again. Measured on agent-native on 2026-11-09, where that was one
@@ -74,8 +76,9 @@ Don't run `pnpm test:fast`, `pnpm test`, `pnpm build` or the whole-tree
      the last 40 output lines unchanged and publishes with a **Fill failures** list
      in Verification: each failed Turbo task id and its error line, or
      `ci:fill` and its last output line if no Turbo summary printed.
-     CI runs the cache misses. A wrong checkout head, missing pnpm or
-     unreadable package.json still refuses publication.
+     CI runs the cache misses. Publication stops if the checkout head differs,
+     the declared manager is unsupported, its executable is missing, or
+     `package.json` is unreadable.
    - On success or failure, `pr-open` copies the comma-separated `Left to CI:`
      jobs (`none` means no jobs) into the body, merging without duplicates with
      the implementer's Left-to-CI file. Job names are not checked against a
