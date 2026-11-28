@@ -26,39 +26,39 @@ Follow the persona's guard-stop rule when `chk` prints a stop.
 
 ## Turn budget and pushed checkpoints
 
-The rules in this section apply to light runs too.
+The turn budget and housekeeping rules apply to light runs too.
 
-Every execution brief states its budget on one line, outside any fenced
-code block, sized by the coordinator for that issue:
-
-```markdown
-Budget: 60 min, 30M tokens
-```
-
-[brief-format.md](brief-format.md) gives the exact form the program parses.
-The coordinator sets the token figure to the measured median of earlier
-runs of the same kind. Name the measurement source on its own line after
-the budget line so the parser can still read `Budget:`.
-
-A brief without a valid line falls back to 120 minutes and 60M tokens. The
-budget covers one turn, summed over the main thread and every subagent,
-including cached input tokens.
+Use the brief's `Line: $<amount>` as the dollar limit for the turn and the
+minutes in `Budget: <minutes> min, <tokens> tokens` as its time box.
+[The brief format](brief-format.md) gives both lines. The execution monitor
+still alarms on time and tokens, including cached input. A dollar line on
+its own leaves the monitor at its fallback of 120 minutes and 60M tokens.
 
 Waiting is not free: every status check while queued for a lease, CI or
 another run is a full-context call that counts against the budget. Wait in
 one call: in Codex, the loop in the persona's wait line; never one status
 check per call.
 
-Run `run-budget` before a heavy step and before starting a new review round.
-It prints `used N of M tokens, T of U minutes`, using the turn's start and
-budget that the monitor leaves in the sandbox when it reads the turn. Early
-in a turn, before that first read, it can fail with "no budget context" or
-still show the previous turn's figures, which count from an earlier start;
-check again later. A failed read means unknown usage; report it in the
-thread and do not treat it as zero. The program posts or edits an alarm at either limit; it never
-stops the run. Follow an explicit stop instruction in the issue when it
-reaches its limit; otherwise push a checkpoint, post the state, and ask for
-the coordinator's decision before starting another work or review round.
+Before each heavy step and before each review, run
+`run-budget --usd --line <amount> --next-step <estimate>`. Pass both values
+in USD without dollar signs. The helper adds this turn's estimated spend
+and the estimate for the next step, then prints the comparison.
+
+- Exit 0 means the step fits within the dollar line. Proceed if the time box
+  and guard also allow it.
+- Exit 2 means the arguments are invalid. Correct them and check again.
+- Exit 3 means the step exceeds the dollar line. Stop, push a checkpoint
+  where the stop rules allow it, and report the comparison.
+- Exit 4 means usage is incomplete or unreadable. Hold the step, report the
+  reason, and check again once the current turn's usage is readable. Ask the
+  coordinator if usage stays unavailable.
+
+Early in the turn the monitor may have supplied no context or left the
+previous turn's context in place. Wait for the current turn's context before
+using the figure. The monitor alarm reaches people watching the issue.
+Follow any stop instruction in the brief when the time box or another
+declared limit is reached. Push a checkpoint where allowed and report the
+state before asking to continue.
 
 After each rejected review or other review with findings, record the
 reviewed commit and the classified findings on the issue before starting
@@ -82,6 +82,21 @@ Name the pushed SHA in the turn-end report. If commits remain unpushed,
 say so in the first line. Follow the pre-push refusal and guard-stop rules.
 Do not start another review round after a brief's stop limit. Stop at its
 declared acceptance boundary without polishing rounds.
+
+End every turn-end report on the issue with the `total:` line from
+`run-budget --usd`. If the total is unreadable, end with the reason instead.
+Keep the incomplete marker on a partial total. If a budget check earlier in
+the turn could not read complete usage, say so even if the final read works.
+
+## Run housekeeping
+
+- Leave work in place. Never run `git stash`.
+- Never run `rm` with a variable, glob, or command substitution (`$(...)`).
+- Kill only PIDs that this run started.
+- Take timestamps for reports and receipts from `date -u`.
+- Quote the tool's summary line when reporting the result. If it printed no
+  summary, quote the diagnostic. A bare exit code is insufficient.
+- Investigate CI failures and fix their cause. Never rerun CI until it turns green.
 
 ## Writes and scratch cap
 

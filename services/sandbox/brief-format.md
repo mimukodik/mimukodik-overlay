@@ -1,25 +1,33 @@
 # Execution brief budget
 
-Every execution brief states its per-turn budget on one line. The
-coordinator who writes the brief sizes it for that issue's remaining work.
-The fallback, 120 minutes and 60M tokens, applies only when a brief has no
-valid line; it is not a recommended size.
+Every execution brief states a dollar line and a monitor budget. The
+coordinator sizes both for the work left in the turn. The dollar line
+bounds spend. The minutes in the monitor budget set the time box.
 
-## The line
+## The two lines
 
-Put the line on its own, usually under a `## Budget` heading, with any
-explanation on the lines after it:
+Put both lines on their own outside fenced code blocks, usually under a
+`## Budget` heading. Put any explanation or source for the estimates below
+the lines.
 
 ```markdown
 ## Budget
 
+Line: $8
 Budget: 60 min, 30M tokens
 
 Per turn, sized for what is left (review, one publish and CI).
 ```
 
-A program reads it, so the form is exact. After trimming surrounding
-spaces, the whole line must match:
+Use `Line: $<amount>` for the USD amount, such as `Line: $8` or
+`Line: $8.50`. The run takes that amount from the brief. The monitor
+still reads only `Budget:` and alarms on time and tokens. Without a valid
+`Budget:` line it falls back to 120 minutes and 60M tokens, even if the
+brief gives a dollar line. Size the token alarm from measured usage for
+similar work when available.
+
+The monitor requires this exact form for `Budget:` after trimming
+surrounding spaces:
 
 ```text
 ^Budget: [0-9]+ min, [0-9]+M? tokens$
@@ -36,7 +44,7 @@ spaces, the whole line must match:
   indented code block is not recognised, so a budget line indented there
   still counts.
 
-These do not parse, and the turn then gets the fallback:
+These forms do not parse:
 
 - bold or italics: `**Budget: 60 min, 30M tokens**`;
 - a list item: `- Budget: 60 min, 30M tokens`;
@@ -44,10 +52,9 @@ These do not parse, and the turn then gets the fallback:
 - a heading: `## Budget: 60 min, 30M tokens`;
 - a lowercase `m`, a decimal (`1.5M`) or a budget in prose.
 
-If a brief has several valid lines, the last one wins. Keep one line in
-the issue description. Linearbot carries the issue's line into compact
-follow-up turns and ahead of truncated context, so those turns keep the
-issue's budget.
+If a brief has several valid `Budget:` lines, the last one wins. Keep one
+of each line in the issue description. Linearbot carries the `Budget:`
+line into compact follow-up turns and ahead of truncated context.
 
 ## What is counted
 
@@ -83,9 +90,19 @@ turn reads the thread only after it ends. It does not cancel or restart the
 run. Whether to continue, stop or restart with a narrower brief is the
 coordinator's or a person's decision.
 
-## Reading it from the run
+## Checking from the run
 
-The sandbox command `run-budget` prints
+Before each heavy step and before each review, use
+`run-budget --usd --line <amount> --next-step <estimate>`, for example
+`run-budget --usd --line 8 --next-step 2`. Pass USD amounts without dollar
+signs. Exit 0 means the step fits. Exit 2 means correct the arguments and
+check again. Exit 3 means stop because it exceeds the dollar line. Exit 4
+means hold the step because usage is incomplete or unreadable. Follow the
+[run stop rules](run-stop-rules.md) for checkpointing and reporting. End the
+turn report with the total from `run-budget --usd` or the reason the total
+could not be read.
+
+To read the monitor's time and token usage, a bare `run-budget` prints
 `used N of M tokens, T of U minutes` for the current turn. Each monitor
 read leaves the turn's start and budget in the sandbox, and a bare
 `run-budget` uses the latest one. Early in a turn, before the monitor's
@@ -97,8 +114,6 @@ It exits non-zero when it cannot produce a total. The command exists only
 in sandbox images built with porta #299 or later; on an older image, treat
 it as unavailable usage.
 
-A brief may also say to stop at its limit. Keep that instruction separate
-from the budget line, name the declared finish (for example, green CI and an
-exact-head accepting independent review), and stop there. Follow
-[run-stop-rules.md](run-stop-rules.md), including pushed checkpoints at
-least every 30 minutes and no new review round past a stop limit.
+Name the declared finish, for example green CI and an accepting independent
+review on the published commit. Put any additional stop instructions below
+the two lines. Use “follow the run stop rules” for shared housekeeping.

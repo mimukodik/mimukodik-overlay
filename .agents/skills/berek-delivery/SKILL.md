@@ -489,7 +489,9 @@ requester credential routing and its deployed acceptance.
   in the Plan app with `create-visual-recap` and link it from the PR; the PR
   body's Visual recap section and this comment stay as they are.
 - Reply in the thread with the PR links and the verification summary. That
-  reply is the report. When the issue has a plan, link it from the PR
+  reply is the report. In a sandbox, follow the
+  [turn-end reporting rule](../../../services/sandbox/run-stop-rules.md#turn-budget-and-pushed-checkpoints)
+  for the spend total. When the issue has a plan, link it from the PR
   (`Spec: <url>`) and verify that the issue still links directly to it. Add
   the PR link to the plan only when the task authorizes changing that plan or
   created it; otherwise name the missing backlink in the report. Recaps live
