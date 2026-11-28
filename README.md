@@ -10,8 +10,9 @@ Impeccable distribution is pinned here so desktops and sandboxes can use it.
   through `CENTAUR_SYSTEM_PROMPT_PATHS`, before optional persona and runtime
   restrictions. It carries stable identity, workspace, artifact-authority and
   delivery invariants; repository procedures stay in skills.
-- `services/sandbox/brief-format.md` — the canonical per-turn budget line and
-  monitor contract; `run-stop-rules.md` includes the 30-minute push checkpoint.
+- `services/sandbox/brief-format.md` — the dollar line and monitor budget for
+  each turn. `run-stop-rules.md` gives the spending check, housekeeping and
+  the 30-minute push checkpoint.
 - `.agents/skills/` — copied into every sandbox workspace by the tool-shim
   installer (`.claude/skills` in the workspace is a symlink to it):
   - `berek-delivery` — the drill for a change to any mimukodik repository:

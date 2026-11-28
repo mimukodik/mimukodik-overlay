@@ -113,12 +113,27 @@ its legacy body headings apply only to Portal/non-mimukodik bodies.
 
 Give a fresh-context reviewer the current issue, whole diff, evidence file,
 English brief and Hungarian mirror. Name the full candidate commit and the
-rendered body when available. The reviewer writes no fixes. It follows the
-principles review and also judges:
+rendered body when available. The reviewer writes no fixes.
+
+Give the reviewer the repository's own review guide at the candidate
+commit when the repository has one. Follow the path from `AGENTS.md` or
+`CLAUDE.md`, including any guide it points to. If those files give no path,
+look for `.agents/guides/references/review.md`. The reviewer reads the guide
+and applies its relevant checks alongside the
+[principles review](../../engineering-principles/references/review.md).
+For checks assigned to the implementer, the reviewer reads the command output.
+
+The reviewer also judges:
 
 - Is the proof enough for the risk and the whole affected path?
 - Does either brief claim more than the receipts show?
 - Does a Missing gap matter for this risk?
+
+An unhandled error in any run is a finding, even when every test passes.
+Quote the error and name the run. For example, the isolation report for
+[agent-native #1073](https://github.com/mimukodik/agent-native/pull/1073)
+showed `ModuleGraph has been disposed` with zero failing tests
+(`every-guardrail-names-its-failure`).
 
 The reviewer writes a small JSON verdict file. The **single format definition
 is `Verdict` in `scripts/pr-open`**; both a Codex pane and Pixi's reviewer
