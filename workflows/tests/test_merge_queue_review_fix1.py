@@ -192,7 +192,8 @@ def test_tick_deferred_request_cost_and_checkpoint_projection(monkeypatch):
         "memo bytes:",
         len(json.dumps(tick.memo)),
     )
-    assert len(gets) == 1 + 4 + 4 + 1
+    # One listing, four admission snapshots, four CI reads, one settings read, four deferred snapshots.
+    assert len(gets) == 1 + 4 * 3 + 4 + 1 + 4 * 3
     assert len(settings) == 1
     for result in tick.memo.values():
         value = result.get("value")

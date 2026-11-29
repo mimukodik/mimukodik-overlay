@@ -155,7 +155,7 @@ actually ran on the member. Green completion order uses the selected
 runs' latest `updated_at`, the completion timestamp available on Actions
 workflow-run responses. Equal times are ordered by PR number.
 
-This review rule fails closed, without a transition window. A missing or
+The body-verdict rule fails closed. A missing or
 null body or absent `json` fence returns `no-block`; an unclosed fence,
 unparsable JSON (including non-JSON `NaN`/`Infinity` constants) or a
 non-object returns `malformed`; a missing verdict or
@@ -165,9 +165,24 @@ Only the first triple-backtick `json` block counts, including Markdown
 fences indented by up to three spaces, even if a later block accepts the head.
 Literal JSON examples inside other fenced code blocks do not count as review
 blocks.
-Each tick includes `review_refused` (always present, `[]` when empty):
-`{pr, head_sha, reason}` for each otherwise candidate and green PR refused
-by this rule. This adds no GitHub writes. `hold` remains a person's
+The queue also checks the paginated GitHub reviews and pending user and
+team review requests. A reviewer's latest decision of CHANGES_REQUESTED
+blocks admission, even on an older head. Approval or dismissal clears the
+objection. Commented and unpublished reviews leave the last decision in
+place. The queue reads reviews again at squash dispatch, including before
+the asynchronous fallback for stacked PRs. The `post-merge-review` label
+tracks human follow-up.
+
+The queue reads every review page before and after PR details. Published reviews are append-only apart from dismissals, which change `state`.
+Identical page sequences mean the deciding fields were constant across the details read. The pending requests and reviews therefore existed together at that read.
+A difference refuses the PR for this tick with `reviews changed during the gate read`. The queue makes one bounded re-read per check.
+
+The remaining squash window runs from the snapshot at the PR-details read (`workflows/merge_queue/github.py:99`) through the confirming review read, the journal intent CAS, and one merge request. The regular path calls the snapshot at `workflows/merge_queue/effects.py:426`, records dispatch at line 427, and sends at line 429. The stacked fallback calls it at line 304, records dispatch at line 316, and sends at line 318. GitHub can complete the stacked merge in the background. The merge endpoints pin the head `sha` and have no review-state condition. Atomic enforcement requires GitHub-side required reviews through branch protection or rulesets, available for private organization repositories on GitHub Team and Enterprise. [Merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) · [Branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule) · [Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+
+Each tick includes `review_refused` (always present, `[]` when empty).
+For an otherwise candidate and green PR it reports `{pr, head_sha, reason}`
+for a body verdict, or includes `reviewer` and `state` for a GitHub review
+blocker. A changed snapshot reports `{pr, head_sha, reason}`. Admission refusals do not write to GitHub. `hold` remains a person's
 "don't merge" marker; exact-head review acceptance is the queue's review
 guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
@@ -285,8 +300,8 @@ Withdrawn and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
 title, body when squash settings use PR_BODY, labels, base ref/SHA, head
 branch, draft/state/merged, the two squash-text settings and effective member
-CI verdict/gate coverage and review result (even when squash text omits the
-body). Repository metadata, run identities, attempts,
+CI verdict/gate coverage, body-verdict result and GitHub review blockers.
+The digest ignores `post-merge-review`. Repository metadata, run identities, attempts,
 timestamps and superseded runs do not change that semantic digest. Commit
 messages are pinned by the head. Each member check evaluates one snapshot
 of pull, settings, runs and commits; the writer stores exactly its digest
@@ -297,6 +312,11 @@ admission again. Every deferral also expires after six hours: external
 causes, such as repository configuration returning 405, must get a bounded
 retry even without a PR edit. This interval limits repeated CI cost while
 allowing recovery. Deferral alone never chains a release tick.
+
+After an interrupted land run, a re-approved PR can wait up to six hours.
+Editing the title lets the next tick reconsider it. Toggling `hold` preserves
+the deferral because the labels return to their original values. Follow the
+replay fix in [BER-2312](https://linear.app/3px/issue/BER-2312/design-one-state-model-for-the-merge-queue-with-owed-dispatches-as).
 
 ## Webhook setup (admin-owned; not performed by this build)
 

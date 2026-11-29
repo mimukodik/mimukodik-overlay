@@ -1,0 +1,238 @@
+{
+  "base": "83a44cf932f835aaa0e63d85d0df6d94260c7af2",
+  "tick_memo": {
+    "mq:1:/pulls": {
+      "value": [
+        {
+          "number": 1,
+          "state": "open",
+          "merged": false,
+          "draft": false,
+          "base": {
+            "ref": "main"
+          },
+          "head": {
+            "ref": "feature-1",
+            "sha": "0000000000000000000000000000000000000001"
+          },
+          "labels": [],
+          "review": "accepted"
+        },
+        {
+          "number": 2,
+          "state": "open",
+          "merged": false,
+          "draft": false,
+          "base": {
+            "ref": "main"
+          },
+          "head": {
+            "ref": "feature-2",
+            "sha": "0000000000000000000000000000000000000002"
+          },
+          "labels": [],
+          "review": "accepted"
+        },
+        {
+          "number": 3,
+          "state": "open",
+          "merged": false,
+          "draft": false,
+          "base": {
+            "ref": "main"
+          },
+          "head": {
+            "ref": "feature-3",
+            "sha": "0000000000000000000000000000000000000003"
+          },
+          "labels": [],
+          "review": "accepted"
+        },
+        {
+          "number": 4,
+          "state": "open",
+          "merged": false,
+          "draft": false,
+          "base": {
+            "ref": "main"
+          },
+          "head": {
+            "ref": "feature-4",
+            "sha": "0000000000000000000000000000000000000004"
+          },
+          "labels": [],
+          "review": "accepted"
+        }
+      ]
+    },
+    "mq:2:runs": {
+      "value": [
+        {
+          "id": 1,
+          "workflow_id": 1,
+          "name": "CI",
+          "display_title": "CI full",
+          "path": ".github/workflows/ci.yml",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "created_at": "2026-11-06T01:00:00Z",
+          "updated_at": "2026-11-06T01:10:00Z"
+        }
+      ]
+    },
+    "mq:3:deferred-settings": {
+      "value": {
+        "squash_merge_commit_title": "PR_TITLE",
+        "squash_merge_commit_message": "PR_BODY"
+      }
+    },
+    "mq:4:deferred-digest": {
+      "value": "584e698286088726fde4fc616be5acd92be5f6a9746b76adafb47ece0c9f8808"
+    },
+    "mq:5:runs": {
+      "value": [
+        {
+          "id": 1,
+          "workflow_id": 1,
+          "name": "CI",
+          "display_title": "CI full",
+          "path": ".github/workflows/ci.yml",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "created_at": "2026-11-06T01:00:00Z",
+          "updated_at": "2026-11-06T01:10:00Z"
+        }
+      ]
+    },
+    "mq:6:runs": {
+      "value": [
+        {
+          "id": 1,
+          "workflow_id": 1,
+          "name": "CI",
+          "display_title": "CI full",
+          "path": ".github/workflows/ci.yml",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "created_at": "2026-11-06T01:00:00Z",
+          "updated_at": "2026-11-06T01:10:00Z"
+        }
+      ]
+    },
+    "mq:7:runs": {
+      "value": [
+        {
+          "id": 1,
+          "workflow_id": 1,
+          "name": "CI",
+          "display_title": "CI full",
+          "path": ".github/workflows/ci.yml",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "created_at": "2026-11-06T01:00:00Z",
+          "updated_at": "2026-11-06T01:10:00Z"
+        }
+      ]
+    },
+    "mq:8:clock": {
+      "value": 1793967000.0
+    },
+    "mq:9:tick": {
+      "value": {
+        "members": [
+          {
+            "pr": 1,
+            "head_sha": "0000000000000000000000000000000000000001"
+          },
+          {
+            "pr": 2,
+            "head_sha": "0000000000000000000000000000000000000002"
+          },
+          {
+            "pr": 3,
+            "head_sha": "0000000000000000000000000000000000000003"
+          },
+          {
+            "pr": 4,
+            "head_sha": "0000000000000000000000000000000000000004"
+          }
+        ],
+        "state": "starting",
+        "since": 1793967000.0
+      }
+    },
+    "mq:10:start": {
+      "value": {
+        "task_id": "child"
+      }
+    }
+  },
+  "selection": [
+    {
+      "pr": 1,
+      "head_sha": "0000000000000000000000000000000000000001"
+    },
+    {
+      "pr": 2,
+      "head_sha": "0000000000000000000000000000000000000002"
+    },
+    {
+      "pr": 3,
+      "head_sha": "0000000000000000000000000000000000000003"
+    },
+    {
+      "pr": 4,
+      "head_sha": "0000000000000000000000000000000000000004"
+    }
+  ],
+  "land_names": [
+    "mq:1:subscribe",
+    "mq:2:claim",
+    "mq:3:GET:/pulls/1",
+    "mq:4:runs",
+    "mq:5:GET:",
+    "mq:6:/pulls/1/commits",
+    "mq:7:GET:/pulls/2",
+    "mq:8:runs",
+    "mq:9:GET:",
+    "mq:10:/pulls/2/commits",
+    "mq:11:GET:/pulls/3",
+    "mq:12:runs",
+    "mq:13:GET:",
+    "mq:14:/pulls/3/commits",
+    "mq:15:GET:/pulls/4",
+    "mq:16:runs",
+    "mq:17:GET:",
+    "mq:18:/pulls/4/commits",
+    "mq:19:ownership",
+    "mq:20:GET:/git/ref/heads/main",
+    "mq:21:POST:/git/refs",
+    "mq:22:POST:/merges",
+    "mq:23:POST:/merges",
+    "mq:24:POST:/merges",
+    "mq:25:POST:/merges",
+    "mq:26:POST:/pulls",
+    "mq:27:clock",
+    "mq:28:observe-ci",
+    "mq:29:precheck",
+    "mq:30:merge-attempt",
+    "mq:31:merge-attempt",
+    "mq:32:merge-attempt",
+    "mq:33:merge-attempt",
+    "mq:34:POST:/statuses/0000000000000000000000000000000000000001",
+    "mq:35:POST:/statuses/0000000000000000000000000000000000000002",
+    "mq:36:POST:/statuses/0000000000000000000000000000000000000003",
+    "mq:37:POST:/statuses/0000000000000000000000000000000000000004",
+    "mq:38:/pulls",
+    "mq:39:PATCH:/pulls/100",
+    "mq:40:DELETE:/git/refs/heads/merge-train/q-1-000000000000-0",
+    "mq:41:/pulls",
+    "mq:42:DELETE:/git/refs/heads/merge-train/q-1-000000000000-1",
+    "mq:43:/pulls",
+    "mq:44:DELETE:/git/refs/heads/merge-train/q-1-000000000000-2"
+  ]
+}

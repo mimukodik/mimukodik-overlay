@@ -59,8 +59,7 @@ class GitHub:
             raise GitHubError(response.status_code, response.text)
         return response.json() if response.content else None
 
-    def pages(self, path, key=None, **params):
-        items = []
+    def _page_batches(self, path, key=None, **params):
         for page in range(1, 101):
             data = self.request(
                 "GET", ROOT + path, params={**params, "per_page": 100, "page": page}
@@ -68,13 +67,40 @@ class GitHub:
             batch = data[key] if key else data
             if not isinstance(batch, list):
                 raise ValueError("GitHub list response required")
-            items.extend(batch)
+            yield batch
             if len(batch) < 100:
-                return items
+                return
         raise ValueError("GitHub pagination limit reached")
+
+    def pages(self, path, key=None, **params):
+        return [item for batch in self._page_batches(path, key, **params) for item in batch]
 
     def pull(self, pr):
         return self.request("GET", f"{ROOT}/pulls/{pr}")
+
+    def review_snapshot(self, pr):
+        """Read both review page sequences around the PR details, with one re-read."""
+        def pages():
+            return list(self._page_batches(f"/pulls/{pr}/reviews"))
+
+        def fields(review):
+            return (
+                review.get("id"),
+                review["state"],
+                review.get("commit_id"),
+                (review.get("user") or {}).get("login"),
+                review.get("submitted_at"),
+            )
+
+        def signature(batches):
+            return [[fields(review) for review in batch] for batch in batches]
+
+        before = signature(pages())
+        pull = self.pull(pr)
+        after = pages()
+        if before != signature(after):
+            return pull, None
+        return pull, [review for batch in after for review in batch]
 
     def runs(self, sha, train=False):
         params = {"head_sha": sha}

@@ -244,9 +244,16 @@ def test_tick_checkpoints_only_candidates(monkeypatch):
                 "head": {"ref": "feature-1", "sha": b.HEAD},
                 "labels": [],
                 "review": "accepted",
+                "github_reviews": [],
             }
         ]
     }
+
+    assert [path for _, path, *_ in t.calls if path.startswith("/pulls/")] == [
+        "/pulls/1/reviews",
+        "/pulls/1",
+        "/pulls/1/reviews",
+    ]
 
 
 def test_tick_replays_a_full_pulls_checkpoint(monkeypatch):
@@ -452,7 +459,11 @@ def test_a_dispatched_green_head_records_a_miss_on_a_later_tick(monkeypatch):
     assert ("merge_queue_entry_workflow_missed", miss) in ctx.logs
     assert ctx.memo["mq:2:runs"]["value"][-1]["event"] == "workflow_dispatch"
     assert [(method, path) for method, path, *_ in t.calls] == [
-        ("GET", "/pulls"), ("GET", "/actions/runs")
+        ("GET", "/pulls"),
+        ("GET", "/pulls/1/reviews"),
+        ("GET", "/pulls/1"),
+        ("GET", "/pulls/1/reviews"),
+        ("GET", "/actions/runs"),
     ]
     replay = b.Context(ctx.store, ctx.task_id)
     replay.memo = ctx.memo
