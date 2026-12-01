@@ -41,13 +41,19 @@ class Disposition:
     tag: Tag
     text: str
     target_url: str | None = None
+    defer: bool = True
 
     def record(self):
-        return {"tag": self.tag.value, "text": self.text, "target_url": self.target_url}
+        value = {"tag": self.tag.value, "text": self.text, "target_url": self.target_url}
+        if not self.defer:
+            value["defer"] = False
+        return value
 
     @classmethod
     def load(cls, value):
-        return cls(Tag(value["tag"]), value["text"], value.get("target_url"))
+        return cls(
+            Tag(value["tag"]), value["text"], value.get("target_url"), value.get("defer", True)
+        )
 
     def response(self):
         return {
@@ -74,9 +80,9 @@ class Disposition:
 
 
 class Stop(RuntimeError):
-    def __init__(self, message, tag=Tag.REFUSED, target_url=None):
+    def __init__(self, message, tag=Tag.REFUSED, target_url=None, *, defer=True):
         RuntimeError.__init__(self, message)
-        self.terminal = Disposition(tag, message, target_url)
+        self.terminal = Disposition(tag, message, target_url, defer)
 
 
 class PendingVerification(Stop):

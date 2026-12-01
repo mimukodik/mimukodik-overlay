@@ -63,7 +63,7 @@ def test_tick_run_checkpoint_projection_and_memo_size(monkeypatch):
     print("GETs", len(gets), "settings", sum(c[1] == "" for c in gets))
     print("memo total", len(json.dumps(tick.memo)))
     print("run checkpoint total", sum(len(json.dumps({k: v})) for k, v in checkpoints))
-    assert len(gets) == 10 and sum(c[1] == "" for c in gets) == 1
+    assert len(gets) == 14 and sum(c[1] == "" for c in gets) == 1
     assert len(checkpoints) == 4
     for _, result in checkpoints:
         for run in result["value"]:

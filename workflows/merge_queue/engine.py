@@ -48,6 +48,7 @@ KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
 CI_POLL_SECONDS = 180
 HOLDER_FALLBACK_SECONDS = 900
+BUILD_ATTEMPTS = 3
 
 
 def clock():
@@ -56,7 +57,9 @@ def clock():
 
 class MemberChanged(Stop):
     def __init__(self, member, terminal):
-        super().__init__(terminal.text, terminal.tag, terminal.target_url)
+        super().__init__(
+            terminal.text, terminal.tag, terminal.target_url, defer=terminal.defer
+        )
         self.member = member
 
 
@@ -106,6 +109,7 @@ class Queue:
                     answer["error"],
                     Tag(answer["terminal"]["tag"]),
                     answer["terminal"].get("target_url"),
+                    defer=answer["terminal"].get("defer", True),
                 )
             raise RuntimeError(answer["error"])
         return answer["value"]
@@ -153,6 +157,15 @@ class Queue:
             raise Stop("lane contention")
 
         return await self.step(label, update)
+
+    def review_refusals(self, entries):
+        refusals = []
+        for entry in entries:
+            pr, sha = identity(entry)
+            reason = self.gh.review_block(pr, sha)
+            if reason:
+                refusals.append({"pr": pr, "head_sha": sha, "reason": reason})
+        return refusals
 
     async def tick(self):
         pulls = await self.step(
@@ -214,7 +227,10 @@ class Queue:
         now = await self.now()
 
         async def change(old):
-            new = refresh(old, candidates, now)
+            blocked_reviews = self.review_refusals(candidates)
+            blocked = {identity(entry) for entry in blocked_reviews}
+            admitted = [entry for entry in candidates if identity(entry) not in blocked]
+            new = refresh(old, admitted, now)
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
@@ -226,10 +242,16 @@ class Queue:
                             "task_id": holder["task_id"],
                             **self.dead_stop(holder).record(),
                         }
-                    return new, {"stopped": holder}
-            return new, start
+                    start = {"stopped": holder}
+            return new, {"holder": start, "blocked_reviews": blocked_reviews}
 
-        holder = await self.cas("tick", change)
+        selection = await self.cas("tick", change)
+        # A saved tick from before the review check contains only the holder.
+        if selection and "blocked_reviews" in selection:
+            review_refused.extend(selection["blocked_reviews"])
+            holder = selection["holder"]
+        else:
+            holder = selection
         if holder and holder.get("stopped"):
             dead = holder["stopped"]
             terminal = self.dead_stop(dead)
@@ -466,13 +488,18 @@ class Queue:
 
     async def checked_member(self, inputs, sha, stage, train_runs=None):
         terminal = member_check(inputs, sha, stage, train_runs)
+        pr = inputs.pull["number"]
+        if terminal is None and stage is not MemberStage.INITIAL:
+            reason = self.gh.review_block(pr, sha)
+            if reason:
+                terminal = Disposition(Tag.WITHDRAWN, reason, defer=False)
         await self.remember_inputs(inputs)
         if terminal:
             if stage is MemberStage.INITIAL:
-                raise Stop(terminal.text, terminal.tag, terminal.target_url)
-            raise MemberChanged(
-                {"pr": inputs.pull["number"], "head_sha": sha}, terminal
-            )
+                raise Stop(
+                    terminal.text, terminal.tag, terminal.target_url, defer=terminal.defer
+                )
+            raise MemberChanged({"pr": pr, "head_sha": sha}, terminal)
 
     async def check(self, pr, sha):
         pull = await self.pull(pr)
@@ -709,7 +736,12 @@ class Queue:
                 plan = await self.journal.squash_plan(pr, sha, train)
             except Stop as exc:
                 raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
-            answer = await self.journal.execute(plan)
+            try:
+                answer = await self.journal.execute(plan)
+            except Stop as exc:
+                if exc.terminal.defer:
+                    raise
+                raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
             if answer.get("merged"):
                 return {"kind": "landed", "sha": answer["sha"]}
             status = answer.get("status", 0)
@@ -859,7 +891,10 @@ class Queue:
             raise PendingVerification(terminal.text)
         # A verified bad landing follows v1's terminal STOP completion; dead-holder
         # STOP and unresolved verification continue to hold the entire lane.
-        names = {branch(chosen[0]["pr"], chosen[0]["head_sha"], n) for n in range(3)}
+        names = {
+            branch(chosen[0]["pr"], chosen[0]["head_sha"], n)
+            for n in range(BUILD_ATTEMPTS)
+        }
         names.update(
             i["payload"]["ref"].removeprefix("refs/heads/")
             for i in (await self.journal.read()).get("intents", {}).values()
@@ -930,7 +965,7 @@ class Queue:
         errors = []
         try:
             active = list(chosen)
-            for attempt in range(3):
+            for attempt in range(BUILD_ATTEMPTS):
                 # Checkpoints replay this loop in the original order. Only own squash
                 # intents, never cached reads, authorize recognising an own landing.
                 remaining = []
@@ -954,6 +989,19 @@ class Queue:
                 except MemberChanged as exc:
                     await self.journal.finish(exc.terminal, pr=exc.member["pr"])
                     active = [m for m in active if identity(m) != identity(exc.member)]
+                    if not exc.terminal.defer and active:
+                        refusals = await self.step(
+                            "review-rebuild", lambda: self.review_refusals(active)
+                        )
+                        for entry in refusals:
+                            await self.journal.finish(
+                                Disposition(Tag.WITHDRAWN, entry["reason"], defer=False),
+                                pr=entry["pr"],
+                            )
+                        blocked = {identity(entry) for entry in refusals}
+                        active = [m for m in active if identity(m) not in blocked]
+                        if attempt == BUILD_ATTEMPTS - 1:
+                            break
                     if not active:
                         break
                 if train:
