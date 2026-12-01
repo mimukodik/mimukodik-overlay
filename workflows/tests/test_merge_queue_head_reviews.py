@@ -143,6 +143,25 @@ def test_review_after_precheck_stops_synchronous_dispatch(monkeypatch):
     assert not transport.writes("/pulls/1/merge")
 
 
+def test_train_drops_multiple_blocked_members_and_lands_clear_member(monkeypatch):
+    ctx, transport, params = batch.setup(monkeypatch, 4)
+
+    def request_changes(method, path, data, query):
+        if path == "/actions/runs" and query.get("event") == "pull_request":
+            for pr in (1, 2, 3):
+                transport.reviews[pr] = [review(sha=transport.batch_members[pr])]
+
+    transport.hook = request_changes
+    batch.land(ctx, transport, params)
+    assert transport.pulls[4]["merged"], ctx.store["value"]["terminal"]
+    assert len(transport.writes("/pulls")) == 2
+    assert ctx.store["value"]["deferred"] == {}
+    for pr in (1, 2, 3):
+        assert not transport.writes(f"/pulls/{pr}/merge")
+        status = transport.statuses_by_sha[transport.batch_members[pr]][-1]
+        assert status["description"] == REFUSAL
+
+
 def test_review_after_stack_endpoint_refusal_stops_asynchronous_dispatch(monkeypatch):
     ctx, transport, _ = stacks.stacked(monkeypatch)
     stack_hook = transport.hook

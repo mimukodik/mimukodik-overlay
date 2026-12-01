@@ -48,6 +48,7 @@ KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
 CI_POLL_SECONDS = 180
 HOLDER_FALLBACK_SECONDS = 900
+BUILD_ATTEMPTS = 3
 
 
 def clock():
@@ -157,6 +158,15 @@ class Queue:
 
         return await self.step(label, update)
 
+    def review_refusals(self, entries):
+        refusals = []
+        for entry in entries:
+            pr, sha = identity(entry)
+            reason = self.gh.review_block(pr, sha)
+            if reason:
+                refusals.append({"pr": pr, "head_sha": sha, "reason": reason})
+        return refusals
+
     async def tick(self):
         pulls = await self.step(
             "/pulls",
@@ -217,20 +227,9 @@ class Queue:
         now = await self.now()
 
         async def change(old):
-            admitted = []
-            blocked_reviews = []
-            for entry in candidates:
-                reason = self.gh.review_block(*identity(entry))
-                if reason:
-                    blocked_reviews.append(
-                        {
-                            "pr": entry["pr"],
-                            "head_sha": entry["head_sha"],
-                            "reason": reason,
-                        }
-                    )
-                else:
-                    admitted.append(entry)
+            blocked_reviews = self.review_refusals(candidates)
+            blocked = {identity(entry) for entry in blocked_reviews}
+            admitted = [entry for entry in candidates if identity(entry) not in blocked]
             new = refresh(old, admitted, now)
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
@@ -892,7 +891,10 @@ class Queue:
             raise PendingVerification(terminal.text)
         # A verified bad landing follows v1's terminal STOP completion; dead-holder
         # STOP and unresolved verification continue to hold the entire lane.
-        names = {branch(chosen[0]["pr"], chosen[0]["head_sha"], n) for n in range(3)}
+        names = {
+            branch(chosen[0]["pr"], chosen[0]["head_sha"], n)
+            for n in range(BUILD_ATTEMPTS)
+        }
         names.update(
             i["payload"]["ref"].removeprefix("refs/heads/")
             for i in (await self.journal.read()).get("intents", {}).values()
@@ -963,7 +965,7 @@ class Queue:
         errors = []
         try:
             active = list(chosen)
-            for attempt in range(3):
+            for attempt in range(BUILD_ATTEMPTS):
                 # Checkpoints replay this loop in the original order. Only own squash
                 # intents, never cached reads, authorize recognising an own landing.
                 remaining = []
@@ -987,6 +989,19 @@ class Queue:
                 except MemberChanged as exc:
                     await self.journal.finish(exc.terminal, pr=exc.member["pr"])
                     active = [m for m in active if identity(m) != identity(exc.member)]
+                    if not exc.terminal.defer and active:
+                        refusals = await self.step(
+                            "review-rebuild", lambda: self.review_refusals(active)
+                        )
+                        for entry in refusals:
+                            await self.journal.finish(
+                                Disposition(Tag.WITHDRAWN, entry["reason"], defer=False),
+                                pr=entry["pr"],
+                            )
+                        blocked = {identity(entry) for entry in refusals}
+                        active = [m for m in active if identity(m) not in blocked]
+                        if attempt == BUILD_ATTEMPTS - 1:
+                            break
                     if not active:
                         break
                 if train:

@@ -214,7 +214,8 @@ there are at most two halving rounds, 4 to 2 to 1, after which the remaining
 batch runs one PR per train. A red singleton gets failure and enters
 `finished[pr] = head_sha`. A changed head or a member no longer eligible
 leaves bisect. A terminal withdrawal or refusal also leaves bisect in the
-same release CAS; its FIFO entry and deferral stay. If only deferred members
+same release CAS. Its FIFO entry stays and non-review refusals get a deferral.
+If only deferred members
 remain, bisect is resolved so it cannot fence out new arrivals. Other new
 arrivals wait while a selectable bisect member remains.
 
@@ -223,7 +224,9 @@ pinned head unchanged, still eligible (including body acceptance and GitHub
 reviews), no squash skip markers and all gates
 covered by train runs. They also check the train PR's pinned head, its green
 verdict and the image window. A member failure rebuilds without it before
-anything lands. A replay or image wake rechecks all members, even if the
+anything lands. After a review refusal, the queue reads the remaining members'
+reviews together so one rebuild can drop all blocked members. A replay or
+image wake rechecks all members, even if the
 earlier durable precheck has a cached result. Every new squash dispatch,
 including the stack fallback, checks the pinned head's reviews again.
 GitHub reads and squash writes are separate requests. A review racing a squash
