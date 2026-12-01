@@ -56,7 +56,9 @@ def clock():
 
 class MemberChanged(Stop):
     def __init__(self, member, terminal):
-        super().__init__(terminal.text, terminal.tag, terminal.target_url)
+        super().__init__(
+            terminal.text, terminal.tag, terminal.target_url, defer=terminal.defer
+        )
         self.member = member
 
 
@@ -106,6 +108,7 @@ class Queue:
                     answer["error"],
                     Tag(answer["terminal"]["tag"]),
                     answer["terminal"].get("target_url"),
+                    defer=answer["terminal"].get("defer", True),
                 )
             raise RuntimeError(answer["error"])
         return answer["value"]
@@ -214,7 +217,21 @@ class Queue:
         now = await self.now()
 
         async def change(old):
-            new = refresh(old, candidates, now)
+            admitted = []
+            blocked_reviews = []
+            for entry in candidates:
+                reason = self.gh.review_block(*identity(entry))
+                if reason:
+                    blocked_reviews.append(
+                        {
+                            "pr": entry["pr"],
+                            "head_sha": entry["head_sha"],
+                            "reason": reason,
+                        }
+                    )
+                else:
+                    admitted.append(entry)
+            new = refresh(old, admitted, now)
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
@@ -226,10 +243,16 @@ class Queue:
                             "task_id": holder["task_id"],
                             **self.dead_stop(holder).record(),
                         }
-                    return new, {"stopped": holder}
-            return new, start
+                    start = {"stopped": holder}
+            return new, {"holder": start, "blocked_reviews": blocked_reviews}
 
-        holder = await self.cas("tick", change)
+        selection = await self.cas("tick", change)
+        # A saved tick from before the review check contains only the holder.
+        if selection and "blocked_reviews" in selection:
+            review_refused.extend(selection["blocked_reviews"])
+            holder = selection["holder"]
+        else:
+            holder = selection
         if holder and holder.get("stopped"):
             dead = holder["stopped"]
             terminal = self.dead_stop(dead)
@@ -466,13 +489,18 @@ class Queue:
 
     async def checked_member(self, inputs, sha, stage, train_runs=None):
         terminal = member_check(inputs, sha, stage, train_runs)
+        pr = inputs.pull["number"]
+        if terminal is None and stage is not MemberStage.INITIAL:
+            reason = self.gh.review_block(pr, sha)
+            if reason:
+                terminal = Disposition(Tag.WITHDRAWN, reason, defer=False)
         await self.remember_inputs(inputs)
         if terminal:
             if stage is MemberStage.INITIAL:
-                raise Stop(terminal.text, terminal.tag, terminal.target_url)
-            raise MemberChanged(
-                {"pr": inputs.pull["number"], "head_sha": sha}, terminal
-            )
+                raise Stop(
+                    terminal.text, terminal.tag, terminal.target_url, defer=terminal.defer
+                )
+            raise MemberChanged({"pr": pr, "head_sha": sha}, terminal)
 
     async def check(self, pr, sha):
         pull = await self.pull(pr)
@@ -709,7 +737,12 @@ class Queue:
                 plan = await self.journal.squash_plan(pr, sha, train)
             except Stop as exc:
                 raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
-            answer = await self.journal.execute(plan)
+            try:
+                answer = await self.journal.execute(plan)
+            except Stop as exc:
+                if exc.terminal.defer:
+                    raise
+                raise MemberChanged({"pr": pr, "head_sha": sha}, exc.terminal) from exc
             if answer.get("merged"):
                 return {"kind": "landed", "sha": answer["sha"]}
             status = answer.get("status", 0)

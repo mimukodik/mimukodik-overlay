@@ -76,6 +76,49 @@ class GitHub:
     def pull(self, pr):
         return self.request("GET", f"{ROOT}/pulls/{pr}")
 
+    def review_block(self, pr, sha):
+        try:
+            reviews = self.pages(f"/pulls/{pr}/reviews")
+        except GitHubError as exc:
+            cause = f"HTTP {exc.status}" if exc.status else "transport error"
+            return f"GitHub review check unavailable ({cause})"
+        except ValueError:
+            return "GitHub review list incomplete or invalid"
+
+        blockers = {}
+        # GitHub returns reviews oldest first. Dismissal changes the state of
+        # the dismissed review in place.
+        for review in reviews:
+            if not isinstance(review, dict):
+                return "Invalid GitHub review"
+            state = review.get("state")
+            if state in ("COMMENTED", "PENDING", "DISMISSED"):
+                continue
+            commit = review.get("commit_id")
+            if (
+                state not in ("APPROVED", "CHANGES_REQUESTED")
+                or not isinstance(commit, str)
+                or not commit
+            ):
+                return "Invalid GitHub review decision"
+            if commit != sha:
+                continue
+            user = review.get("user")
+            if not isinstance(user, dict) or not isinstance(user.get("id"), int):
+                return "GitHub review decision missing reviewer"
+            if state == "APPROVED":
+                blockers.pop(user["id"], None)
+            else:
+                login = user.get("login")
+                blockers[user["id"]] = (
+                    login if isinstance(login, str) and login else str(user["id"])
+                )
+        if blockers:
+            return "CHANGES_REQUESTED on this head by " + ", ".join(
+                sorted(blockers.values())
+            )
+        return None
+
     def runs(self, sha, train=False):
         params = {"head_sha": sha}
         if train:

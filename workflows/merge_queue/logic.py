@@ -411,7 +411,7 @@ def release(record, outcomes, tested, now):
     for m in outcomes:
         if m["tag"] == "red":
             record["finished"][str(m["pr"])] = m["head_sha"]
-        if m["tag"] in {"refused", "withdrawn"}:
+        if m["tag"] in {"refused", "withdrawn"} and m.get("defer", True):
             snapshot = record["holder"].get("inputs", {}).get(str(m["pr"]))
             if snapshot:
                 record["deferred"][str(m["pr"])] = {

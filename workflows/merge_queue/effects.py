@@ -311,6 +311,7 @@ class Journal:
                 "status": 405,
                 "message": "stack merge requires the bottom PR on main at the tested head",
             }
+        self.require_clear_review(pins)
         # Persist before dispatch: an unmerged PR cannot resolve an async write.
         intent = await self.save(key, async_requested=True, state="unresolved")
         try:
@@ -373,6 +374,11 @@ class Journal:
             await self.ctx.sleep(f"mq:async:{key}:{poll}", 5)
         raise PendingVerification(f"STOP: async merge {uuid} still pending; keep lane held")
 
+    def require_clear_review(self, pins):
+        reason = self.gh.review_block(pins["pr"], pins["head"])
+        if reason:
+            raise Stop(reason, Tag.WITHDRAWN, defer=False)
+
     async def execute(self, plan):
         if self.stopped_task and plan.effect is not Effect.STATUS:
             raise ValueError("stopped lane permits only failure status")
@@ -398,6 +404,8 @@ class Journal:
                     plan.effect, saved["key"], plan.path, plan.payload, plan.pins
                 )
                 break
+        if plan.effect is Effect.SQUASH and plan.key not in holder.get("intents", {}):
+            self.require_clear_review(plan.pins)
         created, intent = await self.change(reserve)
         if intent["state"] == "done":
             return intent.get("response")

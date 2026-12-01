@@ -148,7 +148,8 @@ An open PR enters when it is ready (not draft), targets main, is not on a
 `merge-train/*` branch, has no `hold` label, its current head has a green
 full CI verdict, and its body's first fenced `json` block is an object with
 `verdict == "ACCEPT"` and `accepted_commit` equal to the current full
-40-character head SHA. Latest-run selection, light-plan handling, skip markers
+40-character head SHA. The head must also be clear of GitHub change requests.
+Latest-run selection, light-plan handling, skip markers
 and gate coverage follow `scripts/merge-train.ts`. Success, neutral and
 skipped conclusions pass; a skipped workflow does not cover a gate that
 actually ran on the member. Green completion order uses the selected
@@ -165,11 +166,19 @@ Only the first triple-backtick `json` block counts, including Markdown
 fences indented by up to three spaces, even if a later block accepts the head.
 Literal JSON examples inside other fenced code blocks do not count as review
 blocks.
+
+After green CI and body acceptance, the tick reads the paginated GitHub review
+list in chronological order. A submitted `CHANGES_REQUESTED` review for the
+current head blocks admission until GitHub marks it dismissed or the same
+reviewer approves that head. Other heads, reviewers' comments and drafts leave
+that decision alone. An unreadable review list also refuses admission. When the
+block clears, the unchanged head can enter on the next tick, including the
+half-hour scheduled tick.
+
 Each tick includes `review_refused` (always present, `[]` when empty):
 `{pr, head_sha, reason}` for each otherwise candidate and green PR refused
-by this rule. This adds no GitHub writes. `hold` remains a person's
-"don't merge" marker; exact-head review acceptance is the queue's review
-guard (`evidence-bound-to-the-exact-version`). Stacked PRs targeting another
+by either review check. A GitHub change request names its reviewer in the reason.
+`hold` remains a person's "don't merge" marker. Stacked PRs targeting another
 branch stay out. A push removes the old FIFO entry until the new head is
 full green and accepted, at which point it re-enters at the back. Existing
 eligible FIFO entries keep their order; new entrants follow in
@@ -210,12 +219,16 @@ remain, bisect is resolved so it cannot fence out new arrivals. Other new
 arrivals wait while a selectable bisect member remains.
 
 Before the first squash, fresh reads check **every** member: not merged,
-pinned head unchanged, still eligible (including the same review rule on
-the fresh body), no squash skip markers and all gates
+pinned head unchanged, still eligible (including body acceptance and GitHub
+reviews), no squash skip markers and all gates
 covered by train runs. They also check the train PR's pinned head, its green
 verdict and the image window. A member failure rebuilds without it before
 anything lands. A replay or image wake rechecks all members, even if the
-earlier durable precheck has a cached result.
+earlier durable precheck has a cached result. Every new squash dispatch,
+including the stack fallback, checks the pinned head's reviews again.
+GitHub reads and squash writes are separate requests. A review racing a squash
+after the final read, a stale API response, or a stack review arriving after
+GitHub accepts an asynchronous squash can still miss the check.
 
 Members then squash in FIFO order. Main must equal the train base for the
 first, and the previous verified squash commit for every later member. Each
@@ -281,7 +294,9 @@ whole until the next train.
 
 ## Deferral (BER-1738)
 
-Withdrawn and refused members stay queued but selection skips an unchanged
+GitHub review refusals are reconsidered on the next tick, so approval or
+dismissal can re-admit the same head after a train drops it. Other withdrawn
+and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
 title, body when squash settings use PR_BODY, labels, base ref/SHA, head
 branch, draft/state/merged, the two squash-text settings and effective member

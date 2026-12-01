@@ -220,6 +220,7 @@ class Transport:
         message["commit"]["message"] = "clean"
         self.messages = [message]
         self.member_runs = [run()]
+        self.reviews = {}
         self.train_runs = [run(TIP)]
         self.calls = []
         self.next_pr = 100
@@ -332,6 +333,10 @@ class Transport:
         if path.startswith("/pulls/"):
             bits = path.split("/")
             n = int(bits[2])
+            if len(bits) == 4 and bits[3] == "reviews":
+                size = int(params["per_page"])
+                start = (int(params["page"]) - 1) * size
+                return response(self.reviews.get(n, [])[start : start + size])
             if len(bits) == 4 and bits[3] == "commits":
                 return response(
                     self.messages[
