@@ -182,6 +182,10 @@ The local `e2e` runner supplies its own gate defaults from `.env.example`.
 Use no model or voice credentials. The sandbox had `agent-browser` 0.26.0
 and Chrome for Testing 158.0.8127.36, exercised by `bun test`.
 
+Use a free port in the run’s own sandbox for each local server check.
+Set `E2E_PORT` for the E2E and page checks or `BUDGET_PORT` for budgets.
+The shared cleanup sends SIGTERM to listeners on the configured port.
+
 - `bun run e2e` uses port 3120 and `tools/reference/browser.ts`. Left to a
   machine with `lsof`: `Executable not found in $PATH: "lsof"` (`ENOENT`
   in `scripts/stop-server.ts`). Port 3120 was free after exit. Cleanup
