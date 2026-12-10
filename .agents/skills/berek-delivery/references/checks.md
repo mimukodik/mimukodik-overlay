@@ -115,6 +115,88 @@ peaks (BER-907); a fill with only hits takes none.
 
 - `uv run --with pytest --with openai --with httpx python -m pytest workflows/tests tests`
 
+## will
+
+Measured on 2026-12-10 in a fresh Will clone at `d0ad823329`. Start with Will’s
+[README](https://github.com/mimukodik/will/blob/main/README.md) and
+[merge rules](https://github.com/mimukodik/will/blob/main/docs/merge-rules.md).
+
+**Bun and PostgreSQL.** The sandbox reported Bun 1.4.6. Use Will’s
+`packageManager` pin. For this run that was Bun 1.4.5, downloaded from the
+official x86-64 Linux release. Put both `bun` and `bunx` first on `PATH` so
+scripts and the server they start use the same release.
+
+```bash
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/will-checks.XXXXXX")
+curl -fL https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip \
+  -o "$scratch/bun-linux-x64.zip"
+unzip -q "$scratch/bun-linux-x64.zip" -d "$scratch"
+ln -s bun "$scratch/bun-linux-x64/bunx"
+export PATH="$scratch/bun-linux-x64:$PATH"
+bun --version
+bunx --version
+```
+
+The sandbox had PostgreSQL 16.15 clients (`psql`, `createdb`). Its existing
+`@embedded-postgres/linux-x64` cache supplied the 16.13 server tools outside
+`PATH`. Verify they are present before using this cache path. Use a fresh,
+private cluster outside the checkout, with a run-local superuser for the
+test resets and different databases for tests and the build. Use a free
+loopback port (55432 in this run).
+
+```bash
+pg_bin="$HOME/work/agent-native/node_modules/.bun/@embedded-postgres+linux-x64@16.13.0-beta.17/node_modules/@embedded-postgres/linux-x64/native/bin"
+pg_run=$(mktemp -d "$scratch/pg.XXXXXX")
+pg_port=55432
+"$pg_bin/initdb" -D "$pg_run/data" --locale=C --encoding=UTF8 --auth=trust --username=will_local
+"$pg_bin/pg_ctl" -D "$pg_run/data" -l "$pg_run/postgres.log" \
+  -o "-h 127.0.0.1 -p $pg_port -k $pg_run" -w start || exit
+trap '"$pg_bin/pg_ctl" -D "$pg_run/data" -m fast -w stop' EXIT
+createdb -h 127.0.0.1 -p "$pg_port" -U will_local will_dev
+createdb -h 127.0.0.1 -p "$pg_port" -U will_local will_test
+export DATABASE_URL="postgresql://will_local@127.0.0.1:$pg_port/will_dev"
+export WILL_TEST_DATABASE_URL="postgresql://will_local@127.0.0.1:$pg_port/will_test"
+```
+
+**Sandbox sequence.** Run each heavy command through `heavy --`. The peak
+column is sampled whole-sandbox memory, including the database and process
+children. Times include the lease wrapper.
+
+| Command | Needs or result | Exit | Wall time | Peak sandbox RAM |
+| --- | --- | ---: | ---: | ---: |
+| `bun install --frozen-lockfile` | Bun 1.4.5, 156 packages installed | 0 | 4.92 s | 2.21 GiB |
+| `bun run check` | Types, lint, SQL guard and format. The mirror check reported no mirror. | 0 | 8.33 s | 3.15 GiB |
+| `bun test` | `WILL_TEST_DATABASE_URL` with a superuser. 1,802 passed and three mirror tests skipped. | 0 | 103.04 s | 3.28 GiB |
+| `bun run db:setup` | `DATABASE_URL`. Loaded 162 products. Run it before the build. | 0 | 5.02 s | 2.80 GiB |
+| `bun run build` | Seeded `DATABASE_URL` for product prerendering | 0 | 39.42 s | 7.54 GiB |
+| `bun run e2e` | Scripted model, production build and Chrome. Cleanup failed on missing `lsof`. | 1 | 113.17 s | 1.19 GiB |
+
+Budget about three minutes and 8 GiB for install through build. The E2E
+attempt took about two minutes to reach the cleanup error. Its passing-run
+time is unmeasured.
+
+**Browser and page checks.** Use the seeded build and the public
+`WILL_BETTER_AUTH_SECRET`, `WILL_VISITOR_PASSWORD`, and `WILL_ADMIN_PASSWORD`
+fixture literals from the `image` job in Will’s `.github/workflows/ci.yml`.
+The local `e2e` runner supplies its own gate defaults from `.env.example`.
+Use no model or voice credentials. The sandbox had `agent-browser` 0.26.0
+and Chrome for Testing 158.0.8127.36, exercised by `bun test`.
+
+- `bun run e2e` uses port 3120 and `tools/reference/browser.ts`. Left to a
+  machine with `lsof`: `Executable not found in $PATH: "lsof"` (`ENOENT`
+  in `scripts/stop-server.ts`). Port 3120 was free after exit. Cleanup
+  aborted before the script printed its assertion summary. CI does not
+  run this exact command.
+- `bun run budgets` (3111) and `bun run e2e:admin` (3140) need headless
+  Chrome. `bun run check:pages` (3150) fetches product pages over HTTP.
+  Their local server variants use the same `lsof` cleanup. These commands
+  were unmeasured. `bun run e2e:entry` (3112), which also needs headless
+  Chrome, was unmeasured.
+- Leave the container, chart, image admin smoke and image performance
+  budget to Will CI’s `image` job (main or manual dispatch). Will CI’s
+  PR `check` job uses its own `postgres:16` service for the frozen install,
+  checks, tests, database setup and build.
+
 ## legroom
 
 - `mise trust` in a fresh worktree, then `mise install` and the steps in its
