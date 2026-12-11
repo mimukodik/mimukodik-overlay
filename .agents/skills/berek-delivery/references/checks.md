@@ -169,11 +169,10 @@ children. Times include the lease wrapper.
 | `bun test` | `WILL_TEST_DATABASE_URL` with a superuser. 1,802 passed and three mirror tests skipped. | 0 | 103.04 s | 3.28 GiB |
 | `bun run db:setup` | `DATABASE_URL`. Loaded 162 products. Run it before the build. | 0 | 5.02 s | 2.80 GiB |
 | `bun run build` | Seeded `DATABASE_URL` for product prerendering | 0 | 39.42 s | 7.54 GiB |
-| `bun run e2e` | Scripted model, production build and Chrome. Cleanup failed on missing `lsof`. | 1 | 113.17 s | 1.19 GiB |
+| `bun run e2e` | Scripted model, production build and Chrome. 31 assertions passed (measured 2026-12-11 on `aac666a1`, MIM-984). | 0 | 82.2 s | 4.60 GiB |
 
-Budget about three minutes and 8 GiB for install through build. The E2E
-attempt took about two minutes to reach the cleanup error. Its passing-run
-time is unmeasured.
+Budget about three minutes and 8 GiB for install through build, and about
+a minute and a half more for the E2E.
 
 **Browser and page checks.** Use the seeded build and the public
 `WILL_BETTER_AUTH_SECRET`, `WILL_VISITOR_PASSWORD`, and `WILL_ADMIN_PASSWORD`
@@ -184,18 +183,17 @@ and Chrome for Testing 158.0.8127.36, exercised by `bun test`.
 
 Use a free port in the run’s own sandbox for each local server check.
 Set `E2E_PORT` for the E2E and page checks or `BUDGET_PORT` for budgets.
-The shared cleanup sends SIGTERM to listeners on the configured port.
+The shared cleanup (`scripts/stop-server.ts`) starts the server in its own
+process group and signals that group, so it needs no `lsof` (Will PR #275).
 
-- `bun run e2e` uses port 3120 and `tools/reference/browser.ts`. Left to a
-  machine with `lsof`: `Executable not found in $PATH: "lsof"` (`ENOENT`
-  in `scripts/stop-server.ts`). Port 3120 was free after exit. Cleanup
-  aborted before the script printed its assertion summary. CI does not
-  run this exact command.
+- `bun run e2e` uses port 3120 and `tools/reference/browser.ts`. It passes
+  in a sandbox; port 3120 is free after exit. CI does not run this exact
+  command, so a run that touches Will's pages or chat runs it itself.
 - `bun run budgets` (3111) and `bun run e2e:admin` (3140) need headless
   Chrome. `bun run check:pages` (3150) fetches product pages over HTTP.
-  Their local server variants use the same `lsof` cleanup. These commands
-  were unmeasured. `bun run e2e:entry` (3112), which also needs headless
-  Chrome, was unmeasured.
+  All three passed in a sandbox on 2026-12-11 (MIM-968; `check:pages`
+  15.48 s, 162 of 162 pages). `bun run e2e:entry` (3112), which also needs
+  headless Chrome, is unmeasured.
 - Leave the container, chart, image admin smoke and image performance
   budget to Will CI’s `image` job (main or manual dispatch). Will CI’s
   PR `check` job uses its own `postgres:16` service for the frozen install,
